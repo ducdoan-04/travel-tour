@@ -1,0 +1,180 @@
+import { defineSchema, defineTable } from "convex/server";
+import { v } from "convex/values";
+
+export default defineSchema({
+  // User Schema - Lưu trữ thông tin người dùng
+  users: defineTable({
+    clerkId: v.string(),
+    email: v.string(),
+    name: v.optional(v.string()),
+    avatar: v.optional(v.string()),
+    preferences: v.object({
+      budget: v.optional(v.number()),
+      interests: v.array(v.string()), // ["beach", "culture", "adventure"]
+      currency: v.optional(v.string()), // "VND", "USD"
+      language: v.optional(v.string()), // "vi", "en"
+    }),
+    searchHistory: v.array(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_clerk_id", ["clerkId"])
+    .index("by_email", ["email"]),
+
+  // Trip Schema - Quản lý dữ liệu chuyến đi
+  trips: defineTable({
+    userId: v.id("users"),
+    title: v.string(),
+    destination: v.string(),
+    startDate: v.string(),
+    endDate: v.string(),
+    budget: v.number(),
+    status: v.union(
+      v.literal("planning"),
+      v.literal("confirmed"),
+      v.literal("ongoing"),
+      v.literal("completed"),
+      v.literal("cancelled")
+    ),
+    itinerary: v.array(v.object({
+      day: v.number(),
+      date: v.string(),
+      activities: v.array(v.object({
+        id: v.string(),
+        name: v.string(),
+        type: v.string(), // "attraction", "restaurant", "hotel", "transport"
+        location: v.object({
+          name: v.string(),
+          address: v.string(),
+          coordinates: v.object({
+            lat: v.number(),
+            lng: v.number(),
+          }),
+        }),
+        time: v.string(),
+        duration: v.number(), // minutes
+        cost: v.optional(v.number()),
+        description: v.optional(v.string()),
+        image: v.optional(v.string()),
+        bookingId: v.optional(v.string()),
+      })),
+    })),
+    participants: v.array(v.string()), // email addresses
+    isShared: v.boolean(),
+    shareLink: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_status", ["status"])
+    .index("by_destination", ["destination"]),
+
+  // Booking Schema - Quản lý đặt chỗ
+  bookings: defineTable({
+    tripId: v.id("trips"),
+    userId: v.id("users"),
+    type: v.union(
+      v.literal("hotel"),
+      v.literal("flight"),
+      v.literal("attraction"),
+      v.literal("restaurant"),
+      v.literal("transport")
+    ),
+    provider: v.string(), // "Amadeus", "Booking.com", "VNPAY"
+    externalId: v.string(), // ID từ provider
+    name: v.string(),
+    description: v.optional(v.string()),
+    location: v.object({
+      name: v.string(),
+      address: v.string(),
+      coordinates: v.object({
+        lat: v.number(),
+        lng: v.number(),
+      }),
+    }),
+    checkIn: v.optional(v.string()),
+    checkOut: v.optional(v.string()),
+    guests: v.optional(v.number()),
+    price: v.number(),
+    currency: v.string(),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("confirmed"),
+      v.literal("cancelled"),
+      v.literal("completed")
+    ),
+    paymentMethod: v.optional(v.string()),
+    paymentId: v.optional(v.string()),
+    invoiceUrl: v.optional(v.string()),
+    affiliateCommission: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_trip", ["tripId"])
+    .index("by_user", ["userId"])
+    .index("by_status", ["status"])
+    .index("by_type", ["type"]),
+
+  // Search Cache - Cache kết quả tìm kiếm
+  searchCache: defineTable({
+    query: v.string(),
+    filters: v.object({
+      budget: v.optional(v.number()),
+      duration: v.optional(v.number()),
+      interests: v.optional(v.array(v.string())),
+      destination: v.optional(v.string()),
+    }),
+    results: v.array(v.object({
+      id: v.string(),
+      name: v.string(),
+      type: v.string(),
+      location: v.string(),
+      price: v.number(),
+      rating: v.number(),
+      image: v.string(),
+      description: v.string(),
+    })),
+    expiresAt: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_query", ["query"])
+    .index("by_expires", ["expiresAt"]),
+
+  // Payments - Quản lý thanh toán
+  payments: defineTable({
+    bookingId: v.id("bookings"),
+    userId: v.id("users"),
+    amount: v.number(),
+    currency: v.string(),
+    paymentMethod: v.string(),
+    status: v.union(
+      v.literal("pending"),
+      v.literal("processing"),
+      v.literal("completed"),
+      v.literal("failed"),
+      v.literal("cancelled")
+    ),
+    externalTransactionId: v.optional(v.string()),
+    paymentUrl: v.optional(v.string()),
+    metadata: v.optional(v.any()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_booking", ["bookingId"])
+    .index("by_user", ["userId"])
+    .index("by_status", ["status"])
+    .index("by_external_id", ["externalTransactionId"]),
+
+  // Analytics - Phân tích dữ liệu
+  analytics: defineTable({
+    userId: v.optional(v.id("users")),
+    event: v.string(),
+    data: v.any(),
+    timestamp: v.number(),
+    sessionId: v.optional(v.string()),
+  })
+    .index("by_user", ["userId"])
+    .index("by_event", ["event"])
+    .index("by_timestamp", ["timestamp"]),
+});
+
