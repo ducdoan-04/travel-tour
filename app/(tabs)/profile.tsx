@@ -1,11 +1,49 @@
 import { COLORS } from '@/constants/theme';
-import { useUser } from '@clerk/clerk-expo';
+import { useUser, useAuth } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
-import React from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform, Dimensions } from 'react-native';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
+
+const { width } = Dimensions.get('window');
+const isWeb = Platform.OS === 'web';
+const maxWidth = 600;
 
 export default function ProfileScreen() {
-  const { user } = useUser();
+  const { user: clerkUser } = useUser();
+  const { signOut } = useAuth();
+  const router = useRouter();
+  const { logout } = useAuthStore();
+  
+  // Lấy user từ Convex (ưu tiên Convex, fallback Clerk)
+  const convexUser = useQuery(
+    api.users.getUser,
+    clerkUser?.id ? { clerkId: clerkUser.id } : "skip"
+  );
+  
+  // Xử lý name: ưu tiên từ Convex, nếu không có thì lấy từ Clerk
+  const displayName = convexUser?.name || 
+    clerkUser?.fullName || 
+    (clerkUser?.firstName && clerkUser?.lastName 
+      ? `${clerkUser.firstName} ${clerkUser.lastName}`.trim()
+      : clerkUser?.firstName || clerkUser?.lastName || "User");
+  
+  // Lấy chữ cái đầu cho avatar
+  const avatarInitial = displayName.charAt(0).toUpperCase();
+
+  const handleLogout = async () => {
+    try {
+      await signOut();
+      logout();
+      router.replace('/(auth)/login');
+    } catch (error) {
+      console.error('Logout error:', error);
+      alert('Đăng xuất thất bại. Vui lòng thử lại.');
+    }
+  };
 
   const menuItems = [
     { id: 'trips', title: 'Chuyến đi của tôi', icon: 'airplane-outline', color: COLORS.primary },
@@ -23,20 +61,27 @@ export default function ProfileScreen() {
   ];
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <View style={styles.wrapper}>
+      <ScrollView 
+        style={styles.container} 
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.profileInfo}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>
-              {user?.firstName?.charAt(0) || 'U'}
+              {avatarInitial}
             </Text>
           </View>
           <View style={styles.userInfo}>
             <Text style={styles.userName}>
-              {user?.firstName} {user?.lastName}
+              {displayName}
             </Text>
-            <Text style={styles.userEmail}>{user?.emailAddresses[0]?.emailAddress}</Text>
+            <Text style={styles.userEmail}>
+              {clerkUser?.emailAddresses[0]?.emailAddress || clerkUser?.primaryEmailAddress?.emailAddress}
+            </Text>
           </View>
         </View>
         <TouchableOpacity style={styles.editButton}>
@@ -65,7 +110,7 @@ export default function ProfileScreen() {
               </View>
               <Text style={styles.menuTitle}>{item.title}</Text>
             </View>
-            <Ionicons name="chevron-forward" size={20} color={COLORS.grey} />
+            <Ionicons name="chevron-forward" size={20} color={COLORS.textSecondary} />
           </TouchableOpacity>
         ))}
       </View>
@@ -111,18 +156,33 @@ export default function ProfileScreen() {
       </View>
 
       {/* Logout */}
-      <TouchableOpacity style={styles.logoutButton}>
+      <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
         <Ionicons name="log-out-outline" size={20} color="#FF6B6B" />
         <Text style={styles.logoutText}>Đăng xuất</Text>
       </TouchableOpacity>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  wrapper: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    ...(isWeb && {
+      alignItems: 'center',
+    }),
+  },
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
+    ...(isWeb && {
+      width: '100%',
+      maxWidth: maxWidth,
+    }),
+  },
+  scrollContent: {
+    paddingBottom: 40,
   },
   header: {
     flexDirection: 'row',
@@ -157,12 +217,12 @@ const styles = StyleSheet.create({
   userName: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
     marginBottom: 4,
   },
   userEmail: {
     fontSize: 14,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
   },
   editButton: {
     padding: 8,
@@ -183,13 +243,13 @@ const styles = StyleSheet.create({
   statValue: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
     marginTop: 8,
     marginBottom: 4,
   },
   statLabel: {
     fontSize: 12,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
   },
   menuContainer: {
     paddingHorizontal: 20,
@@ -218,7 +278,7 @@ const styles = StyleSheet.create({
   },
   menuTitle: {
     fontSize: 16,
-    color: COLORS.white,
+    color: COLORS.text,
   },
   preferencesContainer: {
     paddingHorizontal: 20,
@@ -227,7 +287,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
     marginBottom: 16,
   },
   preferencesGrid: {
@@ -243,7 +303,7 @@ const styles = StyleSheet.create({
   },
   preferenceText: {
     fontSize: 14,
-    color: COLORS.white,
+    color: COLORS.text,
   },
   recentTripsContainer: {
     paddingHorizontal: 20,
@@ -264,12 +324,12 @@ const styles = StyleSheet.create({
   tripTitle: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
     marginBottom: 4,
   },
   tripDate: {
     fontSize: 14,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
     marginBottom: 4,
   },
   tripStatus: {
@@ -283,7 +343,7 @@ const styles = StyleSheet.create({
   },
   ratingText: {
     fontSize: 14,
-    color: COLORS.white,
+    color: COLORS.text,
     marginLeft: 4,
   },
   logoutButton: {

@@ -133,15 +133,16 @@ export default function BookingScreen() {
     }
   };
 
-  const getTypeColor = (type: BookingItem['type']) => {
-    switch (type) {
-      case 'hotel': return '#4ECDC4';
-      case 'flight': return '#45B7D1';
-      case 'attraction': return '#4ADE80';
-      case 'restaurant': return '#FF6B6B';
-      default: return COLORS.grey;
-    }
-  };
+  // TODO: Use this for booking type color coding
+  // const getTypeColor = (type: BookingItem['type']) => {
+  //   switch (type) {
+  //     case 'hotel': return '#4ECDC4';
+  //     case 'flight': return '#45B7D1';
+  //     case 'attraction': return '#4ADE80';
+  //     case 'restaurant': return '#FF6B6B';
+  //     default: return COLORS.grey;
+  //   }
+  // };
 
   return (
     <View style={styles.container}>

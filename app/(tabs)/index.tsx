@@ -6,7 +6,10 @@ import { useUser } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from 'convex/react';
 import React, { useEffect } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform, Dimensions } from 'react-native';
+
+const isWeb = Platform.OS === 'web';
+const maxWidth = 600;
 
 export default function HomeScreen() {
   const { user } = useUser();
@@ -47,12 +50,23 @@ export default function HomeScreen() {
   ];
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <View style={styles.wrapper}>
+      <ScrollView 
+        style={styles.container} 
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
       {/* Header */}
       <View style={styles.header}>
         <View>
           <Text style={styles.greeting}>Xin chào!</Text>
-          <Text style={styles.userName}>{user?.firstName || 'Traveler'}</Text>
+          <Text style={styles.userName}>
+            {convexUser?.name || 
+              user?.fullName || 
+              (user?.firstName && user?.lastName 
+                ? `${user.firstName} ${user.lastName}`.trim()
+                : user?.firstName || user?.lastName || 'Traveler')}
+          </Text>
         </View>
         <TouchableOpacity style={styles.profileButton}>
           <Ionicons name="person-circle-outline" size={32} color={COLORS.primary} />
@@ -61,7 +75,7 @@ export default function HomeScreen() {
 
       {/* Search Bar */}
       <TouchableOpacity style={styles.searchBar}>
-        <Ionicons name="search" size={20} color={COLORS.grey} />
+        <Ionicons name="search" size={20} color={COLORS.textSecondary} />
         <Text style={styles.searchPlaceholder}>Tìm kiếm điểm đến...</Text>
       </TouchableOpacity>
 
@@ -91,7 +105,7 @@ export default function HomeScreen() {
           ))
         ) : (
           <View style={styles.emptyState}>
-            <Ionicons name="airplane-outline" size={48} color={COLORS.grey} />
+            <Ionicons name="airplane-outline" size={48} color={COLORS.textSecondary} />
             <Text style={styles.emptyText}>Chưa có chuyến đi nào</Text>
             <Text style={styles.emptySubtext}>Bắt đầu lên kế hoạch chuyến đi đầu tiên của bạn</Text>
           </View>
@@ -130,14 +144,29 @@ export default function HomeScreen() {
           </TouchableOpacity>
         </View>
       </View>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  wrapper: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    ...(isWeb && {
+      alignItems: 'center',
+    }),
+  },
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
+    ...(isWeb && {
+      width: '100%',
+      maxWidth: maxWidth,
+    }),
+  },
+  scrollContent: {
+    paddingBottom: 40,
   },
   header: {
     flexDirection: 'row',
@@ -149,12 +178,12 @@ const styles = StyleSheet.create({
   },
   greeting: {
     fontSize: 16,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
   },
   userName: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
   },
   profileButton: {
     padding: 4,
@@ -171,7 +200,7 @@ const styles = StyleSheet.create({
   },
   searchPlaceholder: {
     marginLeft: 12,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
     fontSize: 16,
   },
   section: {
@@ -181,7 +210,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
     marginBottom: 16,
   },
   tripCard: {
@@ -199,17 +228,17 @@ const styles = StyleSheet.create({
   tripTitle: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
     marginBottom: 4,
   },
   tripDestination: {
     fontSize: 14,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
     marginBottom: 4,
   },
   tripDate: {
     fontSize: 12,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
   },
   tripStatus: {
     alignItems: 'flex-end',
@@ -224,12 +253,12 @@ const styles = StyleSheet.create({
   },
   emptyText: {
     fontSize: 16,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
     marginTop: 12,
   },
   emptySubtext: {
     fontSize: 14,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
     marginTop: 4,
     textAlign: 'center',
   },
@@ -251,12 +280,12 @@ const styles = StyleSheet.create({
   suggestionName: {
     fontSize: 14,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
     marginBottom: 4,
   },
   suggestionDays: {
     fontSize: 12,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
   },
   quickActions: {
     flexDirection: 'row',
@@ -271,7 +300,7 @@ const styles = StyleSheet.create({
   },
   actionText: {
     fontSize: 12,
-    color: COLORS.white,
+    color: COLORS.text,
     marginTop: 8,
     textAlign: 'center',
   },

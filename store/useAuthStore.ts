@@ -1,10 +1,12 @@
-import { User } from '@clerk/clerk-expo';
+import { useUser } from '@clerk/clerk-expo';
 import { create } from 'zustand';
 
+type ClerkUser = ReturnType<typeof useUser>['user'];
+
 interface AuthState {
-  user: User | null;
+  user: ClerkUser | null;
   isAuthenticated: boolean;
-  setUser: (user: User | null) => void;
+  setUser: (user: ClerkUser | null) => void;
   logout: () => void;
 }
 

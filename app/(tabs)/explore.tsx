@@ -1,7 +1,10 @@
 import { COLORS } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { FlatList, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { FlatList, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, Platform, Dimensions } from 'react-native';
+
+const isWeb = Platform.OS === 'web';
+const maxWidth = 600;
 
 interface SearchResult {
   id: string;
@@ -42,19 +45,20 @@ export default function SearchScreen() {
     { id: 'city', name: 'Thành phố', icon: '🏙️' },
   ];
 
-  const budgetOptions = [
-    { value: 'under-2m', label: 'Dưới 2 triệu' },
-    { value: '2m-5m', label: '2-5 triệu' },
-    { value: '5m-10m', label: '5-10 triệu' },
-    { value: 'over-10m', label: 'Trên 10 triệu' },
-  ];
+  // TODO: Implement budget and duration filters
+  // const budgetOptions = [
+  //   { value: 'under-2m', label: 'Dưới 2 triệu' },
+  //   { value: '2m-5m', label: '2-5 triệu' },
+  //   { value: '5m-10m', label: '5-10 triệu' },
+  //   { value: 'over-10m', label: 'Trên 10 triệu' },
+  // ];
 
-  const durationOptions = [
-    { value: '1-2', label: '1-2 ngày' },
-    { value: '3-4', label: '3-4 ngày' },
-    { value: '5-7', label: '5-7 ngày' },
-    { value: 'over-7', label: 'Trên 7 ngày' },
-  ];
+  // const durationOptions = [
+  //   { value: '1-2', label: '1-2 ngày' },
+  //   { value: '3-4', label: '3-4 ngày' },
+  //   { value: '5-7', label: '5-7 ngày' },
+  //   { value: 'over-7', label: 'Trên 7 ngày' },
+  // ];
 
   const handleSearch = async () => {
     if (!searchQuery.trim()) return;
@@ -133,7 +137,8 @@ export default function SearchScreen() {
   );
 
   return (
-    <View style={styles.container}>
+    <View style={styles.wrapper}>
+      <View style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.title}>Khám phá</Text>
@@ -145,11 +150,11 @@ export default function SearchScreen() {
       {/* Search Bar */}
       <View style={styles.searchContainer}>
         <View style={styles.searchBar}>
-          <Ionicons name="search" size={20} color={COLORS.grey} />
+          <Ionicons name="search" size={20} color={COLORS.textSecondary} />
           <TextInput
             style={styles.searchInput}
             placeholder="Tìm kiếm điểm đến, khách sạn, nhà hàng..."
-            placeholderTextColor={COLORS.grey}
+            placeholderTextColor={COLORS.textSecondary}
             value={searchQuery}
             onChangeText={setSearchQuery}
             onSubmitEditing={handleSearch}
@@ -222,14 +227,26 @@ export default function SearchScreen() {
           )}
         </View>
       )}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  wrapper: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    ...(isWeb && {
+      alignItems: 'center',
+    }),
+  },
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
+    ...(isWeb && {
+      width: '100%',
+      maxWidth: maxWidth,
+    }),
   },
   header: {
     flexDirection: 'row',
@@ -242,7 +259,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
   },
   filterButton: {
     padding: 4,
@@ -265,7 +282,7 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     marginLeft: 12,
-    color: COLORS.white,
+    color: COLORS.text,
     fontSize: 16,
   },
   searchButton: {
@@ -285,7 +302,7 @@ const styles = StyleSheet.create({
   filterTitle: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
     marginBottom: 12,
   },
   filterChip: {
@@ -306,7 +323,7 @@ const styles = StyleSheet.create({
   },
   filterText: {
     fontSize: 14,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
   },
   filterTextActive: {
     color: COLORS.white,
@@ -318,7 +335,7 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
     marginBottom: 16,
   },
   destinationCard: {
@@ -336,7 +353,7 @@ const styles = StyleSheet.create({
   destinationName: {
     fontSize: 14,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
     textAlign: 'center',
   },
   resultCard: {
@@ -364,17 +381,17 @@ const styles = StyleSheet.create({
   resultName: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
     marginBottom: 4,
   },
   resultLocation: {
     fontSize: 14,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
     marginBottom: 4,
   },
   resultDescription: {
     fontSize: 12,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
     marginBottom: 8,
   },
   resultFooter: {
@@ -388,7 +405,7 @@ const styles = StyleSheet.create({
   },
   rating: {
     fontSize: 12,
-    color: COLORS.white,
+    color: COLORS.text,
     marginLeft: 4,
   },
   price: {
@@ -402,6 +419,6 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     fontSize: 16,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
   },
 });

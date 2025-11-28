@@ -2,7 +2,10 @@ import { COLORS } from '@/constants/theme';
 import { useTripStore } from '@/store/useTripStore';
 import { Ionicons } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, Platform, Dimensions } from 'react-native';
+
+const isWeb = Platform.OS === 'web';
+const maxWidth = 600;
 
 interface Activity {
   id: string;
@@ -22,7 +25,7 @@ interface DayPlan {
 }
 
 export default function PlanningScreen() {
-  const { currentTrip, setCurrentTrip } = useTripStore();
+  const { currentTrip } = useTripStore();
   const [showCreateTrip, setShowCreateTrip] = useState(false);
   const [newTrip, setNewTrip] = useState({
     title: '',
@@ -123,18 +126,20 @@ export default function PlanningScreen() {
     return activityType?.icon || '📍';
   };
 
-  const getActivityColor = (type: Activity['type']) => {
-    switch (type) {
-      case 'attraction': return '#4ADE80';
-      case 'restaurant': return '#FF6B6B';
-      case 'hotel': return '#4ECDC4';
-      case 'transport': return '#45B7D1';
-      default: return COLORS.grey;
-    }
-  };
+  // TODO: Use this for activity color coding
+  // const getActivityColor = (type: Activity['type']) => {
+  //   switch (type) {
+  //     case 'attraction': return '#4ADE80';
+  //     case 'restaurant': return '#FF6B6B';
+  //     case 'hotel': return '#4ECDC4';
+  //     case 'transport': return '#45B7D1';
+  //     default: return COLORS.grey;
+  //   }
+  // };
 
   return (
-    <View style={styles.container}>
+    <View style={styles.wrapper}>
+      <View style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.title}>Lập kế hoạch</Text>
@@ -150,7 +155,7 @@ export default function PlanningScreen() {
       {!currentTrip ? (
         // Empty state
         <View style={styles.emptyState}>
-          <Ionicons name="calendar-outline" size={64} color={COLORS.grey} />
+          <Ionicons name="calendar-outline" size={64} color={COLORS.textSecondary} />
           <Text style={styles.emptyTitle}>Chưa có chuyến đi nào</Text>
           <Text style={styles.emptySubtitle}>
             Tạo chuyến đi mới để bắt đầu lập kế hoạch hành trình của bạn
@@ -424,14 +429,26 @@ export default function PlanningScreen() {
           </ScrollView>
         </View>
       </Modal>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  wrapper: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+    ...(isWeb && {
+      alignItems: 'center',
+    }),
+  },
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
+    ...(isWeb && {
+      width: '100%',
+      maxWidth: maxWidth,
+    }),
   },
   header: {
     flexDirection: 'row',
@@ -444,7 +461,7 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
   },
   createButton: {
     flexDirection: 'row',
@@ -455,7 +472,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   createButtonText: {
-    color: COLORS.white,
+    color: COLORS.text,
     fontWeight: '600',
     marginLeft: 4,
   },
@@ -468,13 +485,13 @@ const styles = StyleSheet.create({
   emptyTitle: {
     fontSize: 20,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
     marginTop: 16,
     marginBottom: 8,
   },
   emptySubtitle: {
     fontSize: 16,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
     textAlign: 'center',
     marginBottom: 24,
   },
@@ -485,7 +502,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   emptyButtonText: {
-    color: COLORS.white,
+    color: COLORS.text,
     fontWeight: '600',
   },
   content: {
@@ -500,12 +517,12 @@ const styles = StyleSheet.create({
   tripTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
     marginBottom: 4,
   },
   tripDate: {
     fontSize: 14,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
     marginBottom: 4,
   },
   tripBudget: {
@@ -531,18 +548,18 @@ const styles = StyleSheet.create({
   dayTabText: {
     fontSize: 14,
     fontWeight: '600',
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
   },
   dayTabTextActive: {
-    color: COLORS.white,
+    color: COLORS.text,
   },
   dayTabDate: {
     fontSize: 12,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
     marginTop: 2,
   },
   dayTabDateActive: {
-    color: COLORS.white,
+    color: COLORS.text,
   },
   activitiesContainer: {
     paddingHorizontal: 20,
@@ -556,7 +573,7 @@ const styles = StyleSheet.create({
   activitiesTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
   },
   addActivityButton: {
     flexDirection: 'row',
@@ -595,17 +612,17 @@ const styles = StyleSheet.create({
   activityName: {
     fontSize: 16,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
     marginBottom: 4,
   },
   activityLocation: {
     fontSize: 14,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
     marginBottom: 4,
   },
   activityTime: {
     fontSize: 12,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
   },
   activityCost: {
     fontSize: 14,
@@ -614,7 +631,7 @@ const styles = StyleSheet.create({
   },
   activityDescription: {
     fontSize: 14,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
     marginTop: 8,
     marginBottom: 12,
   },
@@ -647,12 +664,12 @@ const styles = StyleSheet.create({
   },
   modalCancel: {
     fontSize: 16,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
   },
   modalTitle: {
     fontSize: 18,
     fontWeight: 'bold',
-    color: COLORS.white,
+    color: COLORS.text,
   },
   modalSave: {
     fontSize: 16,
@@ -670,7 +687,7 @@ const styles = StyleSheet.create({
   inputLabel: {
     fontSize: 16,
     fontWeight: '600',
-    color: COLORS.white,
+    color: COLORS.text,
     marginBottom: 8,
   },
   input: {
@@ -679,7 +696,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 8,
     fontSize: 16,
-    color: COLORS.white,
+    color: COLORS.text,
   },
   textArea: {
     height: 80,
@@ -707,9 +724,9 @@ const styles = StyleSheet.create({
   },
   typeText: {
     fontSize: 14,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
   },
   typeTextActive: {
-    color: COLORS.white,
+    color: COLORS.text,
   },
 });

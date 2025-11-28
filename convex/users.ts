@@ -16,6 +16,25 @@ export const createUser = mutation({
       .first();
 
     if (existingUser) {
+      // Nếu user đã tồn tại, update name và avatar nếu có thay đổi
+      const updates: any = {
+        updatedAt: Date.now(),
+      };
+      
+      // Chỉ update name nếu có name mới và name hiện tại khác
+      if (args.name && args.name !== existingUser.name) {
+        updates.name = args.name;
+      }
+      
+      // Chỉ update avatar nếu có avatar mới và avatar hiện tại khác
+      if (args.avatar && args.avatar !== existingUser.avatar) {
+        updates.avatar = args.avatar;
+      }
+      
+      if (Object.keys(updates).length > 1) { // Có thay đổi ngoài updatedAt
+        await ctx.db.patch(existingUser._id, updates);
+      }
+      
       return existingUser._id;
     }
 
@@ -35,6 +54,20 @@ export const createUser = mutation({
     });
 
     return userId;
+  },
+});
+
+// Update user name
+export const updateUserName = mutation({
+  args: {
+    userId: v.id("users"),
+    name: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.userId, {
+      name: args.name,
+      updatedAt: Date.now(),
+    });
   },
 });
 
