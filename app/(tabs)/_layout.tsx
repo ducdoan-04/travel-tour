@@ -27,7 +27,8 @@ export default function TabLayout() {
         headerShown: false,
         tabBarButton: HapticTab,
         tabBarShowLabel: Platform.OS !== 'web',
-      }}>
+      }}
+      initialRouteName="index">
       <Tabs.Screen
         name="index"
         options={{

@@ -3,7 +3,7 @@ import { useTripStore } from '@/store/useTripStore';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useSegments } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   ScrollView, 
   StyleSheet, 
@@ -40,6 +40,69 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
   const [toLocation, setToLocation] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
+  const [showFromSuggestions, setShowFromSuggestions] = useState(false);
+  const [showToSuggestions, setShowToSuggestions] = useState(false);
+  const fromInputRef = useRef<any>(null);
+  const toInputRef = useRef<any>(null);
+  const [fromInputPosition, setFromInputPosition] = useState({ x: 0, y: 0, width: 0 });
+  const [toInputPosition, setToInputPosition] = useState({ x: 0, y: 0, width: 0 });
+
+  // Bỏ border khi focus cho tất cả input trên web
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const style = document.createElement('style');
+      style.textContent = `
+        input:focus, textarea:focus {
+          outline: none !important;
+          border-color: ${COLORS.surfaceLight} !important;
+          box-shadow: none !important;
+        }
+        input[type="text"]:focus,
+        input[type="search"]:focus,
+        input[type="date"]:focus {
+          outline: none !important;
+          border-color: ${COLORS.surfaceLight} !important;
+          box-shadow: none !important;
+        }
+      `;
+      document.head.appendChild(style);
+      return () => {
+        document.head.removeChild(style);
+      };
+    }
+  }, []);
+
+  interface LocationOption {
+    name: string;
+    country: string;
+    code: string;
+    type: 'domestic' | 'international';
+  }
+
+  const popularLocations: LocationOption[] = [
+    // Trong nước
+    { name: 'Hà Nội', country: 'Việt Nam', code: 'HAN', type: 'domestic' },
+    { name: 'Hồ Chí Minh', country: 'Việt Nam', code: 'SGN', type: 'domestic' },
+    { name: 'Đà Nẵng', country: 'Việt Nam', code: 'DAD', type: 'domestic' },
+    { name: 'Nha Trang', country: 'Việt Nam', code: 'CXR', type: 'domestic' },
+    { name: 'Phú Quốc', country: 'Việt Nam', code: 'PQC', type: 'domestic' },
+    { name: 'Hạ Long', country: 'Việt Nam', code: 'VDO', type: 'domestic' },
+    { name: 'Hội An', country: 'Việt Nam', code: 'DAD', type: 'domestic' },
+    { name: 'Huế', country: 'Việt Nam', code: 'HUI', type: 'domestic' },
+    { name: 'Đà Lạt', country: 'Việt Nam', code: 'DLI', type: 'domestic' },
+    { name: 'Cần Thơ', country: 'Việt Nam', code: 'VCA', type: 'domestic' },
+    // Quốc tế
+    { name: 'Bangkok', country: 'Thái Lan', code: 'BKK', type: 'international' },
+    { name: 'Singapore', country: 'Singapore', code: 'SIN', type: 'international' },
+    { name: 'Tokyo', country: 'Nhật Bản', code: 'NRT', type: 'international' },
+    { name: 'Seoul', country: 'Hàn Quốc', code: 'ICN', type: 'international' },
+    { name: 'Bali', country: 'Indonesia', code: 'DPS', type: 'international' },
+    { name: 'Kuala Lumpur', country: 'Malaysia', code: 'KUL', type: 'international' },
+    { name: 'Taipei', country: 'Đài Loan', code: 'TPE', type: 'international' },
+    { name: 'Hong Kong', country: 'Hong Kong', code: 'HKG', type: 'international' },
+    { name: 'Paris', country: 'Pháp', code: 'CDG', type: 'international' },
+    { name: 'London', country: 'Anh', code: 'LHR', type: 'international' },
+  ];
 
   const displayName = convexUser?.name || 
     user?.fullName || 
@@ -52,12 +115,12 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
   );
 
   const popularDestinations = [
-    { name: "Đà Nẵng", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800", price: "2.5M", days: "3 ngày", oldPrice: "3.5M", discount: 30 },
-    { name: "Phú Quốc", image: "https://images.unsplash.com/photo-1507525421304-6b7232bb0b41?w=800", price: "3M", days: "4 ngày", oldPrice: "4.2M", discount: 28 },
-    { name: "Hạ Long", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800", price: "1.8M", days: "2 ngày", oldPrice: "2.5M", discount: 28 },
-    { name: "Hội An", image: "https://images.unsplash.com/photo-1507525421304-6b7232bb0b41?w=800", price: "2M", days: "3 ngày", oldPrice: "2.8M", discount: 28 },
-    { name: "Sapa", image: "https://images.unsplash.com/photo-1507525421304-6b7232bb0b41?w=800", price: "2.2M", days: "3 ngày", oldPrice: "3M", discount: 27 },
-    { name: "Nha Trang", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800", price: "2.8M", days: "4 ngày", oldPrice: "3.8M", discount: 26 },
+    { name: "Đà Nẵng", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop", price: "2.5M", days: "3 ngày", oldPrice: "3.5M", discount: 30 },
+    { name: "Phú Quốc", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop", price: "3M", days: "4 ngày", oldPrice: "4.2M", discount: 28 },
+    { name: "Hạ Long", image: "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop", price: "1.8M", days: "2 ngày", oldPrice: "2.5M", discount: 28 },
+    { name: "Hội An", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop", price: "2M", days: "3 ngày", oldPrice: "2.8M", discount: 28 },
+    { name: "Sapa", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop", price: "2.2M", days: "3 ngày", oldPrice: "3M", discount: 27 },
+    { name: "Nha Trang", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop", price: "2.8M", days: "4 ngày", oldPrice: "3.8M", discount: 26 },
   ];
 
   // Hero background image URL - beautiful tropical beach paradise scene
@@ -78,7 +141,7 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
               style={styles.navLink}
               onPress={() => {
                 if (currentRoute !== 'index') {
-                  router.replace('/(tabs)/index');
+                  router.replace('/(tabs)');
                 }
               }}
             >
@@ -148,31 +211,107 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
             <Text style={styles.heroTitle}>Điểm đến của bạn là gì?</Text>
             <View style={styles.searchCard}>
               <View style={styles.searchRow}>
-                <View style={styles.searchField}>
+                <View style={[
+                  styles.searchField, 
+                  showFromSuggestions && Platform.OS === 'web' && { zIndex: 1000 }
+                ]}>
                   <View style={styles.searchFieldHeader}>
                     <Ionicons name="location-outline" size={16} color={COLORS.primary} />
                     <Text style={styles.searchLabel}>TỪ</Text>
                   </View>
-                  <TextInput 
-                    style={styles.searchInput}
-                    placeholder="Hà Nội"
-                    placeholderTextColor={COLORS.textSecondary}
-                    value={fromLocation}
-                    onChangeText={setFromLocation}
-                  />
+                  <View style={styles.inputContainer}>
+                    <TextInput 
+                      ref={fromInputRef}
+                      style={styles.searchInput}
+                      placeholder="Hà Nội"
+                      placeholderTextColor={COLORS.textSecondary}
+                      value={fromLocation}
+                      onChangeText={(text) => {
+                        setFromLocation(text);
+                        setShowFromSuggestions(text.length > 0);
+                      }}
+                      onFocus={() => {
+                        if (Platform.OS === 'web' && fromInputRef.current) {
+                          // @ts-ignore
+                          const element = fromInputRef.current._nativeNode || fromInputRef.current;
+                          if (element) {
+                            const rect = element.getBoundingClientRect();
+                            setFromInputPosition({ 
+                              x: rect.left, 
+                              y: rect.top + rect.height + 4, 
+                              width: rect.width 
+                            });
+                          }
+                        }
+                        setShowFromSuggestions(fromLocation.length > 0 || true);
+                      }}
+                      onBlur={() => {
+                        // Delay để cho phép click vào dropdown items
+                        setTimeout(() => {
+                          setShowFromSuggestions(false);
+                        }, 300);
+                      }}
+                    />
+                  </View>
                 </View>
-                <View style={styles.searchField}>
+                <View style={[
+                  styles.searchField,
+                  showToSuggestions && Platform.OS === 'web' && { zIndex: 1000 }
+                ]}>
                   <View style={styles.searchFieldHeader}>
                     <Ionicons name="location" size={16} color={COLORS.primary} />
                     <Text style={styles.searchLabel}>ĐẾN</Text>
                   </View>
-                  <TextInput 
-                    style={styles.searchInput}
-                    placeholder="Đà Nẵng"
-                    placeholderTextColor={COLORS.textSecondary}
-                    value={toLocation}
-                    onChangeText={setToLocation}
-                  />
+                  <View style={styles.inputContainer}>
+                    <TextInput 
+                      ref={toInputRef}
+                      style={styles.searchInput}
+                      placeholder="Đà Nẵng"
+                      placeholderTextColor={COLORS.textSecondary}
+                      value={toLocation}
+                      onChangeText={(text) => {
+                        setToLocation(text);
+                        setShowToSuggestions(text.length > 0);
+                      }}
+                      onLayout={(e) => {
+                        if (Platform.OS === 'web') {
+                          // @ts-ignore
+                          const element = toInputRef.current?._nativeNode || toInputRef.current;
+                          if (element) {
+                            const rect = element.getBoundingClientRect();
+                            setToInputPosition({ 
+                              x: rect.left, 
+                              y: rect.top + rect.height + 4, 
+                              width: rect.width 
+                            });
+                          }
+                        }
+                      }}
+                      onFocus={() => {
+                        if (Platform.OS === 'web' && toInputRef.current) {
+                          setTimeout(() => {
+                            // @ts-ignore
+                            const element = toInputRef.current?._nativeNode || toInputRef.current;
+                            if (element) {
+                              const rect = element.getBoundingClientRect();
+                              setToInputPosition({ 
+                                x: rect.left, 
+                                y: rect.top + rect.height + 4, 
+                                width: rect.width 
+                              });
+                            }
+                          }, 10);
+                        }
+                        setShowToSuggestions(toLocation.length > 0 || true);
+                      }}
+                      onBlur={() => {
+                        // Delay để cho phép click vào dropdown items
+                        setTimeout(() => {
+                          setShowToSuggestions(false);
+                        }, 300);
+                      }}
+                    />
+                  </View>
                 </View>
               </View>
               <View style={styles.searchRow}>
@@ -336,6 +475,157 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
               </TouchableOpacity>
             </View>
           </View>
+          {/* Render dropdowns outside searchCard to avoid clipping */}
+          {Platform.OS === 'web' && showFromSuggestions && fromInputPosition.width > 0 && (
+            <View 
+              style={[
+                styles.suggestionsListFixed,
+                {
+                  left: fromInputPosition.x,
+                  top: fromInputPosition.y,
+                  width: fromInputPosition.width,
+                }
+              ]}
+            >
+              <ScrollView 
+                nestedScrollEnabled
+                showsVerticalScrollIndicator={false}
+                style={{ maxHeight: 240 }}
+              >
+                {popularLocations
+                  .filter(loc => 
+                    loc.name.toLowerCase().includes(fromLocation.toLowerCase()) ||
+                    loc.country.toLowerCase().includes(fromLocation.toLowerCase()) ||
+                    loc.code.toLowerCase().includes(fromLocation.toLowerCase())
+                  )
+                  .slice(0, 5)
+                  .map((loc, index) => (
+                    <TouchableOpacity
+                      key={index}
+                      style={styles.suggestionItem}
+                      onPress={() => {
+                        setFromLocation(loc.name);
+                        setShowFromSuggestions(false);
+                      }}
+                    >
+                      <View style={styles.suggestionIcon}>
+                        <Ionicons 
+                          name={loc.type === 'domestic' ? 'home' : 'airplane'} 
+                          size={18} 
+                          color={loc.type === 'domestic' ? COLORS.primary : '#10B981'} 
+                        />
+                      </View>
+                      <View style={styles.suggestionContent}>
+                        <View style={styles.suggestionHeader}>
+                          <Text style={styles.suggestionName}>{loc.name}</Text>
+                          <Text style={styles.suggestionCode}>{loc.code}</Text>
+                        </View>
+                        <Text style={styles.suggestionCountry}>{loc.country}</Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                {fromLocation && popularLocations.filter(loc => 
+                  loc.name.toLowerCase().includes(fromLocation.toLowerCase()) ||
+                  loc.country.toLowerCase().includes(fromLocation.toLowerCase()) ||
+                  loc.code.toLowerCase().includes(fromLocation.toLowerCase())
+                ).length === 0 && (
+                  <TouchableOpacity
+                    style={styles.suggestionItem}
+                    onPress={() => {
+                      setShowFromSuggestions(false);
+                    }}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                  >
+                    <View style={styles.suggestionIcon}>
+                      <Ionicons name="create-outline" size={18} color={COLORS.textSecondary} />
+                    </View>
+                    <View style={styles.suggestionContent}>
+                      <Text style={styles.suggestionName}>Nhập tự do: {fromLocation}</Text>
+                      <Text style={styles.suggestionCountry}>Sử dụng địa điểm bạn đã nhập</Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
+              </ScrollView>
+            </View>
+          )}
+          {Platform.OS === 'web' && showToSuggestions && toInputPosition.width > 0 && (
+            <View 
+              style={[
+                styles.suggestionsListFixed,
+                {
+                  left: toInputPosition.x,
+                  top: toInputPosition.y,
+                  width: toInputPosition.width,
+                }
+              ]}
+            >
+              <ScrollView 
+                nestedScrollEnabled
+                showsVerticalScrollIndicator={false}
+                style={{ maxHeight: 240 }}
+              >
+                {popularLocations
+                  .filter(loc => 
+                    loc.name.toLowerCase().includes(toLocation.toLowerCase()) ||
+                    loc.country.toLowerCase().includes(toLocation.toLowerCase()) ||
+                    loc.code.toLowerCase().includes(toLocation.toLowerCase())
+                  )
+                  .slice(0, 5)
+                  .map((loc, index) => (
+                    <TouchableOpacity
+                      key={index}
+                      style={styles.suggestionItem}
+                      onPress={() => {
+                        setToLocation(loc.name);
+                        setShowToSuggestions(false);
+                      }}
+                    >
+                      <View style={styles.suggestionIcon}>
+                        <Ionicons 
+                          name={loc.type === 'domestic' ? 'home' : 'airplane'} 
+                          size={18} 
+                          color={loc.type === 'domestic' ? COLORS.primary : '#10B981'} 
+                        />
+                      </View>
+                      <View style={styles.suggestionContent}>
+                        <View style={styles.suggestionHeader}>
+                          <Text style={styles.suggestionName}>{loc.name}</Text>
+                          <Text style={styles.suggestionCode}>{loc.code}</Text>
+                        </View>
+                        <Text style={styles.suggestionCountry}>{loc.country}</Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                {toLocation && popularLocations.filter(loc => 
+                  loc.name.toLowerCase().includes(toLocation.toLowerCase()) ||
+                  loc.country.toLowerCase().includes(toLocation.toLowerCase()) ||
+                  loc.code.toLowerCase().includes(toLocation.toLowerCase())
+                ).length === 0 && (
+                  <TouchableOpacity
+                    style={styles.suggestionItem}
+                    onPress={() => {
+                      setShowToSuggestions(false);
+                    }}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                  >
+                    <View style={styles.suggestionIcon}>
+                      <Ionicons name="create-outline" size={18} color={COLORS.textSecondary} />
+                    </View>
+                    <View style={styles.suggestionContent}>
+                      <Text style={styles.suggestionName}>Nhập tự do: {toLocation}</Text>
+                      <Text style={styles.suggestionCountry}>Sử dụng địa điểm bạn đã nhập</Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
+              </ScrollView>
+            </View>
+          )}
         </ImageBackground>
 
         {/* Best Deals Section */}
@@ -669,6 +959,11 @@ const styles = StyleSheet.create({
   },
   scrollView: {
     flex: 1,
+    ...Platform.select({
+      web: {
+        overflow: 'visible',
+      },
+    }),
   },
   heroSection: {
     paddingVertical: 100,
@@ -676,6 +971,11 @@ const styles = StyleSheet.create({
     minHeight: 700,
     justifyContent: 'center',
     position: 'relative',
+    ...Platform.select({
+      web: {
+        overflow: 'visible',
+      },
+    }),
   },
   heroBackgroundImage: {
     resizeMode: 'cover',
@@ -694,6 +994,11 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     position: 'relative',
     zIndex: 1,
+    ...Platform.select({
+      web: {
+        overflow: 'visible',
+      },
+    }),
   },
   heroTitle: {
     fontSize: 48,
@@ -712,6 +1017,7 @@ const styles = StyleSheet.create({
       web: {
         boxShadow: '0 12px 40px rgba(0, 0, 0, 0.15)',
         backdropFilter: 'blur(10px)',
+        overflow: 'visible',
       },
     }),
   },
@@ -719,9 +1025,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 20,
     marginBottom: 20,
+    ...Platform.select({
+      web: {
+        overflow: 'visible',
+      },
+    }),
   },
   searchField: {
     flex: 1,
+    position: 'relative',
+    zIndex: 10,
+    ...Platform.select({
+      web: {
+        overflow: 'visible',
+      },
+    }),
   },
   searchFieldHeader: {
     flexDirection: 'row',
@@ -736,6 +1054,15 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
+  inputContainer: {
+    position: 'relative',
+    zIndex: 10,
+    ...Platform.select({
+      web: {
+        overflow: 'visible',
+      },
+    }),
+  },
   searchInput: {
     backgroundColor: COLORS.background,
     paddingHorizontal: 18,
@@ -748,13 +1075,113 @@ const styles = StyleSheet.create({
     ...Platform.select({
       web: {
         transition: 'all 0.2s',
-        ':focus': {
-          borderColor: COLORS.primary,
-          outline: 'none',
-          boxShadow: '0 0 0 3px rgba(14, 165, 233, 0.1)',
+        outline: 'none',
+        WebkitAppearance: 'none',
+        MozAppearance: 'none',
+        appearance: 'none',
+        position: 'relative',
+        zIndex: 1000,
+      },
+    }),
+  },
+  suggestionsList: {
+    position: 'absolute',
+    top: '100%',
+    left: 0,
+    right: 0,
+    backgroundColor: COLORS.white,
+    borderRadius: 12,
+    marginTop: 4,
+    maxHeight: 240,
+    zIndex: 99999,
+    elevation: 10,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+    ...Platform.select({
+      web: {
+        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.15)',
+        position: 'absolute',
+      },
+    }),
+  },
+  suggestionsListFixed: {
+    position: 'fixed',
+    backgroundColor: COLORS.white,
+    borderRadius: 12,
+    zIndex: 999999,
+    elevation: 10,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+    maxHeight: 240,
+    ...Platform.select({
+      web: {
+        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.15)',
+        pointerEvents: 'auto',
+      },
+    }),
+  },
+  suggestionItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.surfaceLight,
+    backgroundColor: COLORS.white,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'background-color 0.15s ease',
+        ':hover': {
+          backgroundColor: COLORS.surfaceLight,
+        },
+        ':last-child': {
+          borderBottomWidth: 0,
         },
       },
     }),
+  },
+  suggestionIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: COLORS.surfaceLight,
+    justifyContent: 'center',
+    alignItems: 'center',
+    flexShrink: 0,
+  },
+  suggestionContent: {
+    flex: 1,
+  },
+  suggestionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 2,
+    gap: 8,
+  },
+  suggestionName: {
+    fontSize: 15,
+    color: COLORS.text,
+    fontWeight: '600',
+    flex: 1,
+  },
+  suggestionCode: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    fontWeight: '700',
+    backgroundColor: COLORS.surfaceLight,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 4,
+    letterSpacing: 0.5,
+    flexShrink: 0,
+  },
+  suggestionCountry: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    marginTop: 2,
   },
   guestControl: {
     flexDirection: 'row',
@@ -867,6 +1294,18 @@ const styles = StyleSheet.create({
     width: 200,
     fontSize: 14,
     color: COLORS.text,
+    ...Platform.select({
+      web: {
+        outline: 'none !important',
+        border: 'none !important',
+        borderWidth: '0 !important',
+        ':focus': {
+          outline: 'none !important',
+          border: 'none !important',
+          borderWidth: '0 !important',
+        },
+      },
+    }),
   },
   dealsSearchButton: {
     backgroundColor: COLORS.grey,

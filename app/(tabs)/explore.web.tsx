@@ -1,0 +1,746 @@
+import { COLORS } from '@/constants/theme';
+import { User } from '@clerk/clerk-expo';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter, useSegments } from 'expo-router';
+import React, { useState } from 'react';
+import { 
+  ScrollView, 
+  StyleSheet, 
+  Text, 
+  TextInput,
+  TouchableOpacity, 
+  View, 
+  Platform,
+  Image,
+  FlatList,
+  ActivityIndicator,
+} from 'react-native';
+
+interface ExploreWebProps {
+  user: User | null | undefined;
+  convexUser: any;
+}
+
+interface SearchResult {
+  id: string;
+  name: string;
+  type: 'destination' | 'hotel' | 'attraction' | 'restaurant';
+  location: string;
+  price?: number;
+  rating: number;
+  image: string;
+  description: string;
+}
+
+export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
+  const router = useRouter();
+  const segments = useSegments();
+  const currentRoute = segments[segments.length - 1] || 'index';
+  
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedFilters, setSelectedFilters] = useState({
+    budget: '',
+    duration: '',
+    interests: [] as string[],
+  });
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+
+  const popularDestinations = [
+    { name: "Đà Nẵng", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=400&q=80&auto=format&fit=crop", type: "destination" },
+    { name: "Phú Quốc", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400&q=80&auto=format&fit=crop", type: "destination" },
+    { name: "Hạ Long", image: "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=400&q=80&auto=format&fit=crop", type: "destination" },
+    { name: "Hội An", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=400&q=80&auto=format&fit=crop", type: "destination" },
+    { name: "Sapa", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400&q=80&auto=format&fit=crop", type: "destination" },
+    { name: "Nha Trang", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=400&q=80&auto=format&fit=crop", type: "destination" },
+  ];
+
+  const interestOptions = [
+    { id: 'beach', name: 'Biển', icon: '🏖️' },
+    { id: 'culture', name: 'Văn hóa', icon: '🏛️' },
+    { id: 'adventure', name: 'Phiêu lưu', icon: '🧗' },
+    { id: 'food', name: 'Ẩm thực', icon: '🍜' },
+    { id: 'nature', name: 'Thiên nhiên', icon: '🌿' },
+    { id: 'city', name: 'Thành phố', icon: '🏙️' },
+  ];
+
+  const handleSearch = async () => {
+    if (!searchQuery.trim()) return;
+    
+    setIsSearching(true);
+    // Simulate API call
+    setTimeout(() => {
+      const mockResults: SearchResult[] = [
+        {
+          id: '1',
+          name: 'Khách sạn InterContinental Đà Nẵng',
+          type: 'hotel',
+          location: 'Đà Nẵng',
+          price: 2500000,
+          rating: 4.5,
+          image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=400',
+          description: 'Khách sạn 5 sao với view biển tuyệt đẹp'
+        },
+        {
+          id: '2',
+          name: 'Bà Nà Hills',
+          type: 'attraction',
+          location: 'Đà Nẵng',
+          price: 800000,
+          rating: 4.8,
+          image: 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400',
+          description: 'Khu du lịch trên núi với cầu Vàng nổi tiếng'
+        },
+        {
+          id: '3',
+          name: 'Nhà hàng Hải Sản Mỹ Khê',
+          type: 'restaurant',
+          location: 'Đà Nẵng',
+          price: 500000,
+          rating: 4.3,
+          image: 'https://images.unsplash.com/photo-1559339352-11d035aa65de?w=400',
+          description: 'Hải sản tươi ngon với view biển'
+        },
+      ];
+      setSearchResults(mockResults);
+      setIsSearching(false);
+    }, 1000);
+  };
+
+  const toggleInterest = (interestId: string) => {
+    setSelectedFilters(prev => ({
+      ...prev,
+      interests: prev.interests.includes(interestId)
+        ? prev.interests.filter(id => id !== interestId)
+        : [...prev.interests, interestId]
+    }));
+  };
+
+  const renderSearchResult = ({ item }: { item: SearchResult }) => (
+    <TouchableOpacity style={styles.resultCard}>
+      <Image source={{ uri: item.image }} style={styles.resultImage} />
+      <View style={styles.resultInfo}>
+        <View style={styles.resultHeader}>
+          <View>
+            <Text style={styles.resultName}>{item.name}</Text>
+            <View style={styles.resultLocationRow}>
+              <Ionicons name="location-outline" size={14} color={COLORS.textSecondary} />
+              <Text style={styles.resultLocation}>{item.location}</Text>
+            </View>
+          </View>
+          <View style={styles.ratingContainer}>
+            <Ionicons name="star" size={16} color="#FFD700" />
+            <Text style={styles.rating}>{item.rating}</Text>
+          </View>
+        </View>
+        <Text style={styles.resultDescription}>{item.description}</Text>
+        {item.price && (
+          <Text style={styles.price}>
+            {item.price.toLocaleString('vi-VN')} VND
+          </Text>
+        )}
+      </View>
+    </TouchableOpacity>
+  );
+
+  return (
+    <View style={styles.container}>
+      {/* Navigation Bar */}
+      <View style={styles.navBar}>
+        <View style={styles.navLeft}>
+          <TouchableOpacity 
+            style={styles.logo}
+            onPress={() => router.push('/(tabs)/index')}
+          >
+            <Ionicons name="airplane" size={28} color={COLORS.primary} />
+            <Text style={styles.logoText}>TravelTour</Text>
+          </TouchableOpacity>
+          <View style={styles.navLinks}>
+            <TouchableOpacity 
+              style={styles.navLink}
+              onPress={() => {
+                router.replace('/(tabs)');
+              }}
+            >
+              <Text style={[
+                styles.navLinkText,
+                currentRoute === 'index' && styles.navLinkTextActive
+              ]}>Trang chủ</Text>
+            </TouchableOpacity>
+            <TouchableOpacity 
+              style={styles.navLink}
+              onPress={() => router.push('/(tabs)/explore')}
+            >
+              <Text style={[
+                styles.navLinkText,
+                currentRoute === 'explore' && styles.navLinkTextActive
+              ]}>Khám phá</Text>
+            </TouchableOpacity>
+            <TouchableOpacity 
+              style={styles.navLink}
+              onPress={() => router.push('/(tabs)/planning')}
+            >
+              <Text style={[
+                styles.navLinkText,
+                currentRoute === 'planning' && styles.navLinkTextActive
+              ]}>Lịch trình</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+        <View style={styles.navRight}>
+          <TouchableOpacity 
+            style={styles.profileIconButton}
+            onPress={() => router.push('/(tabs)/profile')}
+          >
+            {convexUser?.avatar ? (
+              <View style={styles.avatarContainer}>
+                <Image 
+                  source={{ uri: convexUser.avatar }} 
+                  style={[
+                    styles.profileAvatar,
+                    currentRoute === 'profile' && { borderColor: COLORS.primary }
+                  ]}
+                />
+                {currentRoute === 'profile' && <View style={styles.avatarActiveIndicator} />}
+              </View>
+            ) : (
+              <View style={[
+                styles.profileAvatarPlaceholder,
+                currentRoute === 'profile' && styles.profileAvatarActive
+              ]}>
+                <Ionicons 
+                  name="person" 
+                  size={22} 
+                  color={currentRoute === 'profile' ? COLORS.white : COLORS.text} 
+                />
+              </View>
+            )}
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+        {/* Search Section */}
+        <View style={styles.searchSection}>
+          <Text style={styles.pageTitle}>Khám phá điểm đến</Text>
+          <Text style={styles.pageSubtitle}>Tìm kiếm và khám phá những địa điểm tuyệt vời</Text>
+          
+          <View style={styles.searchContainer}>
+            <View style={styles.searchBar}>
+              <Ionicons name="search" size={24} color={COLORS.textSecondary} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Tìm kiếm điểm đến, khách sạn, nhà hàng..."
+                placeholderTextColor={COLORS.textSecondary}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                onSubmitEditing={handleSearch}
+              />
+              <TouchableOpacity 
+                style={styles.searchButton} 
+                onPress={handleSearch}
+                disabled={isSearching}
+              >
+                {isSearching ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <Ionicons name="arrow-forward" size={20} color={COLORS.white} />
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          {/* Filters */}
+          <View style={styles.filtersSection}>
+            <Text style={styles.filterTitle}>Sở thích</Text>
+            <View style={styles.filterChips}>
+              {interestOptions.map((interest) => (
+                <TouchableOpacity
+                  key={interest.id}
+                  style={[
+                    styles.filterChip,
+                    selectedFilters.interests.includes(interest.id) && styles.filterChipActive
+                  ]}
+                  onPress={() => toggleInterest(interest.id)}
+                >
+                  <Text style={styles.filterEmoji}>{interest.icon}</Text>
+                  <Text style={[
+                    styles.filterText,
+                    selectedFilters.interests.includes(interest.id) && styles.filterTextActive
+                  ]}>
+                    {interest.name}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        </View>
+
+        {/* Popular Destinations */}
+        {!searchQuery && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Điểm đến phổ biến</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.destinationsScroll}>
+              {popularDestinations.map((destination, index) => (
+                <TouchableOpacity 
+                  key={index} 
+                  style={styles.destinationCard}
+                  onPress={() => {
+                    setSearchQuery(destination.name);
+                    handleSearch();
+                  }}
+                >
+                  <Image source={{ uri: destination.image }} style={styles.destinationImage} />
+                  <View style={styles.destinationOverlay} />
+                  <Text style={styles.destinationName}>{destination.name}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+
+        {/* Search Results */}
+        {searchQuery && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              {isSearching ? 'Đang tìm kiếm...' : `Kết quả cho "${searchQuery}"`}
+            </Text>
+            {isSearching ? (
+              <View style={styles.loadingContainer}>
+                <ActivityIndicator size="large" color={COLORS.primary} />
+                <Text style={styles.loadingText}>Đang tìm kiếm...</Text>
+              </View>
+            ) : (
+              <FlatList
+                data={searchResults}
+                renderItem={renderSearchResult}
+                keyExtractor={(item) => item.id}
+                scrollEnabled={false}
+                ListEmptyComponent={
+                  <View style={styles.emptyContainer}>
+                    <Ionicons name="search-outline" size={64} color={COLORS.textSecondary} />
+                    <Text style={styles.emptyText}>Không tìm thấy kết quả</Text>
+                  </View>
+                }
+              />
+            )}
+          </View>
+        )}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+  navBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 40,
+    paddingVertical: 20,
+    backgroundColor: COLORS.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.surfaceLight,
+    position: 'sticky',
+    top: 0,
+    zIndex: 100,
+    ...Platform.select({
+      web: {
+        boxShadow: '0 2px 12px rgba(0, 0, 0, 0.08)',
+      },
+    }),
+  },
+  navLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 48,
+  },
+  logo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 4,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+      },
+    }),
+  },
+  logoText: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: COLORS.primary,
+    letterSpacing: -0.5,
+  },
+  navLinks: {
+    flexDirection: 'row',
+    gap: 32,
+  },
+  navLink: {
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+      },
+    }),
+  },
+  navLinkText: {
+    fontSize: 15,
+    color: COLORS.text,
+    fontWeight: '600',
+    ...Platform.select({
+      web: {
+        transition: 'color 0.2s',
+        ':hover': {
+          color: COLORS.primary,
+        },
+      },
+    }),
+  },
+  navLinkTextActive: {
+    color: COLORS.primary,
+    fontWeight: '700',
+  },
+  navRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  profileIconButton: {
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          transform: 'scale(1.05)',
+        },
+      },
+    }),
+  },
+  avatarContainer: {
+    position: 'relative',
+  },
+  profileAvatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    borderWidth: 2,
+    borderColor: 'transparent',
+    ...Platform.select({
+      web: {
+        transition: 'all 0.2s',
+      },
+    }),
+  },
+  avatarActiveIndicator: {
+    position: 'absolute',
+    bottom: -2,
+    right: -2,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: COLORS.primary,
+    borderWidth: 2,
+    borderColor: COLORS.surface,
+  },
+  profileAvatarPlaceholder: {
+    backgroundColor: COLORS.surfaceLight,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: COLORS.surfaceLight,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    ...Platform.select({
+      web: {
+        transition: 'all 0.2s',
+      },
+    }),
+  },
+  profileAvatarActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primary,
+  },
+  scrollView: {
+    flex: 1,
+  },
+  searchSection: {
+    paddingHorizontal: 40,
+    paddingTop: 60,
+    paddingBottom: 40,
+    backgroundColor: COLORS.surface,
+  },
+  pageTitle: {
+    fontSize: 42,
+    fontWeight: '800',
+    color: COLORS.text,
+    marginBottom: 12,
+    letterSpacing: -1,
+  },
+  pageSubtitle: {
+    fontSize: 18,
+    color: COLORS.textSecondary,
+    marginBottom: 40,
+  },
+  searchContainer: {
+    marginBottom: 32,
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 24,
+    paddingVertical: 20,
+    borderRadius: 16,
+    gap: 16,
+    borderWidth: 0,
+    ...Platform.select({
+      web: {
+        boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)',
+        outline: 'none',
+      },
+    }),
+  },
+  searchInput: {
+    flex: 1,
+    color: COLORS.text,
+    fontSize: 16,
+    ...Platform.select({
+      web: {
+        outline: 'none',
+        borderWidth: 0,
+        ':focus': {
+          outline: 'none',
+          borderWidth: 0,
+        },
+      },
+    }),
+  },
+  searchButton: {
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 12,
+    justifyContent: 'center',
+    alignItems: 'center',
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          backgroundColor: '#0C94C7',
+        },
+      },
+    }),
+  },
+  filtersSection: {
+    marginTop: 8,
+  },
+  filterTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 16,
+  },
+  filterChips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  filterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 24,
+    gap: 8,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          backgroundColor: COLORS.surfaceLight,
+        },
+      },
+    }),
+  },
+  filterChipActive: {
+    backgroundColor: COLORS.primary,
+    ...Platform.select({
+      web: {
+        ':hover': {
+          backgroundColor: '#0C94C7',
+        },
+      },
+    }),
+  },
+  filterEmoji: {
+    fontSize: 18,
+  },
+  filterText: {
+    fontSize: 15,
+    color: COLORS.text,
+    fontWeight: '600',
+  },
+  filterTextActive: {
+    color: COLORS.white,
+  },
+  section: {
+    paddingHorizontal: 40,
+    paddingVertical: 40,
+  },
+  sectionTitle: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: COLORS.text,
+    marginBottom: 24,
+    letterSpacing: -0.5,
+  },
+  destinationsScroll: {
+    marginHorizontal: -40,
+    paddingHorizontal: 40,
+  },
+  destinationCard: {
+    width: 280,
+    height: 200,
+    borderRadius: 16,
+    marginRight: 20,
+    overflow: 'hidden',
+    position: 'relative',
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.3s',
+        ':hover': {
+          transform: 'translateY(-4px)',
+          boxShadow: '0 12px 24px rgba(0, 0, 0, 0.15)',
+        },
+      },
+    }),
+  },
+  destinationImage: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
+  },
+  destinationOverlay: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: '50%',
+    background: 'linear-gradient(to top, rgba(0,0,0,0.7) 0%, transparent 100%)',
+  },
+  destinationName: {
+    position: 'absolute',
+    bottom: 20,
+    left: 20,
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.white,
+    textShadowColor: 'rgba(0, 0, 0, 0.5)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
+  },
+  resultCard: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    marginBottom: 20,
+    overflow: 'hidden',
+    flexDirection: 'row',
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          transform: 'translateY(-2px)',
+          boxShadow: '0 8px 16px rgba(0, 0, 0, 0.1)',
+        },
+      },
+    }),
+  },
+  resultImage: {
+    width: 200,
+    height: 160,
+    resizeMode: 'cover',
+  },
+  resultInfo: {
+    flex: 1,
+    padding: 20,
+    justifyContent: 'space-between',
+  },
+  resultHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 12,
+  },
+  resultName: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 6,
+  },
+  resultLocationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  resultLocation: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+  },
+  ratingContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.surfaceLight,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+  },
+  rating: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  resultDescription: {
+    fontSize: 15,
+    color: COLORS.textSecondary,
+    lineHeight: 22,
+    marginBottom: 12,
+  },
+  price: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  loadingContainer: {
+    alignItems: 'center',
+    paddingVertical: 60,
+    gap: 16,
+  },
+  loadingText: {
+    fontSize: 16,
+    color: COLORS.textSecondary,
+  },
+  emptyContainer: {
+    alignItems: 'center',
+    paddingVertical: 60,
+    gap: 16,
+  },
+  emptyText: {
+    fontSize: 18,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+  },
+});
+

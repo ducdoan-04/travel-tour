@@ -38,7 +38,7 @@ export default function HomeScreen() {
   // Render UI khác nhau cho Web và Mobile
   if (Platform.OS === 'web') {
     return <HomeWeb user={user} convexUser={convexUser} trips={trips || []} />;
-  }
+}
 
   return <HomeMobile user={user} convexUser={convexUser} trips={trips || []} />;
 }
