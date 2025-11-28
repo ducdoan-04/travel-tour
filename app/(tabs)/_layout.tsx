@@ -23,15 +23,17 @@ export default function TabLayout() {
       screenOptions={{
         tabBarActiveTintColor: COLORS.primary,
         tabBarInactiveTintColor: COLORS.textSecondary,
-        tabBarStyle: styles.tabBar,
+        tabBarStyle: Platform.OS === 'web' ? styles.tabBarWeb : styles.tabBarMobile,
         headerShown: false,
         tabBarButton: HapticTab,
+        tabBarShowLabel: Platform.OS !== 'web',
       }}>
       <Tabs.Screen
         name="index"
         options={{
           title: 'Home',
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="house.fill" color={color} />,
+          tabBarStyle: Platform.OS === 'web' ? { display: 'none' } : undefined,
         }}
       />
       <Tabs.Screen
@@ -39,6 +41,7 @@ export default function TabLayout() {
         options={{
           title: 'Explore',
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="paperplane.fill" color={color} />,
+          tabBarStyle: Platform.OS === 'web' ? { display: 'none' } : undefined,
         }}
       />
       <Tabs.Screen
@@ -46,6 +49,7 @@ export default function TabLayout() {
         options={{
           title: 'Planning',
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="calendar" color={color} />,
+          tabBarStyle: Platform.OS === 'web' ? { display: 'none' } : undefined,
         }}
       />
       <Tabs.Screen
@@ -53,6 +57,7 @@ export default function TabLayout() {
         options={{
           title: 'Profile',
           tabBarIcon: ({ color }) => <IconSymbol size={28} name="person.fill" color={color} />,
+          tabBarStyle: Platform.OS === 'web' ? { display: 'none' } : undefined,
         }}
       />
     </Tabs>
@@ -60,14 +65,15 @@ export default function TabLayout() {
 }
 
 const styles = StyleSheet.create({
-  tabBar: {
+  tabBarWeb: {
+    display: 'none', // Ẩn hoàn toàn trên web
+  },
+  tabBarMobile: {
     backgroundColor: COLORS.surface,
     borderTopColor: COLORS.surfaceLight,
     borderTopWidth: 1,
-    ...(Platform.OS === 'web' && {
-      maxWidth: 600,
-      alignSelf: 'center',
-      width: '100%',
-    }),
+    height: 60,
+    paddingBottom: 8,
+    paddingTop: 8,
   },
 });

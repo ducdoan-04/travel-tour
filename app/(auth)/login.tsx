@@ -194,7 +194,7 @@ export default function Login() {
     }
 
     setIsForgotPasswordLoading(true);
-
+    
     try {
       // Tạo password reset flow với Clerk
       // Bước 1: Tạo signIn với email để bắt đầu flow
@@ -739,44 +739,44 @@ export default function Login() {
 
           {/* Password Input - chỉ hiện khi không cần verify email */}
           {!needsEmailVerification && (
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Mật khẩu</Text>
-              <View style={styles.passwordContainer}>
-                <TextInput
-                  style={styles.passwordInput}
-                  placeholder="Nhập mật khẩu"
-                  value={formData.password}
-                  onChangeText={(text) => setFormData({ ...formData, password: text })}
-                  secureTextEntry={!showPassword}
-                  placeholderTextColor={COLORS.textSecondary}
-                  underlineColorAndroid="transparent"
+          <View style={styles.inputGroup}>
+            <Text style={styles.inputLabel}>Mật khẩu</Text>
+            <View style={styles.passwordContainer}>
+              <TextInput
+                style={styles.passwordInput}
+                placeholder="Nhập mật khẩu"
+                value={formData.password}
+                onChangeText={(text) => setFormData({ ...formData, password: text })}
+                secureTextEntry={!showPassword}
+                placeholderTextColor={COLORS.textSecondary}
+                underlineColorAndroid="transparent"
+              />
+              <TouchableOpacity
+                onPress={() => setShowPassword(!showPassword)}
+                style={styles.eyeButton}
+              >
+                <Ionicons
+                  name={showPassword ? "eye-off-outline" : "eye-outline"}
+                  size={20}
+                  color={COLORS.textSecondary}
                 />
-                <TouchableOpacity
-                  onPress={() => setShowPassword(!showPassword)}
-                  style={styles.eyeButton}
-                >
-                  <Ionicons
-                    name={showPassword ? "eye-off-outline" : "eye-outline"}
-                    size={20}
-                    color={COLORS.textSecondary}
-                  />
-                </TouchableOpacity>
-              </View>
+              </TouchableOpacity>
             </View>
+          </View>
           )}
 
           {/* Remember Me & Forgot Password */}
           {!isSignUp && (
             <View style={styles.authActionsContainer}>
-              <TouchableOpacity
-                style={styles.rememberContainer}
-                onPress={() => setRememberMe(!rememberMe)}
-              >
-                <View style={[styles.checkbox, rememberMe && styles.checkboxChecked]}>
-                  {rememberMe && <Ionicons name="checkmark" size={16} color={COLORS.white} />}
-                </View>
-                <Text style={styles.rememberText}>Ghi nhớ đăng nhập</Text>
-              </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.rememberContainer}
+            onPress={() => setRememberMe(!rememberMe)}
+          >
+            <View style={[styles.checkbox, rememberMe && styles.checkboxChecked]}>
+              {rememberMe && <Ionicons name="checkmark" size={16} color={COLORS.white} />}
+            </View>
+            <Text style={styles.rememberText}>Ghi nhớ đăng nhập</Text>
+          </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => setShowForgotPassword(true)}
                 style={styles.forgotPasswordButton}
