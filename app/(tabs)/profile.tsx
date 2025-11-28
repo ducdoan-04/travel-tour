@@ -2,19 +2,37 @@ import { COLORS } from '@/constants/theme';
 import { useUser, useAuth } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform, Dimensions } from 'react-native';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
 
 const { width } = Dimensions.get('window');
 const isWeb = Platform.OS === 'web';
 const maxWidth = 600;
 
 export default function ProfileScreen() {
-  const { user } = useUser();
+  const { user: clerkUser } = useUser();
   const { signOut } = useAuth();
   const router = useRouter();
   const { logout } = useAuthStore();
+  
+  // Lấy user từ Convex (ưu tiên Convex, fallback Clerk)
+  const convexUser = useQuery(
+    api.users.getUser,
+    clerkUser?.id ? { clerkId: clerkUser.id } : "skip"
+  );
+  
+  // Xử lý name: ưu tiên từ Convex, nếu không có thì lấy từ Clerk
+  const displayName = convexUser?.name || 
+    clerkUser?.fullName || 
+    (clerkUser?.firstName && clerkUser?.lastName 
+      ? `${clerkUser.firstName} ${clerkUser.lastName}`.trim()
+      : clerkUser?.firstName || clerkUser?.lastName || "User");
+  
+  // Lấy chữ cái đầu cho avatar
+  const avatarInitial = displayName.charAt(0).toUpperCase();
 
   const handleLogout = async () => {
     try {
@@ -54,14 +72,16 @@ export default function ProfileScreen() {
         <View style={styles.profileInfo}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>
-              {user?.firstName?.charAt(0) || 'U'}
+              {avatarInitial}
             </Text>
           </View>
           <View style={styles.userInfo}>
             <Text style={styles.userName}>
-              {user?.firstName} {user?.lastName}
+              {displayName}
             </Text>
-            <Text style={styles.userEmail}>{user?.emailAddresses[0]?.emailAddress}</Text>
+            <Text style={styles.userEmail}>
+              {clerkUser?.emailAddresses[0]?.emailAddress || clerkUser?.primaryEmailAddress?.emailAddress}
+            </Text>
           </View>
         </View>
         <TouchableOpacity style={styles.editButton}>

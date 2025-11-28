@@ -60,7 +60,13 @@ export default function HomeScreen() {
       <View style={styles.header}>
         <View>
           <Text style={styles.greeting}>Xin chào!</Text>
-          <Text style={styles.userName}>{user?.firstName || 'Traveler'}</Text>
+          <Text style={styles.userName}>
+            {convexUser?.name || 
+              user?.fullName || 
+              (user?.firstName && user?.lastName 
+                ? `${user.firstName} ${user.lastName}`.trim()
+                : user?.firstName || user?.lastName || 'Traveler')}
+          </Text>
         </View>
         <TouchableOpacity style={styles.profileButton}>
           <Ionicons name="person-circle-outline" size={32} color={COLORS.primary} />
