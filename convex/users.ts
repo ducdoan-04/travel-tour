@@ -21,13 +21,17 @@ export const createUser = mutation({
         updatedAt: Date.now(),
       };
       
-      // Chỉ update name nếu có name mới và name hiện tại khác
-      if (args.name && args.name !== existingUser.name) {
+      // Update name nếu:
+      // 1. Có name mới và name hiện tại khác
+      // 2. Hoặc user chưa có name (null/undefined/empty) và có name mới
+      if (args.name && (args.name !== existingUser.name || !existingUser.name)) {
         updates.name = args.name;
       }
       
-      // Chỉ update avatar nếu có avatar mới và avatar hiện tại khác
-      if (args.avatar && args.avatar !== existingUser.avatar) {
+      // Update avatar nếu:
+      // 1. Có avatar mới và avatar hiện tại khác
+      // 2. Hoặc user chưa có avatar (null/undefined/empty) và có avatar mới
+      if (args.avatar && (args.avatar !== existingUser.avatar || !existingUser.avatar)) {
         updates.avatar = args.avatar;
       }
       
