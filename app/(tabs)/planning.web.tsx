@@ -222,6 +222,15 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
                 currentRoute === 'planning' && styles.navLinkTextActive
               ]}>Lịch trình</Text>
             </TouchableOpacity>
+            <TouchableOpacity 
+              style={styles.navLink}
+              onPress={() => router.push('/(tabs)/ai-chat')}
+            >
+              <Text style={[
+                styles.navLinkText,
+                currentRoute === 'ai-chat' && styles.navLinkTextActive
+              ]}>Travel Assistant</Text>
+            </TouchableOpacity>
           </View>
         </View>
         <View style={styles.navRight}>

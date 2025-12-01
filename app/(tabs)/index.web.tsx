@@ -168,6 +168,15 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
                 currentRoute === 'planning' && styles.navLinkTextActive
               ]}>Lịch trình</Text>
             </TouchableOpacity>
+            <TouchableOpacity 
+              style={styles.navLink}
+              onPress={() => router.push('/(tabs)/ai-chat')}
+            >
+              <Text style={[
+                styles.navLinkText,
+                currentRoute === 'ai-chat' && styles.navLinkTextActive
+              ]}>Travel Assistant</Text>
+            </TouchableOpacity>
           </View>
         </View>
         <View style={styles.navRight}>
