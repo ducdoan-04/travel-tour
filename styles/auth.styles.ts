@@ -439,4 +439,132 @@ export const styles = StyleSheet.create({
     marginBottom: 20,
     lineHeight: 20,
   },
+  // Verify Email Styles
+  authContent: {
+    flex: 1,
+    padding: 24,
+    justifyContent: 'center',
+    ...(isWeb && {
+      maxWidth: 450,
+      alignSelf: 'center',
+      width: '100%',
+    }),
+  },
+  backButton: {
+    position: 'absolute',
+    top: isWeb ? 20 : 16,
+    left: isWeb ? 20 : 16,
+    zIndex: 10,
+    padding: 8,
+  },
+  iconContainer: {
+    alignItems: 'center',
+    marginBottom: 32,
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: COLORS.text,
+    textAlign: 'center',
+    marginBottom: 12,
+  },
+  subtitle: {
+    fontSize: 15,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginBottom: 32,
+    lineHeight: 22,
+  },
+  emailText: {
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+  codeContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 24,
+    gap: 12,
+  },
+  codeInput: {
+    flex: 1,
+    height: 60,
+    borderWidth: 2,
+    borderColor: COLORS.surfaceLight,
+    borderRadius: 12,
+    fontSize: 24,
+    fontWeight: '600',
+    textAlign: 'center',
+    color: COLORS.text,
+    backgroundColor: COLORS.surface,
+    ...(isWeb && {
+      maxWidth: 60,
+    }),
+  },
+  codeInputFilled: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.surface,
+  },
+  codeInputError: {
+    borderColor: '#EF4444',
+  },
+  errorContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEE2E2',
+    padding: 12,
+    borderRadius: 8,
+    marginBottom: 16,
+    gap: 8,
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 14,
+    color: '#EF4444',
+  },
+  primaryButton: {
+    backgroundColor: COLORS.primary,
+    paddingVertical: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  primaryButtonDisabled: {
+    opacity: 0.5,
+  },
+  primaryButtonText: {
+    color: COLORS.white,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  resendContainer: {
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  resendText: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    marginBottom: 8,
+  },
+  resendButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
+  resendButtonText: {
+    fontSize: 15,
+    color: COLORS.primary,
+    fontWeight: '600',
+  },
+  resendButtonTextDisabled: {
+    color: COLORS.textSecondary,
+    opacity: 0.5,
+  },
+  secondaryButton: {
+    alignItems: 'center',
+    paddingVertical: 12,
+  },
+  secondaryButtonText: {
+    fontSize: 15,
+    color: COLORS.primary,
+    fontWeight: '500',
+  },
 });
