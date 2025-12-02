@@ -331,6 +331,7 @@ export default function RootLayout() {
         <Stack.Screen name="booking" options={{ headerShown: false }} />
         <Stack.Screen name="item-details" options={{ headerShown: false }} />
         <Stack.Screen name="payment-success" options={{ headerShown: false }} />
+        <Stack.Screen name="trip/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
       </Stack>
       <StatusBar style="dark" />
