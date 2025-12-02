@@ -3,7 +3,7 @@ import { useUser, useAuth } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useSegments } from 'expo-router';
 import React, { useEffect } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform, Image } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform, Image } from 'react-native';
 import { useAuthStore } from '@/store/useAuthStore';
 
 interface ProfileWebProps {
@@ -246,20 +246,48 @@ export default function ProfileWeb({ user: clerkUserProp, convexUser, trips = []
 
           {/* Menu Items */}
           <View style={styles.menuContainer}>
-            {menuItems.map((item) => (
-              <TouchableOpacity 
-                key={item.id} 
-                style={styles.menuItem}
-              >
-                <View style={styles.menuItemLeft}>
-                  <View style={[styles.menuIcon, { backgroundColor: `${item.color}20` }]}>
-                    <Ionicons name={item.icon as any} size={20} color={item.color} />
+            {menuItems.map((item) => {
+              const handlePress = () => {
+                switch (item.id) {
+                  case 'trips':
+                    router.push('/my-trips');
+                    break;
+                  case 'favorites':
+                    router.push('/favorites');
+                    break;
+                  case 'bookings':
+                    router.push('/my-bookings');
+                    break;
+                  case 'settings':
+                    router.push('/settings');
+                    break;
+                  case 'help':
+                    Alert.alert('Trợ giúp', 'Tính năng đang được phát triển');
+                    break;
+                  case 'about':
+                    Alert.alert('Giới thiệu', 'TravelTour - Ứng dụng du lịch thông minh với AI');
+                    break;
+                  default:
+                    break;
+                }
+              };
+
+              return (
+                <TouchableOpacity 
+                  key={item.id} 
+                  style={styles.menuItem}
+                  onPress={handlePress}
+                >
+                  <View style={styles.menuItemLeft}>
+                    <View style={[styles.menuIcon, { backgroundColor: `${item.color}20` }]}>
+                      <Ionicons name={item.icon as any} size={20} color={item.color} />
+                    </View>
+                    <Text style={styles.menuTitle}>{item.title}</Text>
                   </View>
-                  <Text style={styles.menuTitle}>{item.title}</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={20} color={COLORS.textSecondary} />
-              </TouchableOpacity>
-            ))}
+                  <Ionicons name="chevron-forward" size={20} color={COLORS.textSecondary} />
+                </TouchableOpacity>
+              );
+            })}
           </View>
 
           {/* Preferences */}
@@ -283,7 +311,12 @@ export default function ProfileWeb({ user: clerkUserProp, convexUser, trips = []
             <Text style={styles.sectionTitle}>Chuyến đi gần đây</Text>
             {recentTrips.length > 0 ? (
               recentTrips.map((trip) => (
-                <View key={trip._id} style={styles.tripCard}>
+                <TouchableOpacity 
+                  key={trip._id} 
+                  style={styles.tripCard}
+                  onPress={() => router.push(`/trip/${trip._id}`)}
+                  activeOpacity={0.7}
+                >
                   <View style={styles.tripInfo}>
                     <Text style={styles.tripTitle}>{trip.title || trip.destination}</Text>
                     <Text style={styles.tripDate}>
@@ -313,7 +346,7 @@ export default function ProfileWeb({ user: clerkUserProp, convexUser, trips = []
                       <Text style={styles.ratingText}>{trip.rating.toFixed(1)}</Text>
                     </View>
                   )}
-                </View>
+                </TouchableOpacity>
               ))
             ) : (
               <View style={styles.emptyTripsContainer}>

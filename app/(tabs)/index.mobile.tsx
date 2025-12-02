@@ -98,7 +98,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>Chuyến đi sắp tới</Text>
               {upcomingTrips.length > 0 && (
-                <TouchableOpacity onPress={() => router.push('/(tabs)/planning')}>
+                <TouchableOpacity onPress={() => router.push('/my-trips')}>
                   <Text style={styles.seeAllText}>Xem tất cả</Text>
                 </TouchableOpacity>
               )}
@@ -110,7 +110,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                     key={trip._id} 
                     style={styles.tripCard}
                     activeOpacity={0.8}
-                    onPress={() => router.push('/(tabs)/planning')}
+                    onPress={() => router.push(`/trip/${trip._id}`)}
                   >
                     <View style={styles.tripCardContent}>
                       <View style={styles.tripIconContainer}>

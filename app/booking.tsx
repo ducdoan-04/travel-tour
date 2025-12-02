@@ -108,19 +108,11 @@ export default function BookingScreen() {
 
   const processPayment = () => {
     // Simulate payment processing
-    Alert.alert(
-      'Đặt chỗ thành công!',
-      'Chúng tôi đã gửi email xác nhận đến bạn. Vui lòng kiểm tra email.',
-      [
-        {
-          text: 'OK',
-          onPress: () => {
-            setShowPaymentModal(false);
-            router.back();
-          }
-        }
-      ]
-    );
+    setShowPaymentModal(false);
+    // Navigate to payment success page
+    const bookingId = 'BK' + Date.now().toString().slice(-8);
+    const paymentId = 'VN' + Date.now().toString().slice(-10);
+    router.push(`/payment-success?bookingId=${bookingId}&paymentId=${paymentId}&status=success`);
   };
 
   const getTypeIcon = (type: BookingItem['type']) => {

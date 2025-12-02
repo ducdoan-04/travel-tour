@@ -2,6 +2,7 @@ import { COLORS } from '@/constants/theme';
 import { useTripStore } from '@/store/useTripStore';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
@@ -172,11 +173,34 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
         // Trip planning interface
         <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
           {/* Trip Info */}
-          <View style={styles.tripInfo}>
-            <Text style={styles.tripTitle}>Đà Nẵng 3 ngày 2 đêm</Text>
-            <Text style={styles.tripDate}>15/01/2024 - 17/01/2024</Text>
-            <Text style={styles.tripBudget}>Ngân sách: 5,000,000 VND</Text>
-          </View>
+          <TouchableOpacity 
+            style={styles.tripInfo}
+            onPress={() => {
+              if (currentTrip) {
+                router.push(`/trip/${currentTrip._id}`);
+              }
+            }}
+            activeOpacity={currentTrip ? 0.7 : 1}
+          >
+            <View style={styles.tripInfoContent}>
+              <Text style={styles.tripTitle}>
+                {currentTrip?.title || 'Đà Nẵng 3 ngày 2 đêm'}
+              </Text>
+              <Text style={styles.tripDate}>
+                {currentTrip 
+                  ? `${new Date(currentTrip.startDate).toLocaleDateString('vi-VN')} - ${new Date(currentTrip.endDate).toLocaleDateString('vi-VN')}`
+                  : '15/01/2024 - 17/01/2024'}
+              </Text>
+              <Text style={styles.tripBudget}>
+                Ngân sách: {currentTrip 
+                  ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(currentTrip.budget)
+                  : '5,000,000 VND'}
+              </Text>
+            </View>
+            {currentTrip && (
+              <Ionicons name="chevron-forward" size={20} color={COLORS.textSecondary} />
+            )}
+          </TouchableOpacity>
 
           {/* Day Tabs */}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dayTabs}>
@@ -514,6 +538,12 @@ const styles = StyleSheet.create({
     margin: 20,
     padding: 16,
     borderRadius: 12,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  tripInfoContent: {
+    flex: 1,
   },
   tripTitle: {
     fontSize: 18,

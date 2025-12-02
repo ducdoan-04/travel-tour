@@ -295,11 +295,35 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
             // Trip planning interface
             <>
               {/* Trip Info */}
-              <View style={styles.tripInfo}>
-                <Text style={styles.tripTitle}>Đà Nẵng 3 ngày 2 đêm</Text>
-                <Text style={styles.tripDate}>15/01/2024 - 17/01/2024</Text>
-                <Text style={styles.tripBudget}>Ngân sách: 5,000,000 VND</Text>
-              </View>
+              <TouchableOpacity 
+                style={styles.tripInfo}
+                onPress={() => {
+                  // Navigate to trip details if currentTrip exists
+                  if (currentTrip) {
+                    router.push(`/trip/${currentTrip._id}`);
+                  }
+                }}
+                activeOpacity={currentTrip ? 0.7 : 1}
+              >
+                <View style={styles.tripInfoContent}>
+                  <Text style={styles.tripTitle}>
+                    {currentTrip?.title || 'Đà Nẵng 3 ngày 2 đêm'}
+                  </Text>
+                  <Text style={styles.tripDate}>
+                    {currentTrip 
+                      ? `${new Date(currentTrip.startDate).toLocaleDateString('vi-VN')} - ${new Date(currentTrip.endDate).toLocaleDateString('vi-VN')}`
+                      : '15/01/2024 - 17/01/2024'}
+                  </Text>
+                  <Text style={styles.tripBudget}>
+                    Ngân sách: {currentTrip 
+                      ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(currentTrip.budget)
+                      : '5,000,000 VND'}
+                  </Text>
+                </View>
+                {currentTrip && (
+                  <Ionicons name="chevron-forward" size={20} color={COLORS.textSecondary} />
+                )}
+              </TouchableOpacity>
 
               {/* Day Tabs */}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dayTabs}>
@@ -834,11 +858,18 @@ const styles = StyleSheet.create({
     padding: 24,
     borderRadius: 16,
     marginBottom: 24,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     ...Platform.select({
       web: {
         boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)',
+        cursor: 'pointer',
       },
     }),
+  },
+  tripInfoContent: {
+    flex: 1,
   },
   tripTitle: {
     fontSize: 22,
