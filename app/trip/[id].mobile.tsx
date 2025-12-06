@@ -1,8 +1,11 @@
 import { COLORS } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View, SafeAreaView } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View, SafeAreaView, ActivityIndicator, Platform, Share } from 'react-native';
+import { useMutation, useQuery } from 'convex/react';
+import { Id } from 'convex/values';
+import { api } from '@/convex/_generated/api';
 import TripHeader from '@/components/trip/trip-header';
 import DayTimeline, { Day } from '@/components/trip/day-timeline';
 import BookingsList from '@/components/trip/bookings-list';
@@ -12,203 +15,226 @@ interface TripDetailsMobileProps {
   tripId: string;
 }
 
-// Mock trip data (same as web)
-const getMockTripData = (tripId: string) => {
-  return {
-    id: tripId || 'trip-123',
-    title: 'Du lịch Đà Nẵng 3 ngày 2 đêm',
-    destination: 'Đà Nẵng, Việt Nam',
-    startDate: '2024-01-15',
-    endDate: '2024-01-17',
-    budget: 10000000,
-    status: 'confirmed' as const,
-    itinerary: [
-      {
-        day: 1,
-        date: '2024-01-15',
-        activities: [
-          {
-            id: 'act-1',
-            name: 'Check-in Khách sạn InterContinental',
-            type: 'hotel',
-            location: {
-              name: 'InterContinental Đà Nẵng',
-              address: '123 Đường Bạch Đằng, Quận Hải Châu',
-              coordinates: { lat: 16.0479, lng: 108.2208 },
-            },
-            time: '14:00',
-            duration: 60,
-            cost: 2500000,
-            description: 'Check-in và nghỉ ngơi tại khách sạn 5 sao',
-            image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800',
-            bookingId: 'bk-1',
-          },
-          {
-            id: 'act-2',
-            name: 'Tham quan Bà Nà Hills',
-            type: 'attraction',
-            location: {
-              name: 'Bà Nà Hills',
-              address: 'Hòa Ninh, Hòa Vang, Đà Nẵng',
-              coordinates: { lat: 15.9967, lng: 107.9994 },
-            },
-            time: '16:00',
-            duration: 240,
-            cost: 800000,
-            description: 'Tham quan khu du lịch Bà Nà Hills, cáp treo, chụp ảnh',
-          },
-        ],
-      },
-      {
-        day: 2,
-        date: '2024-01-16',
-        activities: [
-          {
-            id: 'act-3',
-            name: 'Tham quan Cầu Vàng',
-            type: 'attraction',
-            location: {
-              name: 'Cầu Vàng',
-              address: 'Bà Nà Hills, Đà Nẵng',
-              coordinates: { lat: 15.9967, lng: 107.9994 },
-            },
-            time: '09:00',
-            duration: 120,
-            cost: 0,
-            description: 'Chụp ảnh tại Cầu Vàng nổi tiếng',
-          },
-          {
-            id: 'act-4',
-            name: 'Ăn trưa tại nhà hàng',
-            type: 'restaurant',
-            location: {
-              name: 'Nhà hàng La Maison 1888',
-              address: 'InterContinental Đà Nẵng',
-              coordinates: { lat: 16.0479, lng: 108.2208 },
-            },
-            time: '12:00',
-            duration: 90,
-            cost: 500000,
-            description: 'Thưởng thức ẩm thực Pháp',
-          },
-          {
-            id: 'act-5',
-            name: 'Tắm biển Mỹ Khê',
-            type: 'activity',
-            location: {
-              name: 'Bãi biển Mỹ Khê',
-              address: 'Phường Phước Mỹ, Sơn Trà, Đà Nẵng',
-              coordinates: { lat: 16.0569, lng: 108.2411 },
-            },
-            time: '15:00',
-            duration: 180,
-            cost: 0,
-            description: 'Tắm biển và thư giãn',
-          },
-        ],
-      },
-      {
-        day: 3,
-        date: '2024-01-17',
-        activities: [
-          {
-            id: 'act-6',
-            name: 'Check-out và về',
-            type: 'transport',
-            location: {
-              name: 'InterContinental Đà Nẵng',
-              address: '123 Đường Bạch Đằng',
-              coordinates: { lat: 16.0479, lng: 108.2208 },
-            },
-            time: '12:00',
-            duration: 30,
-            cost: 0,
-            description: 'Check-out và di chuyển về sân bay',
-          },
-        ],
-      },
-    ] as Day[],
-    bookings: [
-      {
-        id: 'bk-1',
-        name: 'InterContinental Đà Nẵng',
-        type: 'hotel' as const,
-        location: 'Đà Nẵng, Việt Nam',
-        price: 5000000,
-        status: 'confirmed' as const,
-        checkIn: '15/01/2024',
-        checkOut: '17/01/2024',
-        paymentMethod: 'VNPay',
-      },
-    ],
-    budgetCategories: [
-      {
-        category: 'Khách sạn',
-        planned: 5000000,
-        actual: 5000000,
-        icon: '🏨',
-      },
-      {
-        category: 'Ăn uống',
-        planned: 2000000,
-        actual: 1500000,
-        icon: '🍽️',
-      },
-      {
-        category: 'Tham quan',
-        planned: 1500000,
-        actual: 800000,
-        icon: '🏛️',
-      },
-      {
-        category: 'Di chuyển',
-        planned: 1000000,
-        actual: 1200000,
-        icon: '🚗',
-      },
-      {
-        category: 'Khác',
-        planned: 500000,
-        actual: 300000,
-        icon: '🎯',
-      },
-    ],
+// Helper function to calculate budget breakdown from trip data
+const calculateBudgetBreakdown = (trip: any, bookings: any[]) => {
+  const categories: { [key: string]: { planned: number; actual: number; icon: string } } = {
+    hotel: { planned: 0, actual: 0, icon: '🏨' },
+    restaurant: { planned: 0, actual: 0, icon: '🍽️' },
+    attraction: { planned: 0, actual: 0, icon: '🏛️' },
+    transport: { planned: 0, actual: 0, icon: '🚗' },
+    flight: { planned: 0, actual: 0, icon: '✈️' },
+    other: { planned: 0, actual: 0, icon: '🎯' },
   };
+
+  // Calculate from activities in itinerary
+  if (trip?.itinerary) {
+    trip.itinerary.forEach((day: any) => {
+      if (day.activities) {
+        day.activities.forEach((activity: any) => {
+          const cost = activity.cost || 0;
+          const type = activity.type || 'other';
+          const categoryKey = categories[type] ? type : 'other';
+          
+          categories[categoryKey].actual += cost;
+        });
+      }
+    });
+  }
+
+  // Calculate from bookings
+  bookings.forEach((booking) => {
+    const cost = booking.price || 0;
+    const type = booking.type || 'other';
+    const categoryKey = categories[type] ? type : 'other';
+    
+    categories[categoryKey].actual += cost;
+  });
+
+  // For planned budget, we'll use a simple distribution based on actual spending
+  // In a real app, this would come from user's planned budget per category
+  const totalActual = Object.values(categories).reduce((sum, cat) => sum + cat.actual, 0);
+  const totalBudget = trip?.budget || 0;
+  
+  // Distribute planned budget proportionally (or use actual as planned if no budget set)
+  Object.keys(categories).forEach((key) => {
+    if (totalActual > 0) {
+      categories[key].planned = Math.round((categories[key].actual / totalActual) * totalBudget);
+    } else {
+      categories[key].planned = Math.round(totalBudget / Object.keys(categories).length);
+    }
+  });
+
+  return Object.entries(categories)
+    .filter(([_, cat]) => cat.actual > 0 || cat.planned > 0)
+    .map(([key, cat]) => ({
+      category: key === 'hotel' ? 'Khách sạn' :
+                key === 'restaurant' ? 'Ăn uống' :
+                key === 'attraction' ? 'Tham quan' :
+                key === 'transport' ? 'Di chuyển' :
+                key === 'flight' ? 'Chuyến bay' : 'Khác',
+      planned: cat.planned,
+      actual: cat.actual,
+      icon: cat.icon,
+    }));
 };
 
 export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
   const router = useRouter();
-  const tripData = getMockTripData(tripId);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
+  
+  // Validate tripId
+  const isValidTripId = tripId && tripId.length > 0;
+  
+  // Query trip data from Convex
+  const trip = useQuery(
+    api.trips.getTrip,
+    isValidTripId ? { tripId: tripId as Id<'trips'> } : 'skip'
+  );
+
+  // Query bookings for this trip
+  const bookings = useQuery(
+    api.bookings.getTripBookings,
+    isValidTripId ? { tripId: tripId as Id<'trips'> } : 'skip'
+  );
+
+  // Mutations
+  const deleteTrip = useMutation(api.trips.deleteTrip);
+  const shareTrip = useMutation(api.trips.shareTrip);
+
+  // Calculate budget breakdown
+  const budgetCategories = useMemo(() => {
+    if (!trip) return [];
+    return calculateBudgetBreakdown(trip, bookings || []);
+  }, [trip, bookings]);
+
+  // Calculate total spent
+  const totalSpent = useMemo(() => {
+    return budgetCategories.reduce((sum, cat) => sum + cat.actual, 0);
+  }, [budgetCategories]);
+
+  // Transform bookings for BookingsList component
+  const transformedBookings = useMemo(() => {
+    if (!bookings) return [];
+    return bookings.map((booking) => ({
+      id: booking._id,
+      name: booking.name,
+      type: booking.type,
+      location: booking.location.name || booking.location.address,
+      price: booking.price,
+      status: booking.status,
+      checkIn: booking.checkIn,
+      checkOut: booking.checkOut,
+      paymentMethod: booking.paymentMethod,
+    }));
+  }, [bookings]);
+
+  // Transform itinerary for DayTimeline component
+  const itinerary = useMemo(() => {
+    if (!trip?.itinerary) return [];
+    return trip.itinerary as Day[];
+  }, [trip]);
+
+  // Invalid tripId state
+  if (!isValidTripId) {
+    return (
+      <SafeAreaView style={[styles.container, styles.centerContent]}>
+        <Ionicons name="alert-circle-outline" size={48} color={COLORS.textSecondary} />
+        <Text style={styles.errorText}>ID chuyến đi không hợp lệ</Text>
+        <TouchableOpacity onPress={() => router.back()} style={styles.errorBackButton}>
+          <Text style={styles.errorBackButtonText}>Quay lại</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
+
+  // Loading state
+  if (trip === undefined || bookings === undefined) {
+    return (
+      <SafeAreaView style={[styles.container, styles.centerContent]}>
+        <ActivityIndicator size="large" color={COLORS.primary} />
+        <Text style={styles.loadingText}>Đang tải thông tin chuyến đi...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  // Error state - trip not found
+  if (trip === null) {
+    return (
+      <SafeAreaView style={[styles.container, styles.centerContent]}>
+        <Ionicons name="alert-circle-outline" size={48} color={COLORS.textSecondary} />
+        <Text style={styles.errorText}>Không tìm thấy chuyến đi</Text>
+        <Text style={styles.errorSubtext}>
+          Chuyến đi này có thể đã bị xóa hoặc bạn không có quyền truy cập.
+        </Text>
+        <TouchableOpacity onPress={() => router.back()} style={styles.errorBackButton}>
+          <Text style={styles.errorBackButtonText}>Quay lại</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
 
   const handleEdit = () => {
-    router.push(`/trip/${tripId}/edit`);
+    // Navigate to edit trip page (có thể làm sau)
+    // Tạm thời show alert
+    Alert.alert('Chỉnh sửa', 'Tính năng chỉnh sửa đang được phát triển');
   };
 
-  const handleDelete = () => {
+  const handleDelete = async () => {
     Alert.alert(
       'Xóa chuyến đi',
-      'Bạn có chắc chắn muốn xóa chuyến đi này?',
+      'Bạn có chắc chắn muốn xóa chuyến đi này? Hành động này không thể hoàn tác.',
       [
         { text: 'Hủy', style: 'cancel' },
         {
           text: 'Xóa',
           style: 'destructive',
-          onPress: () => {
-            router.back();
+          onPress: async () => {
+            try {
+              setIsDeleting(true);
+              await deleteTrip({ tripId: tripId as Id<'trips'> });
+              // Navigate back after successful deletion
+              router.back();
+            } catch (error) {
+              console.error('Error deleting trip:', error);
+              Alert.alert('Lỗi', 'Không thể xóa chuyến đi. Vui lòng thử lại.');
+            } finally {
+              setIsDeleting(false);
+            }
           },
         },
       ]
     );
   };
 
-  const handleShare = () => {
-    Alert.alert('Chia sẻ', 'Tính năng chia sẻ đang được phát triển');
+  const handleShare = async () => {
+    try {
+      setIsSharing(true);
+      // Generate share link
+      const shareLink = `https://your-app.com/trip/${tripId}`;
+      await shareTrip({ 
+        tripId: tripId as Id<'trips'>,
+        shareLink: shareLink
+      });
+      
+      // Use native Share API
+      try {
+        const tripTitle = trip?.title || 'Chuyến đi';
+        await Share.share({
+          message: `Chia sẻ chuyến đi: ${tripTitle}\n${shareLink}`,
+          url: shareLink,
+        });
+      } catch (shareError) {
+        // Fallback: show alert with link
+        Alert.alert('Chia sẻ', `Link: ${shareLink}`);
+      }
+    } catch (error) {
+      console.error('Error sharing trip:', error);
+      Alert.alert('Lỗi', 'Không thể chia sẻ chuyến đi. Vui lòng thử lại.');
+    } finally {
+      setIsSharing(false);
+    }
   };
-
-  const totalSpent = tripData.budgetCategories.reduce(
-    (sum, cat) => sum + cat.actual,
-    0
-  );
 
   return (
     <SafeAreaView style={styles.container}>
@@ -224,28 +250,38 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
         <View style={styles.content}>
           {/* Trip Header */}
           <TripHeader
-            title={tripData.title}
-            destination={tripData.destination}
-            startDate={tripData.startDate}
-            endDate={tripData.endDate}
-            budget={tripData.budget}
-            status={tripData.status}
+            title={trip.title}
+            destination={trip.destination}
+            startDate={trip.startDate}
+            endDate={trip.endDate}
+            budget={trip.budget}
+            status={trip.status}
             onEdit={handleEdit}
-            onDelete={handleDelete}
-            onShare={handleShare}
+            onDelete={isDeleting ? undefined : handleDelete}
+            onShare={isSharing ? undefined : handleShare}
           />
+          
+          {/* Loading overlay for delete/share */}
+          {(isDeleting || isSharing) && (
+            <View style={styles.loadingOverlay}>
+              <ActivityIndicator size="large" color={COLORS.primary} />
+              <Text style={styles.loadingText}>
+                {isDeleting ? 'Đang xóa...' : 'Đang chia sẻ...'}
+              </Text>
+            </View>
+          )}
 
           {/* Day Timeline */}
-          <DayTimeline days={tripData.itinerary} />
+          <DayTimeline days={itinerary} />
 
           {/* Bookings List */}
-          <BookingsList bookings={tripData.bookings} />
+          <BookingsList bookings={transformedBookings} />
 
           {/* Budget Breakdown */}
           <BudgetBreakdown
-            totalBudget={tripData.budget}
+            totalBudget={trip.budget}
             totalSpent={totalSpent}
-            categories={tripData.budgetCategories}
+            categories={budgetCategories}
           />
         </View>
       </ScrollView>
@@ -282,6 +318,54 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: 16,
+  },
+  centerContent: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 16,
+  },
+  loadingText: {
+    fontSize: 16,
+    color: COLORS.textSecondary,
+    marginTop: 16,
+  },
+  errorText: {
+    fontSize: 18,
+    color: COLORS.text,
+    fontWeight: '500',
+    marginTop: 16,
+    textAlign: 'center',
+  },
+  errorSubtext: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    marginTop: 8,
+    textAlign: 'center',
+    paddingHorizontal: 32,
+  },
+  errorBackButton: {
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    backgroundColor: COLORS.primary,
+    borderRadius: 8,
+    marginTop: 16,
+  },
+  errorBackButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  loadingOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 1000,
+    gap: 16,
   },
 });
 

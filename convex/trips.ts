@@ -107,6 +107,41 @@ export const updateTripStatus = mutation({
   },
 });
 
+// Cập nhật thông tin trip
+export const updateTrip = mutation({
+  args: {
+    tripId: v.id("trips"),
+    title: v.optional(v.string()),
+    destination: v.optional(v.string()),
+    startDate: v.optional(v.string()),
+    endDate: v.optional(v.string()),
+    budget: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const updateData: any = {
+      updatedAt: Date.now(),
+    };
+    
+    if (args.title !== undefined) updateData.title = args.title;
+    if (args.destination !== undefined) updateData.destination = args.destination;
+    if (args.startDate !== undefined) updateData.startDate = args.startDate;
+    if (args.endDate !== undefined) updateData.endDate = args.endDate;
+    if (args.budget !== undefined) updateData.budget = args.budget;
+    
+    await ctx.db.patch(args.tripId, updateData);
+  },
+});
+
+// Xóa trip
+export const deleteTrip = mutation({
+  args: {
+    tripId: v.id("trips"),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.delete(args.tripId);
+  },
+});
+
 // Chia sẻ trip
 export const shareTrip = mutation({
   args: {
