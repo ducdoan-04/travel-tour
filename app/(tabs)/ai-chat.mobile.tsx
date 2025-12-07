@@ -13,7 +13,11 @@ import {
   ActivityIndicator,
   Modal,
   SafeAreaView,
+  Alert,
 } from 'react-native';
+import { useAction, useMutation, useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
+import { Id } from 'convex/values';
 import ChatMessage from '@/components/ai/chat-message';
 import RecommendationCard from '@/components/ai/recommendation-card';
 import QuickActions from '@/components/ai/quick-actions';
@@ -57,8 +61,29 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isTyping, setIsTyping] = useState(false);
   const [showConversations, setShowConversations] = useState(false);
-  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [currentConversationId, setCurrentConversationId] = useState<Id<'aiConversations'> | null>(null);
   const scrollViewRef = useRef<ScrollView>(null);
+
+  // Convex hooks
+  const sendMessage = useAction(api.ai.sendMessage);
+  const createConversation = useMutation(api.ai.createConversation);
+  const getUserConversations = useQuery(
+    api.ai.getUserConversations,
+    convexUser?._id ? { userId: convexUser._id } : 'skip'
+  );
+  const currentConversation = useQuery(
+    api.ai.getConversation,
+    currentConversationId ? { conversationId: currentConversationId } : 'skip'
+  );
+
+  // Transform conversations for UI
+  const conversations: Conversation[] = (getUserConversations || []).map((conv: any) => ({
+    id: conv._id,
+    title: conv.title || conv.messages[0]?.text?.substring(0, 30) || 'Cuộc trò chuyện mới',
+    lastMessage: conv.messages[conv.messages.length - 1]?.text || '',
+    timestamp: new Date(conv.updatedAt).toLocaleDateString('vi-VN'),
+    unread: false,
+  }));
 
   // Mock quick suggestions
   const quickSuggestions = [
@@ -68,39 +93,28 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
     'Điểm tham quan nổi tiếng ở Sài Gòn',
   ];
 
-  // Mock conversations
+  // Load messages from current conversation
   useEffect(() => {
-    setConversations([
-      {
-        id: '1',
-        title: 'Kế hoạch Đà Nẵng 3 ngày',
-        lastMessage: 'Tôi đã tạo lịch trình cho bạn...',
-        timestamp: 'Hôm nay',
-        unread: false,
-      },
-      {
-        id: '2',
-        title: 'Tìm khách sạn Hà Nội',
-        lastMessage: 'Dựa trên ngân sách của bạn...',
-        timestamp: 'Hôm qua',
-        unread: true,
-      },
-    ]);
-  }, []);
-
-  // Mock initial messages
-  useEffect(() => {
-    if (messages.length === 0) {
+    if (currentConversation) {
+      const transformedMessages: Message[] = currentConversation.messages.map((msg: any) => ({
+        id: msg.id,
+        text: msg.text,
+        isUser: msg.isUser,
+        timestamp: new Date(msg.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+      }));
+      setMessages(transformedMessages);
+    } else if (!currentConversationId && messages.length === 0) {
+      // Initial welcome message
       setMessages([
         {
-          id: '1',
+          id: 'welcome',
           text: 'Xin chào! Tôi là trợ lý AI du lịch của bạn. Tôi có thể giúp bạn lập kế hoạch chuyến đi, tìm khách sạn, điểm tham quan và nhiều hơn nữa. Bạn muốn tìm hiểu điều gì?',
           isUser: false,
           timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
     }
-  }, []);
+  }, [currentConversation, currentConversationId]);
 
   // Auto scroll to bottom
   useEffect(() => {
@@ -109,51 +123,65 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
     }, 100);
   }, [messages, isTyping]);
 
-  const handleSendMessage = () => {
-    if (!inputText.trim()) return;
+  const handleSendMessage = async () => {
+    if (!inputText.trim() || !convexUser?._id) {
+      Alert.alert('Lỗi', 'Vui lòng đăng nhập để sử dụng AI chat');
+      return;
+    }
 
-    const userMessage: Message = {
-      id: Date.now().toString(),
-      text: inputText,
-      isUser: true,
-      timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-    };
-
-    setMessages((prev) => [...prev, userMessage]);
+    const messageText = inputText.trim();
     setInputText('');
     setIsTyping(true);
 
-    // Mock AI response
-    setTimeout(() => {
-      const aiResponse: Message = {
-        id: (Date.now() + 1).toString(),
-        text: 'Tôi hiểu bạn muốn tìm hiểu về ' + inputText + '. Để tôi tìm kiếm thông tin phù hợp cho bạn...',
-        isUser: false,
+    try {
+      // Create conversation if needed
+      let conversationId = currentConversationId;
+      if (!conversationId) {
+        conversationId = await createConversation({
+          userId: convexUser._id as Id<'users'>,
+          title: messageText.substring(0, 50),
+        });
+        setCurrentConversationId(conversationId);
+      }
+
+      // Send message to AI
+      const response = await sendMessage({
+        conversationId,
+        message: messageText,
+        userId: convexUser._id as Id<'users'>,
+      });
+
+      // Add user message and AI response to local state
+      const userMessage: Message = {
+        id: `msg-${Date.now()}-user`,
+        text: messageText,
+        isUser: true,
         timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-        recommendations: [
-          {
-            id: '1',
-            name: 'InterContinental Đà Nẵng',
-            type: 'hotel',
-            location: 'Đà Nẵng',
-            price: 2500000,
-            rating: 4.5,
-            description: 'Khách sạn 5 sao với view biển tuyệt đẹp',
-          },
-          {
-            id: '2',
-            name: 'Bà Nà Hills',
-            type: 'attraction',
-            location: 'Đà Nẵng',
-            price: 800000,
-            rating: 4.8,
-            description: 'Khu du lịch trên núi với cầu Vàng nổi tiếng',
-          },
-        ],
       };
-      setMessages((prev) => [...prev, aiResponse]);
+
+      const aiMessage: Message = {
+        id: `msg-${Date.now()}-ai`,
+        text: response.message.text,
+        isUser: false,
+        timestamp: new Date(response.message.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+        recommendations: response.recommendations?.map((rec: any) => ({
+          id: rec.id,
+          name: rec.name,
+          type: rec.type,
+          location: rec.location || '',
+          price: rec.price,
+          rating: rec.rating,
+          image: rec.image,
+          description: rec.description,
+        })),
+      };
+
+      setMessages((prev) => [...prev, userMessage, aiMessage]);
+    } catch (error: any) {
+      Alert.alert('Lỗi', error.message || 'Không thể gửi tin nhắn. Vui lòng thử lại.');
+    } finally {
       setIsTyping(false);
-    }, 1500);
+    }
   };
 
   const handleSelectSuggestion = (suggestion: string) => {
@@ -162,14 +190,20 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
 
   const handleNewChat = () => {
     setShowConversations(false);
+    setCurrentConversationId(null);
     setMessages([
       {
-        id: '1',
+        id: 'welcome',
         text: 'Xin chào! Tôi là trợ lý AI du lịch của bạn. Tôi có thể giúp bạn lập kế hoạch chuyến đi, tìm khách sạn, điểm tham quan và nhiều hơn nữa. Bạn muốn tìm hiểu điều gì?',
         isUser: false,
         timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
       },
     ]);
+  };
+
+  const handleSelectConversation = (conversationId: string) => {
+    setCurrentConversationId(conversationId as Id<'aiConversations'>);
+    setShowConversations(false);
   };
 
   const quickActions = [
@@ -329,10 +363,7 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
                 <TouchableOpacity
                   key={conversation.id}
                   style={styles.conversationItem}
-                  onPress={() => {
-                    setShowConversations(false);
-                    // Load conversation (mock)
-                  }}
+                  onPress={() => handleSelectConversation(conversation.id)}
                   activeOpacity={0.7}
                 >
                   <View style={styles.conversationContent}>
