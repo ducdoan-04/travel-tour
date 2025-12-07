@@ -9,7 +9,10 @@ import {
   TouchableOpacity,
   View,
   SafeAreaView,
+  ActivityIndicator,
 } from 'react-native';
+import { useAction, useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
 import ImageGallery from '@/components/item/image-gallery';
 import PriceBreakdown from '@/components/item/price-breakdown';
 import ReviewsSection from '@/components/item/reviews-section';
@@ -22,97 +25,135 @@ interface ItemDetailsMobileProps {
   itemType: 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport';
 }
 
-// Mock data
-const getMockItem = (id: string, type: string) => {
-  if (type === 'hotel') {
-    return {
-      id,
-      name: 'InterContinental Đà Nẵng',
-      location: 'Đà Nẵng, Việt Nam',
-      address: '123 Đường Bạch Đằng, Quận Hải Châu, Đà Nẵng',
-      price: 2500000,
-      rating: 4.5,
-      images: [
-        'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800',
-        'https://images.unsplash.com/photo-1571896349842-33c89424de2d?w=800',
-        'https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=800',
-      ],
-      description: 'Khách sạn 5 sao sang trọng với view biển tuyệt đẹp. Nằm ngay trung tâm thành phố, gần các điểm tham quan nổi tiếng.',
-      amenities: ['WiFi', 'Pool', 'Spa', 'Gym', 'Restaurant', 'Bar', 'Parking', 'Air Conditioning'],
-      checkIn: '14:00',
-      checkOut: '12:00',
-    };
-  }
-  // Default fallback cho các type khác
-  return {
-    id,
-    name: `${type} Item ${id}`,
-    location: 'N/A',
-    address: 'N/A',
-    price: 1000000,
-    rating: 4.0,
-    images: ['https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800'],
-    description: `Thông tin chi tiết về ${type} này.`,
-    amenities: ['WiFi', 'Parking'],
-    checkIn: '14:00',
-    checkOut: '12:00',
-  };
-};
-
-const mockReviews = [
-  {
-    id: '1',
-    userName: 'Nguyễn Văn A',
-    rating: 5,
-    date: '2 tuần trước',
-    comment: 'Khách sạn tuyệt vời, view đẹp, dịch vụ tốt. Sẽ quay lại!',
-    helpful: 12,
-  },
-  {
-    id: '2',
-    userName: 'Trần Thị B',
-    rating: 4,
-    date: '1 tháng trước',
-    comment: 'Phòng sạch sẽ, nhân viên thân thiện. Giá hơi cao một chút.',
-    helpful: 8,
-  },
-  {
-    id: '3',
-    userName: 'Lê Văn C',
-    rating: 5,
-    date: '3 tuần trước',
-    comment: 'Trải nghiệm tuyệt vời! Bữa sáng ngon, view biển đẹp.',
-    helpful: 15,
-  },
-];
-
 export default function ItemDetailsMobile({ itemId, itemType }: ItemDetailsMobileProps) {
   const router = useRouter();
   const [item, setItem] = useState<any>(null);
+  const [weather, setWeather] = useState<any>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
+  // Actions
+  const getItemDetails = useAction(api.items.getItemDetails);
+  const getItemWeather = useAction(api.items.getItemWeather);
+
+  // Query reviews
+  const reviews = useQuery(api.items.getItemReviews, {
+    itemId,
+    itemType,
+  });
+
+  // Fetch item details and weather
   useEffect(() => {
-    const mockItem = getMockItem(itemId, itemType);
-    if (mockItem) {
-      setItem(mockItem);
-    } else {
-      // Fallback nếu không tìm thấy item
-      setItem({
-        id: itemId,
-        name: 'Item không tìm thấy',
-        location: 'N/A',
-        price: 0,
-        rating: 0,
-        images: [],
-        description: 'Không tìm thấy thông tin item.',
-        amenities: [],
-      });
-    }
-  }, [itemId, itemType]);
+    const fetchData = async () => {
+      try {
+        setIsLoading(true);
+        setError(null);
 
-  if (!item) {
+        // Fetch item details
+        const itemData = await getItemDetails({
+          itemId,
+          itemType,
+          location: 'Đà Nẵng', // Can be extracted from item data or params
+        });
+
+        // Transform data to match UI format
+        const transformedItem = {
+          id: itemData.id || itemId,
+          name: itemData.name,
+          location: itemData.location || 'N/A',
+          address: itemData.address || itemData.location || 'N/A',
+          price: itemData.price || 0,
+          rating: itemData.rating || 0,
+          images: itemData.image
+            ? [itemData.image]
+            : [
+                'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800',
+                'https://images.unsplash.com/photo-1571896349842-33c89424de2d?w=800',
+                'https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=800',
+              ],
+          description: itemData.description || 'Không có mô tả.',
+          amenities: itemData.amenities || [],
+          checkIn: itemData.checkIn || '14:00',
+          checkOut: itemData.checkOut || '12:00',
+          // Additional fields based on type
+          ...(itemType === 'flight' && {
+            airline: itemData.airline,
+            departure: itemData.departure,
+            arrival: itemData.arrival,
+            departureTime: itemData.departureTime,
+            arrivalTime: itemData.arrivalTime,
+            duration: itemData.duration,
+            stops: itemData.stops,
+          }),
+          ...(itemType === 'attraction' && {
+            category: itemData.category,
+            duration: itemData.duration,
+            openingHours: itemData.openingHours,
+          }),
+          ...(itemType === 'restaurant' && {
+            category: itemData.category,
+            cuisine: itemData.cuisine,
+            openingHours: itemData.openingHours,
+          }),
+        };
+
+        setItem(transformedItem);
+
+        // Fetch weather for location
+        if (transformedItem.location && transformedItem.location !== 'N/A') {
+          try {
+            const weatherData = await getItemWeather({
+              location: transformedItem.location,
+            });
+            setWeather(weatherData);
+          } catch (weatherError) {
+            console.error('Error fetching weather:', weatherError);
+            // Weather is optional, don't fail the whole page
+          }
+        }
+      } catch (err: any) {
+        console.error('Error fetching item details:', err);
+        setError(err.message || 'Không thể tải thông tin item.');
+        // Set fallback item
+        setItem({
+          id: itemId,
+          name: 'Item không tìm thấy',
+          location: 'N/A',
+          price: 0,
+          rating: 0,
+          images: [],
+          description: 'Không tìm thấy thông tin item.',
+          amenities: [],
+        });
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    if (itemId && itemType) {
+      fetchData();
+    }
+  }, [itemId, itemType, getItemDetails, getItemWeather]);
+
+  // Loading state
+  if (isLoading || !item) {
     return (
-      <SafeAreaView style={styles.container}>
-        <Text>Loading...</Text>
+      <SafeAreaView style={[styles.container, styles.centerContent]}>
+        <ActivityIndicator size="large" color={COLORS.primary} />
+        <Text style={styles.loadingText}>Đang tải thông tin...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  // Error state
+  if (error && !item.name) {
+    return (
+      <SafeAreaView style={[styles.container, styles.centerContent]}>
+        <Ionicons name="alert-circle-outline" size={48} color={COLORS.textSecondary} />
+        <Text style={styles.errorText}>{error}</Text>
+        <TouchableOpacity onPress={() => router.back()} style={styles.errorBackButton}>
+          <Text style={styles.errorBackButtonText}>Quay lại</Text>
+        </TouchableOpacity>
       </SafeAreaView>
     );
   }
@@ -153,7 +194,9 @@ export default function ItemDetailsMobile({ itemId, itemType }: ItemDetailsMobil
                   ))}
                 </View>
                 <Text style={styles.ratingText}>{item.rating}</Text>
-                <Text style={styles.reviewsCount}>({mockReviews.length} đánh giá)</Text>
+                <Text style={styles.reviewsCount}>
+                  ({reviews?.length || 0} đánh giá)
+                </Text>
               </View>
             </View>
           </View>
@@ -179,11 +222,23 @@ export default function ItemDetailsMobile({ itemId, itemType }: ItemDetailsMobil
             minDate={new Date().toISOString().split('T')[0]}
           />
 
+          {/* Weather Info (if available) */}
+          {weather && (
+            <View style={styles.weatherSection}>
+              <Ionicons name="partly-sunny-outline" size={24} color={COLORS.primary} />
+              <View style={styles.weatherInfo}>
+                <Text style={styles.weatherTemp}>{weather.temperature}°C</Text>
+                <Text style={styles.weatherDesc}>{weather.description}</Text>
+                <Text style={styles.weatherLocation}>{weather.city}</Text>
+              </View>
+            </View>
+          )}
+
           {/* Reviews */}
           <ReviewsSection
-            reviews={mockReviews}
+            reviews={reviews || []}
             averageRating={item.rating}
-            totalReviews={mockReviews.length}
+            totalReviews={reviews?.length || 0}
           />
         </View>
       </ScrollView>
@@ -270,6 +325,63 @@ const styles = StyleSheet.create({
     color: COLORS.text,
     lineHeight: 22,
     marginBottom: 24,
+  },
+  centerContent: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 16,
+  },
+  loadingText: {
+    fontSize: 16,
+    color: COLORS.textSecondary,
+    marginTop: 16,
+  },
+  errorText: {
+    fontSize: 18,
+    color: COLORS.text,
+    fontWeight: '500',
+    marginTop: 16,
+    textAlign: 'center',
+  },
+  errorBackButton: {
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    backgroundColor: COLORS.primary,
+    borderRadius: 8,
+    marginTop: 16,
+  },
+  errorBackButtonText: {
+    color: '#FFFFFF',
+    fontSize: 16,
+    fontWeight: '600',
+  },
+  weatherSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: COLORS.surface,
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 24,
+  },
+  weatherInfo: {
+    flex: 1,
+  },
+  weatherTemp: {
+    fontSize: 24,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  weatherDesc: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    textTransform: 'capitalize',
+    marginTop: 4,
+  },
+  weatherLocation: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginTop: 2,
   },
 });
 
