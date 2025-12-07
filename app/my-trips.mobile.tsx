@@ -2,7 +2,10 @@ import { COLORS } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View, SafeAreaView } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, SafeAreaView, ActivityIndicator } from 'react-native';
+import { useMutation } from 'convex/react';
+import { api } from '@/convex/_generated/api';
+import { Id } from 'convex/values';
 import TripCard from '@/components/trip/trip-card';
 import FilterBar from '@/components/trip/filter-bar';
 import SortOptions from '@/components/trip/sort-options';
@@ -11,104 +14,51 @@ import { Trip } from '@/store/useTripStore';
 
 type SortOption = 'date-desc' | 'date-asc' | 'budget-desc' | 'budget-asc' | 'title-asc';
 
-// Mock trips data (same as web)
-const getMockTrips = (): Trip[] => {
-  return [
-    {
-      _id: 'trip-1' as any,
-      userId: 'user-1' as any,
-      title: 'Du lịch Đà Nẵng 3 ngày 2 đêm',
-      destination: 'Đà Nẵng, Việt Nam',
-      startDate: '2024-01-15',
-      endDate: '2024-01-17',
-      budget: 10000000,
-      status: 'confirmed',
-      itinerary: [],
-      participants: ['user-1'],
-      isShared: false,
-      createdAt: Date.now() - 86400000 * 5,
-      updatedAt: Date.now() - 86400000 * 5,
-    },
-    {
-      _id: 'trip-2' as any,
-      userId: 'user-1' as any,
-      title: 'Khám phá Hà Nội',
-      destination: 'Hà Nội, Việt Nam',
-      startDate: '2024-02-10',
-      endDate: '2024-02-15',
-      budget: 15000000,
-      status: 'planning',
-      itinerary: [],
-      participants: ['user-1', 'user-2'],
-      isShared: false,
-      createdAt: Date.now() - 86400000 * 2,
-      updatedAt: Date.now() - 86400000 * 2,
-    },
-    {
-      _id: 'trip-3' as any,
-      userId: 'user-1' as any,
-      title: 'Nghỉ dưỡng Phú Quốc',
-      destination: 'Phú Quốc, Việt Nam',
-      startDate: '2024-03-20',
-      endDate: '2024-03-25',
-      budget: 20000000,
-      status: 'ongoing',
-      itinerary: [],
-      participants: ['user-1'],
-      isShared: true,
-      createdAt: Date.now() - 86400000 * 30,
-      updatedAt: Date.now() - 86400000 * 1,
-    },
-    {
-      _id: 'trip-4' as any,
-      userId: 'user-1' as any,
-      title: 'Tham quan Sài Gòn',
-      destination: 'TP. Hồ Chí Minh, Việt Nam',
-      startDate: '2023-12-01',
-      endDate: '2023-12-05',
-      budget: 8000000,
-      status: 'completed',
-      itinerary: [],
-      participants: ['user-1'],
-      isShared: false,
-      createdAt: Date.now() - 86400000 * 60,
-      updatedAt: Date.now() - 86400000 * 30,
-    },
-  ];
-};
+interface MyTripsMobileProps {
+  trips?: Trip[];
+}
 
-export default function MyTripsMobile() {
+export default function MyTripsMobile({ trips = [] }: MyTripsMobileProps) {
   const router = useRouter();
-  const [trips] = useState<Trip[]>(getMockTrips());
-  const [filteredTrips, setFilteredTrips] = useState<Trip[]>(trips);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<Trip['status'] | undefined>(undefined);
   const [sortOption, setSortOption] = useState<SortOption>('date-desc');
+  const deleteTrip = useMutation(api.trips.deleteTrip);
 
-  // Filter trips
-  const handleFilterChange = (filters: { status?: Trip['status'] }) => {
+  // Filter and search trips
+  const filteredTrips = useMemo(() => {
     let filtered = [...trips];
-    if (filters.status) {
-      filtered = filtered.filter((trip) => trip.status === filters.status);
+    
+    // Filter by status
+    if (statusFilter) {
+      filtered = filtered.filter((trip) => trip.status === statusFilter);
     }
-    setFilteredTrips(filtered);
-  };
+    
+    // Search by title or destination
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase();
+      filtered = filtered.filter(
+        (trip) =>
+          trip.title.toLowerCase().includes(query) ||
+          trip.destination.toLowerCase().includes(query)
+      );
+    }
+    
+    return filtered;
+  }, [trips, statusFilter, searchQuery]);
 
   // Sort trips
-  const handleSortChange = (sort: SortOption) => {
-    setSortOption(sort);
-  };
-
-  // Apply sorting
   const sortedTrips = useMemo(() => {
     const sorted = [...filteredTrips];
     switch (sortOption) {
       case 'date-desc':
-        return sorted.sort((a, b) => b.createdAt - a.createdAt);
+        return sorted.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       case 'date-asc':
-        return sorted.sort((a, b) => a.createdAt - b.createdAt);
+        return sorted.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
       case 'budget-desc':
-        return sorted.sort((a, b) => b.budget - a.budget);
+        return sorted.sort((a, b) => (b.budget || 0) - (a.budget || 0));
       case 'budget-asc':
-        return sorted.sort((a, b) => a.budget - b.budget);
+        return sorted.sort((a, b) => (a.budget || 0) - (b.budget || 0));
       case 'title-asc':
         return sorted.sort((a, b) => a.title.localeCompare(b.title));
       default:
@@ -116,11 +66,21 @@ export default function MyTripsMobile() {
     }
   }, [filteredTrips, sortOption]);
 
+  // Filter trips
+  const handleFilterChange = (filters: { status?: Trip['status'] }) => {
+    setStatusFilter(filters.status);
+  };
+
+  // Sort trips
+  const handleSortChange = (sort: SortOption) => {
+    setSortOption(sort);
+  };
+
   const handleEdit = (trip: Trip) => {
     router.push(`/trip/${trip._id}/edit`);
   };
 
-  const handleDelete = (trip: Trip) => {
+  const handleDelete = async (trip: Trip) => {
     Alert.alert(
       'Xóa chuyến đi',
       `Bạn có chắc chắn muốn xóa "${trip.title}"?`,
@@ -129,8 +89,12 @@ export default function MyTripsMobile() {
         {
           text: 'Xóa',
           style: 'destructive',
-          onPress: () => {
-            setFilteredTrips((prev) => prev.filter((t) => t._id !== trip._id));
+          onPress: async () => {
+            try {
+              await deleteTrip({ tripId: trip._id as Id<'trips'> });
+            } catch (error: any) {
+              Alert.alert('Lỗi', error.message || 'Không thể xóa chuyến đi. Vui lòng thử lại.');
+            }
           },
         },
       ]
@@ -154,6 +118,18 @@ export default function MyTripsMobile() {
 
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         <View style={styles.content}>
+          {/* Search */}
+          <View style={styles.searchContainer}>
+            <Ionicons name="search-outline" size={20} color={COLORS.textSecondary} style={styles.searchIcon} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Tìm kiếm chuyến đi..."
+              placeholderTextColor={COLORS.textSecondary}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+            />
+          </View>
+
           {/* Filters and Sort */}
           <View style={styles.filtersRow}>
             <FilterBar onFilterChange={handleFilterChange} />
@@ -226,6 +202,25 @@ const styles = StyleSheet.create({
   },
   tripsList: {
     gap: 16,
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.surface,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 15,
+    color: COLORS.text,
+    paddingVertical: 12,
   },
 });
 
