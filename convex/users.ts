@@ -75,6 +75,20 @@ export const updateUserName = mutation({
   },
 });
 
+// Update user avatar
+export const updateAvatar = mutation({
+  args: {
+    userId: v.id("users"),
+    avatar: v.string(),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.userId, {
+      avatar: args.avatar,
+      updatedAt: Date.now(),
+    });
+  },
+});
+
 // Lấy thông tin user
 export const getUser = query({
   args: { clerkId: v.string() },

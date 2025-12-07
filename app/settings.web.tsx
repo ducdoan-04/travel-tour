@@ -4,25 +4,47 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useMutation } from 'convex/react';
+import { api } from '@/convex/_generated/api';
+import { Id } from 'convex/values';
 import ProfileForm from '@/components/settings/profile-form';
 import PreferencesSection from '@/components/settings/preferences-section';
 import NotificationsSection from '@/components/settings/notifications-section';
 import LanguageCurrency from '@/components/settings/language-currency';
 import { useAuthStore } from '@/store/useAuthStore';
 
-export default function SettingsWeb() {
+interface SettingsWebProps {
+  convexUser?: any;
+}
+
+export default function SettingsWeb({ convexUser }: SettingsWebProps) {
   const router = useRouter();
   const { user } = useUser();
   const { signOut } = useAuth();
   const { logout } = useAuthStore();
+  const updatePreferences = useMutation(api.users.updatePreferences);
+  const updateUserName = useMutation(api.users.updateUserName);
+  const updateAvatar = useMutation(api.users.updateAvatar);
 
-  // Mock user preferences (sẽ được thay bằng real data từ Convex)
+  // Initialize preferences from Convex user
   const [preferences, setPreferences] = useState({
-    interests: ['beach', 'culture', 'food'],
-    budget: 5000000,
-    currency: 'VND',
-    language: 'vi',
+    interests: convexUser?.preferences?.interests || ['beach', 'culture', 'food'],
+    budget: convexUser?.preferences?.budget || 5000000,
+    currency: convexUser?.preferences?.currency || 'VND',
+    language: convexUser?.preferences?.language || 'vi',
   });
+
+  // Update preferences when convexUser changes
+  useEffect(() => {
+    if (convexUser?.preferences) {
+      setPreferences({
+        interests: convexUser.preferences.interests || [],
+        budget: convexUser.preferences.budget || 5000000,
+        currency: convexUser.preferences.currency || 'VND',
+        language: convexUser.preferences.language || 'vi',
+      });
+    }
+  }, [convexUser]);
 
   // Remove input focus outline on web
   useEffect(() => {
@@ -97,11 +119,25 @@ export default function SettingsWeb() {
         <View style={styles.content}>
           {/* Profile Form */}
           <ProfileForm
-            name={user?.fullName || user?.firstName || ''}
+            name={convexUser?.name || user?.fullName || user?.firstName || ''}
             email={user?.primaryEmailAddress?.emailAddress || ''}
-            avatar={user?.imageUrl}
-            onSave={() => {
-              Alert.alert('Thành công', 'Đã lưu thông tin cá nhân');
+            avatar={convexUser?.avatar || user?.imageUrl}
+            onSave={async (name?: string, avatar?: string) => {
+              if (!convexUser?._id) {
+                Alert.alert('Lỗi', 'Không tìm thấy thông tin người dùng');
+                return;
+              }
+              try {
+                if (name && name !== convexUser.name) {
+                  await updateUserName({ userId: convexUser._id as Id<'users'>, name });
+                }
+                if (avatar && avatar !== convexUser.avatar) {
+                  await updateAvatar({ userId: convexUser._id as Id<'users'>, avatar });
+                }
+                Alert.alert('Thành công', 'Đã lưu thông tin cá nhân');
+              } catch (error: any) {
+                Alert.alert('Lỗi', error.message || 'Không thể lưu thông tin. Vui lòng thử lại.');
+              }
             }}
           />
 
@@ -109,11 +145,31 @@ export default function SettingsWeb() {
           <PreferencesSection
             interests={preferences.interests}
             budget={preferences.budget}
-            onInterestsChange={(interests) => {
+            onInterestsChange={async (interests) => {
               setPreferences({ ...preferences, interests });
+              if (convexUser?._id) {
+                try {
+                  await updatePreferences({
+                    userId: convexUser._id as Id<'users'>,
+                    preferences: { ...preferences, interests },
+                  });
+                } catch (error: any) {
+                  Alert.alert('Lỗi', error.message || 'Không thể cập nhật sở thích. Vui lòng thử lại.');
+                }
+              }
             }}
-            onBudgetChange={(budget) => {
+            onBudgetChange={async (budget) => {
               setPreferences({ ...preferences, budget });
+              if (convexUser?._id) {
+                try {
+                  await updatePreferences({
+                    userId: convexUser._id as Id<'users'>,
+                    preferences: { ...preferences, budget },
+                  });
+                } catch (error: any) {
+                  Alert.alert('Lỗi', error.message || 'Không thể cập nhật ngân sách. Vui lòng thử lại.');
+                }
+              }
             }}
           />
 
@@ -124,11 +180,31 @@ export default function SettingsWeb() {
           <LanguageCurrency
             language={preferences.language}
             currency={preferences.currency}
-            onLanguageChange={(language) => {
+            onLanguageChange={async (language) => {
               setPreferences({ ...preferences, language });
+              if (convexUser?._id) {
+                try {
+                  await updatePreferences({
+                    userId: convexUser._id as Id<'users'>,
+                    preferences: { ...preferences, language },
+                  });
+                } catch (error: any) {
+                  Alert.alert('Lỗi', error.message || 'Không thể cập nhật ngôn ngữ. Vui lòng thử lại.');
+                }
+              }
             }}
-            onCurrencyChange={(currency) => {
+            onCurrencyChange={async (currency) => {
               setPreferences({ ...preferences, currency });
+              if (convexUser?._id) {
+                try {
+                  await updatePreferences({
+                    userId: convexUser._id as Id<'users'>,
+                    preferences: { ...preferences, currency },
+                  });
+                } catch (error: any) {
+                  Alert.alert('Lỗi', error.message || 'Không thể cập nhật tiền tệ. Vui lòng thử lại.');
+                }
+              }
             }}
           />
 

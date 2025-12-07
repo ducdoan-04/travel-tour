@@ -17,7 +17,7 @@ interface ProfileFormProps {
   avatar?: string;
   onNameChange?: (name: string) => void;
   onAvatarChange?: (avatar: string) => void;
-  onSave?: () => void;
+  onSave?: (name?: string, avatar?: string) => void;
 }
 
 export default function ProfileForm({
@@ -98,7 +98,7 @@ export default function ProfileForm({
           <TouchableOpacity
             style={styles.saveButton}
             onPress={() => {
-              onSave?.();
+              onSave?.(localName, avatar);
               setHasChanges(false);
             }}
             activeOpacity={0.7}
