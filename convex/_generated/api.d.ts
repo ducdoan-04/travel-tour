@@ -14,10 +14,7 @@ import type {
   FunctionReference,
 } from "convex/server";
 import type * as ai from "../ai.js";
-<<<<<<< HEAD
-=======
 import type * as aiActions from "../aiActions.js";
->>>>>>> bug/api-integrate
 import type * as api_ from "../api.js";
 import type * as bookings from "../bookings.js";
 import type * as favorites from "../favorites.js";
@@ -37,10 +34,7 @@ import type * as users from "../users.js";
  */
 declare const fullApi: ApiFromModules<{
   ai: typeof ai;
-<<<<<<< HEAD
-=======
   aiActions: typeof aiActions;
->>>>>>> bug/api-integrate
   api: typeof api_;
   bookings: typeof bookings;
   favorites: typeof favorites;

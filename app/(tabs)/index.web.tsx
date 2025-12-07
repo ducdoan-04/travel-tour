@@ -15,7 +15,10 @@ import {
   Platform,
   Image,
   ImageBackground,
+  ActivityIndicator,
 } from 'react-native';
+import { useAction } from 'convex/react';
+import { api } from '@/convex/_generated/api';
 
 const { width } = Dimensions.get('window');
 
@@ -114,14 +117,98 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
     trip.status === 'confirmed' || trip.status === 'planning'
   );
 
-  const popularDestinations = [
+  // Convex actions for Foursquare API
+  const searchAttractionsAction = useAction(api.api.searchAttractions);
+  
+  // Popular destinations - will be loaded from Foursquare API
+  const [popularDestinations, setPopularDestinations] = useState([
     { name: "Đà Nẵng", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop", price: "2.5M", days: "3 ngày", oldPrice: "3.5M", discount: 30 },
     { name: "Phú Quốc", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop", price: "3M", days: "4 ngày", oldPrice: "4.2M", discount: 28 },
     { name: "Hạ Long", image: "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop", price: "1.8M", days: "2 ngày", oldPrice: "2.5M", discount: 28 },
     { name: "Hội An", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop", price: "2M", days: "3 ngày", oldPrice: "2.8M", discount: 28 },
     { name: "Sapa", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop", price: "2.2M", days: "3 ngày", oldPrice: "3M", discount: 27 },
     { name: "Nha Trang", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop", price: "2.8M", days: "4 ngày", oldPrice: "3.8M", discount: 26 },
-  ];
+  ]);
+  const [isLoadingDestinations, setIsLoadingDestinations] = useState(false);
+
+  // Load popular destinations from Foursquare API on mount
+  useEffect(() => {
+    const loadPopularDestinations = async () => {
+      setIsLoadingDestinations(true);
+      const vietnamCities = ["Đà Nẵng", "Phú Quốc", "Hạ Long", "Hội An", "Sapa", "Nha Trang"];
+      const defaultPrices = ["2.5M", "3M", "1.8M", "2M", "2.2M", "2.8M"];
+      const defaultOldPrices = ["3.5M", "4.2M", "2.5M", "2.8M", "3M", "3.8M"];
+      const defaultDiscounts = [30, 28, 28, 28, 27, 26];
+      const defaultImages = [
+        "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop",
+        "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop",
+        "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop",
+        "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop",
+        "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop",
+        "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop",
+      ];
+      const destinations: any[] = [];
+
+      try {
+        // Load attractions for each city (limit to 1 per city for homepage)
+        for (let i = 0; i < vietnamCities.length; i++) {
+          const city = vietnamCities[i];
+          try {
+            const result = await searchAttractionsAction({ location: city });
+            const attractions = result.results || [];
+            if (attractions.length > 0) {
+              const attraction = attractions[0];
+              destinations.push({
+                name: city,
+                image: attraction.image || defaultImages[i],
+                price: defaultPrices[i],
+                days: "3 ngày",
+                oldPrice: defaultOldPrices[i],
+                discount: defaultDiscounts[i],
+                attractionId: attraction.id,
+              });
+            } else {
+              // Use default data if no attractions found
+              destinations.push({
+                name: city,
+                image: defaultImages[i],
+                price: defaultPrices[i],
+                days: "3 ngày",
+                oldPrice: defaultOldPrices[i],
+                discount: defaultDiscounts[i],
+              });
+            }
+          } catch (error) {
+            console.error(`Error loading attractions for ${city}:`, error);
+            // Use default data if API fails
+            destinations.push({
+              name: city,
+              image: defaultImages[i],
+              price: defaultPrices[i],
+              days: "3 ngày",
+              oldPrice: defaultOldPrices[i],
+              discount: defaultDiscounts[i],
+            });
+          }
+        }
+
+        // Always update destinations (even if some failed, we have defaults)
+        console.log('Loaded destinations:', destinations.length, destinations);
+        if (destinations.length > 0) {
+          setPopularDestinations(destinations);
+        } else {
+          console.warn('No destinations loaded, keeping defaults');
+        }
+      } catch (error) {
+        console.error('Error loading popular destinations:', error);
+        // Keep default destinations if all fails
+      } finally {
+        setIsLoadingDestinations(false);
+      }
+    };
+
+    loadPopularDestinations();
+  }, [searchAttractionsAction]);
 
   // Hero background image URL - beautiful tropical beach paradise scene
   // High quality travel/beach scene perfect for hero section
@@ -690,12 +777,18 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
 
           {/* Deal Cards Grid */}
           <View style={styles.dealsGrid}>
-            {popularDestinations
-              .filter(dest => 
-                !searchQuery || 
-                dest.name.toLowerCase().includes(searchQuery.toLowerCase())
-              )
-              .map((destination, index) => (
+            {isLoadingDestinations ? (
+              <View style={styles.loadingContainer}>
+                <ActivityIndicator size="large" color={COLORS.primary} />
+                <Text style={styles.loadingText}>Đang tải ưu đãi...</Text>
+              </View>
+            ) : (
+              popularDestinations
+                .filter(dest => 
+                  !searchQuery || 
+                  dest.name.toLowerCase().includes(searchQuery.toLowerCase())
+                )
+                .map((destination, index) => (
               <TouchableOpacity 
                 key={index}
                 style={styles.dealCard}
@@ -789,7 +882,8 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
                   </TouchableOpacity>
                 </View>
               </TouchableOpacity>
-            ))}
+                ))
+            )}
           </View>
         </View>
       </ScrollView>

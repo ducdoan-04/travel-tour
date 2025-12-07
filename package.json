@@ -10,6 +10,7 @@
     "dev:all": "concurrently \"npm run dev:be\" \"npm run dev:fe\"",
     "setup": "node ./scripts/setup.js",
     "reset-project": "node ./scripts/reset-project.js",
+    "set-convex-env": "node ./scripts/set-convex-env.js",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",

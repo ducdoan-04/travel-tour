@@ -74,12 +74,16 @@ class ApiService {
   }
 
   // Search attractions by city
+  // NOTE: This service uses mock data. For real Foursquare API integration,
+  // use Convex actions directly: useAction(api.api.searchAttractions) in components
   async searchAttractions(city: string): Promise<Attraction[]> {
     try {
       // In a real app, you would call the Convex action here
-      // const attractions = await convex.mutation(api.api.searchAttractions, { location: city });
+      // const attractions = await convex.action(api.api.searchAttractions, { location: city });
+      // return attractions.results || [];
       
-      // For now, return mock data
+      // For now, return mock data as fallback
+      // Components should use useAction(api.api.searchAttractions) directly for Foursquare API
       return this.getMockAttractions(city);
     } catch (error) {
       console.error('Error searching attractions:', error);
@@ -88,12 +92,16 @@ class ApiService {
   }
 
   // Search restaurants by city
+  // NOTE: This service uses mock data. For real Foursquare API integration,
+  // use Convex actions directly: useAction(api.api.searchRestaurants) in components
   async searchRestaurants(city: string): Promise<Restaurant[]> {
     try {
       // In a real app, you would call the Convex action here
-      // const restaurants = await convex.mutation(api.api.getMockRestaurants, { city });
+      // const restaurants = await convex.action(api.api.searchRestaurants, { location: city });
+      // return restaurants.results || [];
       
-      // For now, return mock data
+      // For now, return mock data as fallback
+      // Components should use useAction(api.api.searchRestaurants) directly for Foursquare API
       return this.getMockRestaurants(city);
     } catch (error) {
       console.error('Error searching restaurants:', error);

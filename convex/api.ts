@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { action } from "./_generated/server";
+import { api } from "./_generated/api";
 
 // Amadeus API integration for hotels and flights
 export const searchHotels = action({
@@ -113,18 +114,59 @@ async function searchFoursquarePlaces(
   categoryId: string,
   apiKey: string
 ) {
-  const response = await fetch(
-    `https://api.foursquare.com/v3/places/search?query=${encodeURIComponent(location)}&categories=${categoryId}&limit=20`,
-    {
-      headers: {
-        "Accept": "application/json",
-        "Authorization": apiKey,
-      },
+  // Foursquare API v3 requires Authorization header with API key
+  // Try different formats: Bearer, fsq3 prefix, or direct
+  console.log('Foursquare API key (first 15 chars):', apiKey.substring(0, 15) + '...');
+  
+  // Try formats in order: Bearer, direct, fsq3 prefix
+  const formats = [
+    `Bearer ${apiKey}`,           // Format 1: Bearer token
+    apiKey,                       // Format 2: Direct key
+    `fsq3${apiKey}`,              // Format 3: With fsq3 prefix
+  ];
+  
+  let response: Response | null = null;
+  let lastError: string = '';
+  
+  for (const authHeader of formats) {
+    try {
+      response = await fetch(
+        `https://api.foursquare.com/v3/places/search?query=${encodeURIComponent(location)}&categories=${categoryId}&limit=20`,
+        {
+          headers: {
+            "Accept": "application/json",
+            "Authorization": authHeader,
+          },
+        }
+      );
+      
+      if (response.ok) {
+        console.log('✅ Foursquare API success with format:', authHeader.substring(0, 20) + '...');
+        break;
+      }
+      
+      if (response.status !== 401) {
+        // If not 401, don't try other formats
+        break;
+      }
+      
+      const errorText = await response.text();
+      lastError = errorText;
+      console.log(`❌ Format failed (401): ${authHeader.substring(0, 20)}...`);
+    } catch (error: any) {
+      lastError = error.message;
+      console.log(`❌ Format error: ${authHeader.substring(0, 20)}...`);
     }
-  );
+  }
+  
+  if (!response) {
+    throw new Error('Failed to make Foursquare API request');
+  }
 
   if (!response.ok) {
     const errorText = await response.text();
+    console.error(`Foursquare API error ${response.status}:`, errorText);
+    console.error('Tried all formats, all failed. Please check API key in Foursquare Developer Portal.');
     throw new Error(`Foursquare API error: ${response.status} - ${errorText}`);
   }
 
@@ -152,11 +194,14 @@ export const searchAttractions = action({
     try {
       // Foursquare Places API - Search for tourist attractions
       // Category 16000 = Tourist Attractions
+      console.log(`Searching Foursquare for: ${args.location}`);
       const data = await searchFoursquarePlaces(
         args.location,
         '16000',
         FOURSQUARE_API_KEY
       );
+      
+      console.log(`Foursquare returned ${data.results?.length || 0} results`);
       
       // Transform Foursquare response to match our format
       const transformedResults = data.results?.map((place: any) => ({
@@ -182,9 +227,16 @@ export const searchAttractions = action({
         results: transformedResults,
         total: transformedResults.length,
       };
-    } catch (error) {
-      console.error("Foursquare API error:", error);
-      // Fallback to mock data on error
+    } catch (error: any) {
+      console.error("Foursquare API error:", error.message || error);
+      // If API key is invalid (401), fallback to mock data
+      if (error.message?.includes('401') || error.message?.includes('Invalid request token')) {
+        console.warn("Foursquare API key appears to be invalid, using mock data");
+        return await ctx.runAction(api.api.getMockAttractions, {
+          city: args.location,
+        });
+      }
+      // Fallback to mock data on other errors
       try {
         return await ctx.runAction(api.api.getMockAttractions, {
           city: args.location,

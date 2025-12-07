@@ -3,7 +3,7 @@ import { useTripStore } from '@/store/useTripStore';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   ScrollView, 
   StyleSheet, 
@@ -14,6 +14,8 @@ import {
   SafeAreaView,
   Platform,
 } from 'react-native';
+import { useAction } from 'convex/react';
+import { api } from '@/convex/_generated/api';
 
 interface HomeMobileProps {
   user: User | null | undefined;
@@ -34,12 +36,58 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
     trip.status === 'confirmed' || trip.status === 'planning'
   );
 
-  const quickSuggestions = [
+  // Convex actions for Foursquare API
+  const searchAttractions = useAction(api.api.searchAttractions);
+
+  const [quickSuggestions, setQuickSuggestions] = useState([
     { name: "Đà Nẵng", image: "🏖️", days: "3 ngày", color: "#0EA5E9" },
     { name: "Phú Quốc", image: "🏝️", days: "4 ngày", color: "#06B6D4" },
     { name: "Hạ Long", image: "⛵", days: "2 ngày", color: "#3B82F6" },
     { name: "Hội An", image: "🏮", days: "3 ngày", color: "#8B5CF6" },
-  ];
+  ]);
+
+  // Load quick suggestions from Foursquare API
+  useEffect(() => {
+    const loadQuickSuggestions = async () => {
+      const cities = ["Đà Nẵng", "Phú Quốc", "Hạ Long", "Hội An"];
+      const suggestions: any[] = [];
+      const colors = ["#0EA5E9", "#06B6D4", "#3B82F6", "#8B5CF6"];
+      const emojis = ["🏖️", "🏝️", "⛵", "🏮"];
+
+      try {
+        for (let i = 0; i < cities.length; i++) {
+          try {
+            const result = await searchAttractions({ location: cities[i] });
+            if (result.results && result.results.length > 0) {
+              suggestions.push({
+                name: cities[i],
+                image: emojis[i],
+                days: "3 ngày",
+                color: colors[i],
+              });
+            }
+          } catch (error) {
+            console.error(`Error loading ${cities[i]}:`, error);
+            // Keep default suggestion
+            suggestions.push({
+              name: cities[i],
+              image: emojis[i],
+              days: "3 ngày",
+              color: colors[i],
+            });
+          }
+        }
+
+        if (suggestions.length > 0) {
+          setQuickSuggestions(suggestions);
+        }
+      } catch (error) {
+        console.error('Error loading quick suggestions:', error);
+      }
+    };
+
+    loadQuickSuggestions();
+  }, []);
 
   const getGreeting = () => {
     const hour = new Date().getHours();
