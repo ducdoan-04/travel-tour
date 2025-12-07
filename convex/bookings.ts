@@ -96,3 +96,28 @@ export const getBooking = query({
     return await ctx.db.get(args.bookingId);
   },
 });
+
+// Lấy bookings của user
+export const getUserBookings = query({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args) => {
+    return await ctx.db
+      .query("bookings")
+      .withIndex("by_user", (q) => q.eq("userId", args.userId))
+      .order("desc")
+      .collect();
+  },
+});
+
+// Cancel booking
+export const cancelBooking = mutation({
+  args: {
+    bookingId: v.id("bookings"),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.bookingId, {
+      status: "cancelled",
+      updatedAt: Date.now(),
+    });
+  },
+});

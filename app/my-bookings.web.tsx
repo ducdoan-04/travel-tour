@@ -2,7 +2,10 @@ import { COLORS } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useMutation } from 'convex/react';
+import { api } from '@/convex/_generated/api';
+import { Id } from 'convex/values';
 import BookingCard from '@/components/bookings/booking-card';
 import FilterBar from '@/components/bookings/filter-bar';
 import BookingDetailsModal from '@/components/bookings/booking-details-modal';
@@ -26,98 +29,38 @@ interface Booking {
   description?: string;
 }
 
-// Mock bookings data
-const getMockBookings = (): Booking[] => {
-  return [
-    {
-      id: 'bk-1',
-      name: 'InterContinental Đà Nẵng',
-      type: 'hotel',
-      location: 'Đà Nẵng, Việt Nam',
-      price: 5000000,
-      status: 'confirmed',
-      checkIn: '15/01/2024',
-      checkOut: '17/01/2024',
-      guests: 2,
-      paymentMethod: 'VNPay',
-      paymentId: 'VN123456789',
-      bookingDate: new Date(Date.now() - 86400000 * 10).toISOString(),
-      tripId: 'trip-1',
-      image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800',
-      description: 'Khách sạn 5 sao với view biển tuyệt đẹp',
-    },
-    {
-      id: 'bk-2',
-      name: 'Vé máy bay VietJet Air',
-      type: 'flight',
-      location: 'Hà Nội - Đà Nẵng',
-      price: 1200000,
-      status: 'confirmed',
-      checkIn: '15/01/2024',
-      paymentMethod: 'VNPay',
-      paymentId: 'VN987654321',
-      bookingDate: new Date(Date.now() - 86400000 * 12).toISOString(),
-      tripId: 'trip-1',
-      image: 'https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=800',
-    },
-    {
-      id: 'bk-3',
-      name: 'Bà Nà Hills Ticket',
-      type: 'attraction',
-      location: 'Bà Nà Hills, Đà Nẵng',
-      price: 800000,
-      status: 'pending',
-      paymentMethod: 'VNPay',
-      bookingDate: new Date(Date.now() - 86400000 * 2).toISOString(),
-      tripId: 'trip-1',
-      image: 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800',
-    },
-    {
-      id: 'bk-4',
-      name: 'Nhà hàng La Maison 1888',
-      type: 'restaurant',
-      location: 'InterContinental Đà Nẵng',
-      price: 500000,
-      status: 'completed',
-      guests: 2,
-      paymentMethod: 'VNPay',
-      bookingDate: new Date(Date.now() - 86400000 * 5).toISOString(),
-      tripId: 'trip-1',
-    },
-    {
-      id: 'bk-5',
-      name: 'Taxi sân bay',
-      type: 'transport',
-      location: 'Sân bay Đà Nẵng',
-      price: 200000,
-      status: 'cancelled',
-      paymentMethod: 'VNPay',
-      bookingDate: new Date(Date.now() - 86400000 * 8).toISOString(),
-    },
-    {
-      id: 'bk-6',
-      name: 'Khách sạn Grand Plaza Hà Nội',
-      type: 'hotel',
-      location: 'Hà Nội, Việt Nam',
-      price: 3000000,
-      status: 'confirmed',
-      checkIn: '10/02/2024',
-      checkOut: '15/02/2024',
-      guests: 2,
-      paymentMethod: 'MoMo',
-      paymentId: 'MM456789123',
-      bookingDate: new Date(Date.now() - 86400000 * 1).toISOString(),
-      tripId: 'trip-2',
-      image: 'https://images.unsplash.com/photo-1571896349842-33c89424de2d?w=800',
-    },
-  ];
-};
+interface MyBookingsWebProps {
+  bookings?: any[];
+}
 
-export default function MyBookingsWeb() {
+export default function MyBookingsWeb({ bookings: convexBookings = [] }: MyBookingsWebProps) {
   const router = useRouter();
-  const [bookings] = useState<Booking[]>(getMockBookings());
-  const [filteredBookings, setFilteredBookings] = useState<Booking[]>(bookings);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<Booking['status'] | undefined>(undefined);
+  const [typeFilter, setTypeFilter] = useState<Booking['type'] | undefined>(undefined);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
+  const cancelBooking = useMutation(api.bookings.cancelBooking);
+
+  // Transform Convex bookings to UI format
+  const bookings: Booking[] = useMemo(() => {
+    return convexBookings.map((b: any) => ({
+      id: b._id,
+      name: b.name,
+      type: b.type,
+      location: b.location?.name || b.location?.address || 'N/A',
+      price: b.price || 0,
+      status: b.status,
+      checkIn: b.checkIn,
+      checkOut: b.checkOut,
+      guests: b.guests,
+      paymentMethod: b.paymentMethod,
+      paymentId: b.paymentId,
+      bookingDate: new Date(b.createdAt).toISOString(),
+      tripId: b.tripId,
+      image: b.image,
+      description: b.description,
+    }));
+  }, [convexBookings]);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
 
   // Remove input focus outline on web
@@ -138,20 +81,32 @@ export default function MyBookingsWeb() {
     }
   }, []);
 
-  // Filter bookings
-  const handleFilterChange = (filters: {
-    status?: Booking['status'];
-    type?: Booking['type'];
-  }) => {
+  // Filter and search bookings
+  const filteredBookings = useMemo(() => {
     let filtered = [...bookings];
-    if (filters.status) {
-      filtered = filtered.filter((b) => b.status === filters.status);
+    
+    // Filter by status
+    if (statusFilter) {
+      filtered = filtered.filter((b) => b.status === statusFilter);
     }
-    if (filters.type) {
-      filtered = filtered.filter((b) => b.type === filters.type);
+    
+    // Filter by type
+    if (typeFilter) {
+      filtered = filtered.filter((b) => b.type === typeFilter);
     }
-    setFilteredBookings(filtered);
-  };
+    
+    // Search by name or location
+    if (searchQuery.trim()) {
+      const query = searchQuery.toLowerCase();
+      filtered = filtered.filter(
+        (b) =>
+          b.name.toLowerCase().includes(query) ||
+          b.location.toLowerCase().includes(query)
+      );
+    }
+    
+    return filtered;
+  }, [bookings, statusFilter, typeFilter, searchQuery]);
 
   // Sort bookings by date (newest first)
   const sortedBookings = useMemo(() => {
@@ -162,12 +117,21 @@ export default function MyBookingsWeb() {
     });
   }, [filteredBookings]);
 
+  // Filter bookings
+  const handleFilterChange = (filters: {
+    status?: Booking['status'];
+    type?: Booking['type'];
+  }) => {
+    setStatusFilter(filters.status);
+    setTypeFilter(filters.type);
+  };
+
   const handleViewDetails = (booking: Booking) => {
     setSelectedBooking(booking);
     setShowDetailsModal(true);
   };
 
-  const handleCancel = (booking: Booking) => {
+  const handleCancel = async (booking: Booking) => {
     Alert.alert(
       'Hủy đặt chỗ',
       `Bạn có chắc chắn muốn hủy đặt chỗ "${booking.name}"?`,
@@ -176,13 +140,13 @@ export default function MyBookingsWeb() {
         {
           text: 'Hủy đặt chỗ',
           style: 'destructive',
-          onPress: () => {
-            // Cancel logic
-            setFilteredBookings((prev) =>
-              prev.map((b) =>
-                b.id === booking.id ? { ...b, status: 'cancelled' as const } : b
-              )
-            );
+          onPress: async () => {
+            try {
+              await cancelBooking({ bookingId: booking.id as Id<'bookings'> });
+              Alert.alert('Thành công', 'Đã hủy đặt chỗ thành công');
+            } catch (error: any) {
+              Alert.alert('Lỗi', error.message || 'Không thể hủy đặt chỗ. Vui lòng thử lại.');
+            }
           },
         },
       ]
@@ -216,6 +180,18 @@ export default function MyBookingsWeb() {
                   `(${bookings.length} tổng cộng)`}
               </Text>
             </View>
+          </View>
+
+          {/* Search */}
+          <View style={styles.searchContainer}>
+            <Ionicons name="search-outline" size={20} color={COLORS.textSecondary} style={styles.searchIcon} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Tìm kiếm đặt chỗ..."
+              placeholderTextColor={COLORS.textSecondary}
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+            />
           </View>
 
           {/* Filters */}
@@ -317,6 +293,26 @@ const styles = StyleSheet.create({
   },
   bookingsList: {
     gap: 16,
+  },
+  searchContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.surface,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+    maxWidth: 500,
+  },
+  searchIcon: {
+    marginRight: 12,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 15,
+    color: COLORS.text,
+    paddingVertical: 12,
   },
 });
 
