@@ -11,6 +11,7 @@ import {
   Platform,
   ActivityIndicator,
 } from 'react-native';
+import { useUser } from '@clerk/clerk-expo';
 import { useAction, useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import ImageGallery from '@/components/item/image-gallery';
@@ -27,10 +28,17 @@ interface ItemDetailsWebProps {
 
 export default function ItemDetailsWeb({ itemId, itemType }: ItemDetailsWebProps) {
   const router = useRouter();
+  const { user } = useUser();
   const [item, setItem] = useState<any>(null);
   const [weather, setWeather] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  // Get Convex user
+  const convexUser = useQuery(
+    api.users.getUser,
+    user ? { clerkId: user.id } : 'skip'
+  );
 
   // Actions
   const getItemDetails = useAction(api.items.getItemDetails);
@@ -272,6 +280,12 @@ export default function ItemDetailsWeb({ itemId, itemType }: ItemDetailsWebProps
                 itemId={itemId}
                 itemType={itemType}
                 price={item.price}
+                itemName={item.name}
+                itemLocation={item.location}
+                itemImage={item.images?.[0]}
+                itemDescription={item.description}
+                itemRating={item.rating}
+                userId={convexUser?._id}
                 onBook={() => router.push(`/booking?itemId=${itemId}&type=${itemType}`)}
               />
             </View>

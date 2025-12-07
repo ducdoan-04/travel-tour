@@ -176,5 +176,29 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_event", ["event"])
     .index("by_timestamp", ["timestamp"]),
+
+  // Favorites - Quản lý items yêu thích
+  favorites: defineTable({
+    userId: v.id("users"),
+    itemId: v.string(), // External item ID
+    itemType: v.union(
+      v.literal("hotel"),
+      v.literal("flight"),
+      v.literal("attraction"),
+      v.literal("restaurant"),
+      v.literal("transport")
+    ),
+    name: v.string(),
+    location: v.string(),
+    price: v.optional(v.number()),
+    rating: v.optional(v.number()),
+    image: v.optional(v.string()),
+    description: v.optional(v.string()),
+    metadata: v.optional(v.any()), // Additional item data
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_type", ["itemType"])
+    .index("by_user_type", ["userId", "itemType"]),
 });
 

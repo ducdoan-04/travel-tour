@@ -1,14 +1,23 @@
 import { COLORS } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useMutation, useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
+import { Id } from 'convex/values';
 
 interface BookingCTAProps {
   itemId: string;
   itemType: 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport';
   price: number;
   currency?: string;
+  itemName?: string;
+  itemLocation?: string;
+  itemImage?: string;
+  itemDescription?: string;
+  itemRating?: number;
+  userId?: Id<'users'>;
   isFavorite?: boolean;
   onFavoriteToggle?: () => void;
   onBook?: () => void;
@@ -19,12 +28,33 @@ export default function BookingCTA({
   itemType,
   price,
   currency = 'VND',
-  isFavorite = false,
+  itemName,
+  itemLocation,
+  itemImage,
+  itemDescription,
+  itemRating,
+  userId,
+  isFavorite: initialFavorite,
   onFavoriteToggle,
   onBook,
 }: BookingCTAProps) {
   const router = useRouter();
-  const [favorite, setFavorite] = useState(isFavorite);
+  const addToFavorites = useMutation(api.favorites.addToFavorites);
+  const removeFromFavorites = useMutation(api.favorites.removeFavoriteByItemId);
+  
+  // Check if item is favorited
+  const isFavorited = useQuery(
+    api.favorites.isFavorited,
+    userId && itemId ? { userId, itemId } : 'skip'
+  );
+  
+  const [favorite, setFavorite] = useState(initialFavorite ?? false);
+
+  useEffect(() => {
+    if (isFavorited !== undefined) {
+      setFavorite(isFavorited);
+    }
+  }, [isFavorited]);
 
   const formatPrice = (amount: number) => {
     return new Intl.NumberFormat('vi-VN', {
@@ -33,9 +63,38 @@ export default function BookingCTA({
     }).format(amount);
   };
 
-  const handleFavorite = () => {
-    setFavorite(!favorite);
-    onFavoriteToggle?.();
+  const handleFavorite = async () => {
+    if (!userId) {
+      Alert.alert('Lỗi', 'Vui lòng đăng nhập để thêm vào yêu thích');
+      return;
+    }
+
+    try {
+      if (favorite) {
+        // Remove from favorites
+        await removeFromFavorites({ userId, itemId });
+        setFavorite(false);
+        Alert.alert('Thành công', 'Đã xóa khỏi yêu thích');
+      } else {
+        // Add to favorites
+        await addToFavorites({
+          userId,
+          itemId,
+          itemType,
+          name: itemName || 'Item',
+          location: itemLocation || 'N/A',
+          price,
+          rating: itemRating,
+          image: itemImage,
+          description: itemDescription,
+        });
+        setFavorite(true);
+        Alert.alert('Thành công', 'Đã thêm vào yêu thích');
+      }
+      onFavoriteToggle?.();
+    } catch (error: any) {
+      Alert.alert('Lỗi', error.message || 'Không thể cập nhật yêu thích. Vui lòng thử lại.');
+    }
   };
 
   const handleBook = () => {

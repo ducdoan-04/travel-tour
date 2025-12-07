@@ -3,6 +3,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View, SafeAreaView } from 'react-native';
+import { useMutation } from 'convex/react';
+import { api } from '@/convex/_generated/api';
+import { Id } from 'convex/values';
 import FavoriteItemCard from '@/components/favorites/favorite-item-card';
 import CategoryTabs from '@/components/favorites/category-tabs';
 import EmptyState from '@/components/trip/empty-state';
@@ -21,98 +24,37 @@ interface FavoriteItem {
 
 type Category = 'all' | 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport';
 
-// Mock favorites data (same as web)
-const getMockFavorites = (): FavoriteItem[] => {
-  return [
-    {
-      id: 'fav-1',
-      name: 'InterContinental Đà Nẵng',
-      type: 'hotel',
-      location: 'Đà Nẵng, Việt Nam',
-      price: 2500000,
-      rating: 4.8,
-      image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800',
-      description: 'Khách sạn 5 sao với view biển tuyệt đẹp',
-      savedAt: new Date(Date.now() - 86400000 * 5).toISOString(),
-    },
-    {
-      id: 'fav-2',
-      name: 'Bà Nà Hills',
-      type: 'attraction',
-      location: 'Bà Nà Hills, Đà Nẵng',
-      price: 800000,
-      rating: 4.6,
-      image: 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800',
-      description: 'Khu du lịch nổi tiếng với cáp treo và Cầu Vàng',
-      savedAt: new Date(Date.now() - 86400000 * 3).toISOString(),
-    },
-    {
-      id: 'fav-3',
-      name: 'Nhà hàng La Maison 1888',
-      type: 'restaurant',
-      location: 'InterContinental Đà Nẵng',
-      price: 500000,
-      rating: 4.9,
-      image: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=800',
-      description: 'Nhà hàng Pháp sang trọng với view biển',
-      savedAt: new Date(Date.now() - 86400000 * 7).toISOString(),
-    },
-    {
-      id: 'fav-4',
-      name: 'Vé máy bay VietJet Air',
-      type: 'flight',
-      location: 'Hà Nội - Đà Nẵng',
-      price: 1200000,
-      image: 'https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=800',
-      savedAt: new Date(Date.now() - 86400000 * 2).toISOString(),
-    },
-    {
-      id: 'fav-5',
-      name: 'Khách sạn Grand Plaza Hà Nội',
-      type: 'hotel',
-      location: 'Hà Nội, Việt Nam',
-      price: 1500000,
-      rating: 4.5,
-      image: 'https://images.unsplash.com/photo-1571896349842-33c89424de2d?w=800',
-      description: 'Khách sạn 4 sao tại trung tâm Hà Nội',
-      savedAt: new Date(Date.now() - 86400000 * 10).toISOString(),
-    },
-    {
-      id: 'fav-6',
-      name: 'Chùa Một Cột',
-      type: 'attraction',
-      location: 'Hà Nội, Việt Nam',
-      rating: 4.7,
-      image: 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800',
-      description: 'Di tích lịch sử nổi tiếng của Hà Nội',
-      savedAt: new Date(Date.now() - 86400000 * 1).toISOString(),
-    },
-    {
-      id: 'fav-7',
-      name: 'Taxi sân bay',
-      type: 'transport',
-      location: 'Sân bay Đà Nẵng',
-      price: 200000,
-      savedAt: new Date(Date.now() - 86400000 * 4).toISOString(),
-    },
-  ];
-};
+interface FavoritesMobileProps {
+  favorites?: any[];
+}
 
-export default function FavoritesMobile() {
+export default function FavoritesMobile({ favorites: convexFavorites = [] }: FavoritesMobileProps) {
   const router = useRouter();
-  const [favorites] = useState<FavoriteItem[]>(getMockFavorites());
-  const [filteredFavorites, setFilteredFavorites] = useState<FavoriteItem[]>(favorites);
   const [selectedCategory, setSelectedCategory] = useState<Category>('all');
+  const removeFromFavorites = useMutation(api.favorites.removeFromFavorites);
+
+  // Transform Convex favorites to UI format
+  const favorites: FavoriteItem[] = useMemo(() => {
+    return convexFavorites.map((f: any) => ({
+      id: f._id,
+      name: f.name,
+      type: f.itemType,
+      location: f.location,
+      price: f.price,
+      rating: f.rating,
+      image: f.image,
+      description: f.description,
+      savedAt: new Date(f.createdAt).toISOString(),
+    }));
+  }, [convexFavorites]);
 
   // Filter by category
-  const handleCategoryChange = (category: Category) => {
-    setSelectedCategory(category);
-    if (category === 'all') {
-      setFilteredFavorites(favorites);
-    } else {
-      setFilteredFavorites(favorites.filter((item) => item.type === category));
+  const filteredFavorites = useMemo(() => {
+    if (selectedCategory === 'all') {
+      return favorites;
     }
-  };
+    return favorites.filter((item) => item.type === selectedCategory);
+  }, [favorites, selectedCategory]);
 
   // Sort by saved date (newest first)
   const sortedFavorites = useMemo(() => {
@@ -121,7 +63,11 @@ export default function FavoritesMobile() {
     });
   }, [filteredFavorites]);
 
-  const handleRemove = (item: FavoriteItem) => {
+  const handleCategoryChange = (category: Category) => {
+    setSelectedCategory(category);
+  };
+
+  const handleRemove = async (item: FavoriteItem) => {
     Alert.alert(
       'Xóa khỏi yêu thích',
       `Bạn có chắc chắn muốn xóa "${item.name}" khỏi danh sách yêu thích?`,
@@ -130,8 +76,12 @@ export default function FavoritesMobile() {
         {
           text: 'Xóa',
           style: 'destructive',
-          onPress: () => {
-            setFilteredFavorites((prev) => prev.filter((f) => f.id !== item.id));
+          onPress: async () => {
+            try {
+              await removeFromFavorites({ favoriteId: item.id as Id<'favorites'> });
+            } catch (error: any) {
+              Alert.alert('Lỗi', error.message || 'Không thể xóa khỏi yêu thích. Vui lòng thử lại.');
+            }
           },
         },
       ]
