@@ -60,48 +60,82 @@ export const getItemDetails = action({
           rating: 4.3,
         };
       } else if (args.itemType === "attraction") {
-        // Try to get from TripAdvisor or use mock
+        // Try to get from Foursquare API or use mock
         try {
-          const mockAttractions = await ctx.runAction(api.api.getMockAttractions, {
-            city: args.location || "Đà Nẵng",
+          const attractionsResult = await ctx.runAction(api.api.searchAttractions, {
+            location: args.location || "Đà Nẵng",
           });
-          itemData = mockAttractions.find((a: any) => a.id === args.itemId) || mockAttractions[0];
+          const attractions = attractionsResult.results || [];
+          itemData = attractions.find((a: any) => a.id === args.itemId) || attractions[0];
+          
+          // If not found, try to get details by searching again or use mock
+          if (!itemData) {
+            const mockAttractions = await ctx.runAction(api.api.getMockAttractions, {
+              city: args.location || "Đà Nẵng",
+            });
+            itemData = mockAttractions.find((a: any) => a.id === args.itemId) || mockAttractions[0];
+          }
         } catch (error) {
           console.error("Error fetching attraction:", error);
-          itemData = {
-            id: args.itemId,
-            name: "Bà Nà Hills",
-            location: args.location || "Đà Nẵng",
-            price: 800000,
-            rating: 4.8,
-            image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800",
-            description: "Khu du lịch trên núi với cầu Vàng nổi tiếng",
-            category: "attraction",
-            duration: "4-6 giờ",
-            openingHours: "07:00 - 22:00",
-          };
+          // Fallback to mock data
+          try {
+            const mockAttractions = await ctx.runAction(api.api.getMockAttractions, {
+              city: args.location || "Đà Nẵng",
+            });
+            itemData = mockAttractions.find((a: any) => a.id === args.itemId) || mockAttractions[0];
+          } catch (mockError) {
+            itemData = {
+              id: args.itemId,
+              name: "Bà Nà Hills",
+              location: args.location || "Đà Nẵng",
+              price: 800000,
+              rating: 4.8,
+              image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800",
+              description: "Khu du lịch trên núi với cầu Vàng nổi tiếng",
+              category: "attraction",
+              duration: "4-6 giờ",
+              openingHours: "07:00 - 22:00",
+            };
+          }
         }
       } else if (args.itemType === "restaurant") {
-        // Try to get from mock
+        // Try to get from Foursquare API or use mock
         try {
-          const mockRestaurants = await ctx.runAction(api.api.getMockRestaurants, {
-            city: args.location || "Đà Nẵng",
+          const restaurantsResult = await ctx.runAction(api.api.searchRestaurants, {
+            location: args.location || "Đà Nẵng",
           });
-          itemData = mockRestaurants.find((r: any) => r.id === args.itemId) || mockRestaurants[0];
+          const restaurants = restaurantsResult.results || [];
+          itemData = restaurants.find((r: any) => r.id === args.itemId) || restaurants[0];
+          
+          // If not found, try to get details by searching again or use mock
+          if (!itemData) {
+            const mockRestaurants = await ctx.runAction(api.api.getMockRestaurants, {
+              city: args.location || "Đà Nẵng",
+            });
+            itemData = mockRestaurants.find((r: any) => r.id === args.itemId) || mockRestaurants[0];
+          }
         } catch (error) {
           console.error("Error fetching restaurant:", error);
-          itemData = {
-            id: args.itemId,
-            name: "Nhà hàng Hải Sản Mỹ Khê",
-            location: args.location || "Đà Nẵng",
-            price: 500000,
-            rating: 4.3,
-            image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800",
-            description: "Hải sản tươi ngon với view biển",
-            category: "seafood",
-            cuisine: "Hải sản",
-            openingHours: "10:00 - 22:00",
-          };
+          // Fallback to mock data
+          try {
+            const mockRestaurants = await ctx.runAction(api.api.getMockRestaurants, {
+              city: args.location || "Đà Nẵng",
+            });
+            itemData = mockRestaurants.find((r: any) => r.id === args.itemId) || mockRestaurants[0];
+          } catch (mockError) {
+            itemData = {
+              id: args.itemId,
+              name: "Nhà hàng Hải Sản Mỹ Khê",
+              location: args.location || "Đà Nẵng",
+              price: 500000,
+              rating: 4.3,
+              image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800",
+              description: "Hải sản tươi ngon với view biển",
+              category: "seafood",
+              cuisine: "Hải sản",
+              openingHours: "10:00 - 22:00",
+            };
+          }
         }
       } else {
         // Transport or other types

@@ -1,6 +1,7 @@
 import { COLORS } from '@/constants/theme';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { 
   FlatList, 
@@ -14,6 +15,8 @@ import {
   StatusBar,
   ActivityIndicator,
 } from 'react-native';
+import { useAction } from 'convex/react';
+import { api } from '@/convex/_generated/api';
 
 interface ExploreMobileProps {
   user: User | null | undefined;
@@ -32,6 +35,7 @@ interface SearchResult {
 }
 
 export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) {
+  const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilters, setSelectedFilters] = useState({
     budget: '',
@@ -59,47 +63,69 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
     { id: 'city', name: 'Thành phố', icon: '🏙️' },
   ];
 
+  // Convex actions
+  const searchAttractions = useAction(api.api.searchAttractions);
+  const searchRestaurants = useAction(api.api.searchRestaurants);
+
   const handleSearch = async () => {
     if (!searchQuery.trim()) return;
     
     setIsSearching(true);
-    // Simulate API call
-    setTimeout(() => {
-      const mockResults: SearchResult[] = [
-        {
-          id: '1',
-          name: 'Khách sạn InterContinental Đà Nẵng',
-          type: 'hotel',
-          location: 'Đà Nẵng',
-          price: 2500000,
-          rating: 4.5,
-          image: '🏨',
-          description: 'Khách sạn 5 sao với view biển tuyệt đẹp'
-        },
-        {
-          id: '2',
-          name: 'Bà Nà Hills',
-          type: 'attraction',
-          location: 'Đà Nẵng',
-          price: 800000,
-          rating: 4.8,
-          image: '🏰',
-          description: 'Khu du lịch trên núi với cầu Vàng nổi tiếng'
-        },
-        {
-          id: '3',
-          name: 'Nhà hàng Hải Sản Mỹ Khê',
-          type: 'restaurant',
-          location: 'Đà Nẵng',
-          price: 500000,
-          rating: 4.3,
-          image: '🦐',
-          description: 'Hải sản tươi ngon với view biển'
-        },
-      ];
-      setSearchResults(mockResults);
+    try {
+      const allResults: SearchResult[] = [];
+
+      // Search attractions using Foursquare API
+      try {
+        const attractionsResult = await searchAttractions({
+          location: searchQuery,
+        });
+        const attractions = attractionsResult.results || [];
+        attractions.forEach((attraction: any) => {
+          allResults.push({
+            id: attraction.id,
+            name: attraction.name,
+            type: 'attraction',
+            location: attraction.location,
+            price: attraction.price || 0,
+            rating: attraction.rating || 0,
+            image: '🏰', // Default emoji for attractions
+            description: attraction.description || '',
+          });
+        });
+      } catch (error) {
+        console.error('Error searching attractions:', error);
+      }
+
+      // Search restaurants using Foursquare API
+      try {
+        const restaurantsResult = await searchRestaurants({
+          location: searchQuery,
+        });
+        const restaurants = restaurantsResult.results || [];
+        restaurants.forEach((restaurant: any) => {
+          allResults.push({
+            id: restaurant.id,
+            name: restaurant.name,
+            type: 'restaurant',
+            location: restaurant.location,
+            price: restaurant.price || 0,
+            rating: restaurant.rating || 0,
+            image: '🦐', // Default emoji for restaurants
+            description: restaurant.description || '',
+          });
+        });
+      } catch (error) {
+        console.error('Error searching restaurants:', error);
+      }
+
+      setSearchResults(allResults);
+    } catch (error) {
+      console.error('Error searching:', error);
+      // Fallback to empty results
+      setSearchResults([]);
+    } finally {
       setIsSearching(false);
-    }, 1000);
+    }
   };
 
   const toggleInterest = (interestId: string) => {
@@ -142,9 +168,17 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.title}>Khám phá</Text>
-        <TouchableOpacity style={styles.filterButton}>
-          <Ionicons name="options-outline" size={24} color={COLORS.primary} />
-        </TouchableOpacity>
+        <View style={styles.headerRight}>
+          <TouchableOpacity 
+            style={styles.headerButton}
+            onPress={() => router.push('/(tabs)/ai-chat')}
+          >
+            <Ionicons name="sparkles" size={24} color={COLORS.primary} />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.filterButton}>
+            <Ionicons name="options-outline" size={24} color={COLORS.primary} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Search Bar */}
@@ -271,6 +305,14 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: COLORS.text,
     letterSpacing: -0.5,
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  headerButton: {
+    padding: 8,
   },
   filterButton: {
     padding: 8,

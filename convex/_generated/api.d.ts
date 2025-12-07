@@ -13,8 +13,11 @@ import type {
   FilterApi,
   FunctionReference,
 } from "convex/server";
+import type * as ai from "../ai.js";
+import type * as aiActions from "../aiActions.js";
 import type * as api_ from "../api.js";
 import type * as bookings from "../bookings.js";
+import type * as favorites from "../favorites.js";
 import type * as items from "../items.js";
 import type * as payments from "../payments.js";
 import type * as paymentsActions from "../paymentsActions.js";
@@ -30,8 +33,11 @@ import type * as users from "../users.js";
  * ```
  */
 declare const fullApi: ApiFromModules<{
+  ai: typeof ai;
+  aiActions: typeof aiActions;
   api: typeof api_;
   bookings: typeof bookings;
+  favorites: typeof favorites;
   items: typeof items;
   payments: typeof payments;
   paymentsActions: typeof paymentsActions;

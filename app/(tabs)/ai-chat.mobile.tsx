@@ -65,7 +65,7 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
   const scrollViewRef = useRef<ScrollView>(null);
 
   // Convex hooks
-  const sendMessage = useAction(api.ai.sendMessage);
+  const sendMessage = useAction(api.aiActions.sendMessage);
   const createConversation = useMutation(api.ai.createConversation);
   const getUserConversations = useQuery(
     api.ai.getUserConversations,

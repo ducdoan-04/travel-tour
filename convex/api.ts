@@ -104,34 +104,157 @@ export const searchFlights = action({
   },
 });
 
-// TripAdvisor API integration for attractions
+// Foursquare Places API integration for attractions and restaurants
+// Free tier: 1,000 requests/day, no credit card required
+
+// Helper function to search Foursquare places
+async function searchFoursquarePlaces(
+  location: string,
+  categoryId: string,
+  apiKey: string
+) {
+  const response = await fetch(
+    `https://api.foursquare.com/v3/places/search?query=${encodeURIComponent(location)}&categories=${categoryId}&limit=20`,
+    {
+      headers: {
+        "Accept": "application/json",
+        "Authorization": apiKey,
+      },
+    }
+  );
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(`Foursquare API error: ${response.status} - ${errorText}`);
+  }
+
+  const data = await response.json();
+  return data;
+}
+
+// Search attractions using Foursquare API
 export const searchAttractions = action({
   args: {
     location: v.string(),
     category: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const TRIPADVISOR_API_KEY = process.env.TRIPADVISOR_API_KEY;
+    const FOURSQUARE_API_KEY = process.env.FOURSQUARE_API_KEY;
 
-    if (!TRIPADVISOR_API_KEY) {
-      throw new Error("TripAdvisor API key not configured");
+    if (!FOURSQUARE_API_KEY) {
+      // Fallback to mock data if API key not configured
+      console.warn("Foursquare API key not configured, using mock data");
+      return await ctx.runAction(api.api.getMockAttractions, {
+        city: args.location,
+      });
     }
 
     try {
-      const response = await fetch(
-        `https://api.content.tripadvisor.com/api/v1/location/search?key=${TRIPADVISOR_API_KEY}&searchQuery=${encodeURIComponent(args.location)}&category=${args.category || 'attractions'}&language=en`,
-        {
-          headers: {
-            "accept": "application/json",
-          },
-        }
+      // Foursquare Places API - Search for tourist attractions
+      // Category 16000 = Tourist Attractions
+      const data = await searchFoursquarePlaces(
+        args.location,
+        '16000',
+        FOURSQUARE_API_KEY
       );
+      
+      // Transform Foursquare response to match our format
+      const transformedResults = data.results?.map((place: any) => ({
+        id: place.fsq_id,
+        name: place.name,
+        location: place.location?.formatted_address || args.location,
+        coordinates: {
+          lat: place.geocodes?.main?.latitude || 0,
+          lng: place.geocodes?.main?.longitude || 0,
+        },
+        category: place.categories?.[0]?.name || 'attraction',
+        description: place.description || place.categories?.[0]?.name || '',
+        rating: 0, // Foursquare free tier doesn't include ratings
+        price: 0, // Price not available in free tier
+        image: place.photos?.[0]?.prefix 
+          ? `${place.photos[0].prefix}300x300${place.photos[0].suffix}`
+          : 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400',
+        duration: "2-4 giờ", // Default duration
+        openingHours: place.hours?.display || "N/A",
+      })) || [];
 
-      const data = await response.json();
-      return data;
+      return {
+        results: transformedResults,
+        total: transformedResults.length,
+      };
     } catch (error) {
-      console.error("TripAdvisor API error:", error);
-      throw new Error("Failed to fetch attraction data");
+      console.error("Foursquare API error:", error);
+      // Fallback to mock data on error
+      try {
+        return await ctx.runAction(api.api.getMockAttractions, {
+          city: args.location,
+        });
+      } catch (fallbackError) {
+        throw new Error("Failed to fetch attraction data");
+      }
+    }
+  },
+});
+
+// Search restaurants using Foursquare API
+export const searchRestaurants = action({
+  args: {
+    location: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const FOURSQUARE_API_KEY = process.env.FOURSQUARE_API_KEY;
+
+    if (!FOURSQUARE_API_KEY) {
+      // Fallback to mock data if API key not configured
+      console.warn("Foursquare API key not configured, using mock data");
+      return await ctx.runAction(api.api.getMockRestaurants, {
+        city: args.location,
+      });
+    }
+
+    try {
+      // Foursquare Places API - Search for restaurants
+      // Category 13000 = Restaurants
+      const data = await searchFoursquarePlaces(
+        args.location,
+        '13000',
+        FOURSQUARE_API_KEY
+      );
+      
+      // Transform Foursquare response to match our format
+      const transformedResults = data.results?.map((place: any) => ({
+        id: place.fsq_id,
+        name: place.name,
+        location: place.location?.formatted_address || args.location,
+        coordinates: {
+          lat: place.geocodes?.main?.latitude || 0,
+          lng: place.geocodes?.main?.longitude || 0,
+        },
+        category: place.categories?.[0]?.name || 'restaurant',
+        cuisine: place.categories?.[0]?.name || 'International',
+        description: place.description || place.categories?.[0]?.name || '',
+        rating: 0, // Foursquare free tier doesn't include ratings
+        price: 0, // Price not available in free tier
+        image: place.photos?.[0]?.prefix 
+          ? `${place.photos[0].prefix}300x300${place.photos[0].suffix}`
+          : 'https://images.unsplash.com/photo-1559339352-11d035aa65de?w=400',
+        openingHours: place.hours?.display || "N/A",
+      })) || [];
+
+      return {
+        results: transformedResults,
+        total: transformedResults.length,
+      };
+    } catch (error) {
+      console.error("Foursquare API error:", error);
+      // Fallback to mock data on error
+      try {
+        return await ctx.runAction(api.api.getMockRestaurants, {
+          city: args.location,
+        });
+      } catch (fallbackError) {
+        throw new Error("Failed to fetch restaurant data");
+      }
     }
   },
 });

@@ -1,8 +1,9 @@
 /**
- * AI Service - Handles AI API integration
- * Currently uses mock responses for development
- * TODO: Integrate with OpenAI or Anthropic API
+ * AI Service - Handles Google Gemini API integration
+ * Uses Google Gemini for AI chat and recommendations
  */
+
+import { GoogleGenerativeAI } from '@google/generative-ai';
 
 interface AIMessage {
   role: 'user' | 'assistant';
@@ -26,9 +27,17 @@ interface AIResponse {
   itinerary?: any;
 }
 
+// Initialize Gemini AI
+function getGeminiClient() {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is not set in environment variables');
+  }
+  return new GoogleGenerativeAI(apiKey);
+}
+
 /**
- * Send message to AI and get response
- * Currently returns mock responses
+ * Send message to AI and get response using Google Gemini
  */
 export async function sendMessageToAI(
   messages: AIMessage[],
@@ -38,119 +47,121 @@ export async function sendMessageToAI(
     currency?: string;
   }
 ): Promise<AIResponse> {
-  // TODO: Replace with actual AI API call
-  // For now, return mock responses based on user input
-  
-  const lastMessage = messages[messages.length - 1]?.content.toLowerCase() || '';
-  
-  // Mock delay to simulate API call
-  await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 1000));
+  try {
+    const genAI = getGeminiClient();
+    const model = genAI.getGenerativeModel({ model: 'gemini-pro' });
 
-  // Mock responses based on keywords
-  if (lastMessage.includes('đà nẵng') || lastMessage.includes('da nang')) {
+    // Build system prompt with user preferences
+    const systemPrompt = `Bạn là một trợ lý AI du lịch chuyên nghiệp, giúp người dùng lập kế hoạch chuyến đi và tìm kiếm các dịch vụ du lịch tại Việt Nam.
+
+Nhiệm vụ của bạn:
+1. Trả lời câu hỏi về du lịch một cách thân thiện và hữu ích
+2. Đề xuất khách sạn, điểm tham quan, nhà hàng phù hợp
+3. Giúp lập kế hoạch lịch trình chuyến đi
+4. Tư vấn dựa trên ngân sách và sở thích của người dùng
+
+${userPreferences?.budget ? `Ngân sách: ${userPreferences.budget.toLocaleString('vi-VN')} ${userPreferences.currency || 'VND'}` : ''}
+${userPreferences?.interests && userPreferences.interests.length > 0 ? `Sở thích: ${userPreferences.interests.join(', ')}` : ''}
+
+Hãy trả lời bằng tiếng Việt, ngắn gọn và thực tế.`;
+
+    // Convert messages to Gemini format
+    const chatHistory = messages.slice(0, -1).map(msg => ({
+      role: msg.role === 'user' ? 'user' : 'model',
+      parts: [{ text: msg.content }],
+    }));
+
+    const currentMessage = messages[messages.length - 1]?.content || '';
+
+    // Start chat with history
+    const chat = model.startChat({
+      history: chatHistory,
+      systemInstruction: systemPrompt,
+    });
+
+    // Send message
+    const result = await chat.sendMessage(currentMessage);
+    const response = await result.response;
+    const text = response.text();
+
+    // Try to extract recommendations from response
+    // For now, return the message and let the system handle recommendations separately
     return {
-      message: 'Đà Nẵng là một điểm đến tuyệt vời! Dựa trên sở thích của bạn, tôi đề xuất các địa điểm sau:',
-      recommendations: [
-        {
-          id: 'rec-1',
-          name: 'InterContinental Đà Nẵng',
-          type: 'hotel',
-          location: 'Đà Nẵng, Việt Nam',
-          price: 2500000,
-          rating: 4.8,
-          image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800',
-          description: 'Khách sạn 5 sao với view biển tuyệt đẹp',
-        },
-        {
-          id: 'rec-2',
-          name: 'Bà Nà Hills',
-          type: 'attraction',
-          location: 'Bà Nà Hills, Đà Nẵng',
-          price: 800000,
-          rating: 4.6,
-          image: 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800',
-          description: 'Khu du lịch nổi tiếng với cáp treo và Cầu Vàng',
-        },
-        {
-          id: 'rec-3',
-          name: 'Nhà hàng La Maison 1888',
-          type: 'restaurant',
-          location: 'InterContinental Đà Nẵng',
-          price: 500000,
-          rating: 4.9,
-          image: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=800',
-          description: 'Nhà hàng Pháp sang trọng với view biển',
-        },
-      ],
+      message: text,
+      recommendations: extractRecommendationsFromText(text),
     };
-  }
-
-  if (lastMessage.includes('hà nội') || lastMessage.includes('ha noi')) {
-    return {
-      message: 'Hà Nội có rất nhiều điểm tham quan thú vị! Dưới đây là một số gợi ý:',
-      recommendations: [
-        {
-          id: 'rec-4',
-          name: 'Khách sạn Grand Plaza Hà Nội',
-          type: 'hotel',
-          location: 'Hà Nội, Việt Nam',
-          price: 1500000,
-          rating: 4.5,
-          image: 'https://images.unsplash.com/photo-1571896349842-33c89424de2d?w=800',
-          description: 'Khách sạn 4 sao tại trung tâm Hà Nội',
-        },
-        {
-          id: 'rec-5',
-          name: 'Chùa Một Cột',
-          type: 'attraction',
-          location: 'Hà Nội, Việt Nam',
-          rating: 4.7,
-          image: 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800',
-          description: 'Di tích lịch sử nổi tiếng của Hà Nội',
-        },
-      ],
-    };
-  }
-
-  if (lastMessage.includes('lịch trình') || lastMessage.includes('itinerary') || lastMessage.includes('kế hoạch')) {
-    return {
-      message: 'Tôi đã tạo một lịch trình 3 ngày cho bạn. Bạn có muốn xem chi tiết không?',
-      itinerary: {
-        days: [
+  } catch (error: any) {
+    console.error('Gemini API error:', error);
+    
+    // Fallback to mock if API fails
+    const lastMessage = messages[messages.length - 1]?.content.toLowerCase() || '';
+    
+    if (lastMessage.includes('đà nẵng') || lastMessage.includes('da nang')) {
+      return {
+        message: 'Đà Nẵng là một điểm đến tuyệt vời! Dựa trên sở thích của bạn, tôi đề xuất các địa điểm sau:',
+        recommendations: [
           {
-            day: 1,
-            activities: [
-              { name: 'Check-in khách sạn', time: '14:00' },
-              { name: 'Tham quan Bà Nà Hills', time: '15:00' },
-              { name: 'Ăn tối tại nhà hàng', time: '19:00' },
-            ],
-          },
-          {
-            day: 2,
-            activities: [
-              { name: 'Tham quan bãi biển', time: '09:00' },
-              { name: 'Tham quan chợ đêm', time: '18:00' },
-            ],
-          },
-          {
-            day: 3,
-            activities: [
-              { name: 'Check-out', time: '12:00' },
-            ],
+            id: 'rec-1',
+            name: 'InterContinental Đà Nẵng',
+            type: 'hotel',
+            location: 'Đà Nẵng, Việt Nam',
+            price: 2500000,
+            rating: 4.8,
+            image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800',
+            description: 'Khách sạn 5 sao với view biển tuyệt đẹp',
           },
         ],
-      },
+      };
+    }
+
+    return {
+      message: 'Xin lỗi, tôi gặp sự cố kỹ thuật. Vui lòng thử lại sau. Tôi có thể giúp bạn:\n\n• Tìm khách sạn phù hợp\n• Lập kế hoạch chuyến đi\n• Gợi ý điểm tham quan\n• Tìm nhà hàng ngon',
     };
   }
 
-  // Default response
-  return {
-    message: 'Cảm ơn bạn đã hỏi! Tôi có thể giúp bạn:\n\n• Tìm khách sạn phù hợp\n• Lập kế hoạch chuyến đi\n• Gợi ý điểm tham quan\n• Tìm nhà hàng ngon\n\nBạn muốn tìm hiểu điều gì?',
-  };
 }
 
 /**
- * Generate itinerary from AI conversation
+ * Extract recommendations from AI text response
+ * This is a simple parser - can be improved with better NLP
+ */
+function extractRecommendationsFromText(text: string): AIRecommendation[] {
+  const recommendations: AIRecommendation[] = [];
+  
+  // Simple pattern matching for common recommendation formats
+  // This can be improved with more sophisticated parsing
+  
+  // Look for hotel mentions
+  const hotelPattern = /(?:khách sạn|hotel)\s+([A-Za-zÀ-ỹ\s]+)/gi;
+  const hotelMatches = text.matchAll(hotelPattern);
+  for (const match of hotelMatches) {
+    recommendations.push({
+      id: `rec-${Date.now()}-${recommendations.length}`,
+      name: match[1].trim(),
+      type: 'hotel',
+      location: 'Việt Nam',
+      rating: 4.5,
+    });
+  }
+  
+  // Look for attraction mentions
+  const attractionPattern = /(?:điểm tham quan|attraction|thắng cảnh)\s+([A-Za-zÀ-ỹ\s]+)/gi;
+  const attractionMatches = text.matchAll(attractionPattern);
+  for (const match of attractionMatches) {
+    recommendations.push({
+      id: `rec-${Date.now()}-${recommendations.length}`,
+      name: match[1].trim(),
+      type: 'attraction',
+      location: 'Việt Nam',
+      rating: 4.5,
+    });
+  }
+  
+  return recommendations.slice(0, 5); // Limit to 5 recommendations
+}
+
+/**
+ * Generate itinerary from AI conversation using Gemini
  */
 export async function generateItinerary(
   conversationId: string,
@@ -160,35 +171,98 @@ export async function generateItinerary(
     budget?: number;
   }
 ): Promise<any> {
-  // TODO: Implement actual itinerary generation
-  await new Promise(resolve => setTimeout(resolve, 1500));
+  try {
+    const genAI = getGeminiClient();
+    const model = genAI.getGenerativeModel({ model: 'gemini-pro' });
 
-  return {
-    destination: preferences?.destination || 'Đà Nẵng',
-    duration: preferences?.duration || 3,
-    days: [
-      {
-        day: 1,
-        date: new Date().toISOString().split('T')[0],
-        activities: [
-          {
-            id: 'act-1',
-            name: 'Check-in khách sạn',
-            type: 'hotel',
-            time: '14:00',
-            duration: 60,
-          },
-          {
-            id: 'act-2',
-            name: 'Tham quan Bà Nà Hills',
-            type: 'attraction',
-            time: '15:00',
-            duration: 240,
-          },
-        ],
-      },
-    ],
-  };
+    const prompt = `Tạo một lịch trình du lịch chi tiết cho chuyến đi với thông tin sau:
+- Điểm đến: ${preferences?.destination || 'Đà Nẵng'}
+- Thời gian: ${preferences?.duration || 3} ngày
+- Ngân sách: ${preferences?.budget ? preferences.budget.toLocaleString('vi-VN') + ' VND' : 'Không giới hạn'}
+
+Hãy tạo lịch trình theo format JSON:
+{
+  "destination": "...",
+  "duration": ...,
+  "days": [
+    {
+      "day": 1,
+      "date": "YYYY-MM-DD",
+      "activities": [
+        {
+          "id": "act-1",
+          "name": "...",
+          "type": "hotel|attraction|restaurant|transport",
+          "time": "HH:MM",
+          "duration": ... (minutes),
+          "location": "...",
+          "description": "..."
+        }
+      ]
+    }
+  ]
+}
+
+Chỉ trả về JSON, không có text thêm.`;
+
+    const result = await model.generateContent(prompt);
+    const response = await result.response;
+    const text = response.text();
+
+    // Try to parse JSON from response
+    try {
+      const jsonMatch = text.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        return JSON.parse(jsonMatch[0]);
+      }
+    } catch (e) {
+      console.error('Failed to parse itinerary JSON:', e);
+    }
+
+    // Fallback to default itinerary
+    return {
+      destination: preferences?.destination || 'Đà Nẵng',
+      duration: preferences?.duration || 3,
+      days: [
+        {
+          day: 1,
+          date: new Date().toISOString().split('T')[0],
+          activities: [
+            {
+              id: 'act-1',
+              name: 'Check-in khách sạn',
+              type: 'hotel',
+              time: '14:00',
+              duration: 60,
+            },
+          ],
+        },
+      ],
+    };
+  } catch (error: any) {
+    console.error('Gemini API error:', error);
+    
+    // Fallback to default itinerary
+    return {
+      destination: preferences?.destination || 'Đà Nẵng',
+      duration: preferences?.duration || 3,
+      days: [
+        {
+          day: 1,
+          date: new Date().toISOString().split('T')[0],
+          activities: [
+            {
+              id: 'act-1',
+              name: 'Check-in khách sạn',
+              type: 'hotel',
+              time: '14:00',
+              duration: 60,
+            },
+          ],
+        },
+      ],
+    };
+  }
 }
 
 /**
