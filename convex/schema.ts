@@ -200,5 +200,46 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_type", ["itemType"])
     .index("by_user_type", ["userId", "itemType"]),
+
+  // AI Conversations - Lịch sử chat với AI
+  aiConversations: defineTable({
+    userId: v.id("users"),
+    title: v.optional(v.string()), // Auto-generated from first message
+    messages: v.array(v.object({
+      id: v.string(),
+      text: v.string(),
+      isUser: v.boolean(),
+      timestamp: v.number(),
+      metadata: v.optional(v.any()),
+    })),
+    recommendations: v.array(v.id("aiRecommendations")), // References to recommendations
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_updated", ["updatedAt"]),
+
+  // AI Recommendations - Recommendations từ AI
+  aiRecommendations: defineTable({
+    conversationId: v.id("aiConversations"),
+    type: v.union(
+      v.literal("hotel"),
+      v.literal("flight"),
+      v.literal("attraction"),
+      v.literal("restaurant"),
+      v.literal("transport"),
+      v.literal("itinerary")
+    ),
+    name: v.string(),
+    location: v.optional(v.string()),
+    price: v.optional(v.number()),
+    rating: v.optional(v.number()),
+    image: v.optional(v.string()),
+    description: v.optional(v.string()),
+    data: v.any(), // Full recommendation data
+    createdAt: v.number(),
+  })
+    .index("by_conversation", ["conversationId"])
+    .index("by_type", ["type"]),
 });
 

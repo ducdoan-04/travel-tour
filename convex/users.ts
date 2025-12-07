@@ -100,6 +100,14 @@ export const getUser = query({
   },
 });
 
+// Get user by ID
+export const getUserById = query({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args) => {
+    return await ctx.db.get(args.userId);
+  },
+});
+
 // Cập nhật preferences
 export const updatePreferences = mutation({
   args: {
