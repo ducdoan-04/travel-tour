@@ -3,56 +3,97 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { useAction } from 'convex/react';
+import { api } from '@/convex/_generated/api';
 
 export default function PaymentCallbackWeb() {
   const router = useRouter();
   const params = useLocalSearchParams();
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
   const [message, setMessage] = useState('Đang xử lý thanh toán...');
+  const verifyCallback = useAction(api.paymentsActions.verifyVNPayCallback);
 
   useEffect(() => {
-    // VNPay sẽ redirect về với các query params
-    // vnp_ResponseCode, vnp_TransactionStatus, vnp_TxnRef, vnp_Amount, vnp_SecureHash, vnp_OrderInfo
-    const responseCode = params.vnp_ResponseCode as string;
-    const transactionStatus = params.vnp_TransactionStatus as string;
-    const txnRef = params.vnp_TxnRef as string;
-    const amount = params.vnp_Amount as string;
+    const processPayment = async () => {
+      // VNPay sẽ redirect về với các query params
+      // vnp_ResponseCode, vnp_TransactionStatus, vnp_TxnRef, vnp_Amount, vnp_SecureHash, vnp_OrderInfo
+      const responseCode = params.vnp_ResponseCode as string;
+      const transactionStatus = params.vnp_TransactionStatus as string;
+      const txnRef = params.vnp_TxnRef as string;
+      const amount = params.vnp_Amount as string;
+      const secureHash = params.vnp_SecureHash as string;
+      const orderInfo = params.vnp_OrderInfo as string;
 
-    // Simulate verification (trong thực tế sẽ verify hash và call API)
-    setTimeout(() => {
-      if (responseCode === '00' && transactionStatus === '00') {
-        setStatus('success');
-        setMessage('Thanh toán thành công!');
-        
-        // Redirect to payment success page
-        setTimeout(() => {
-          router.replace({
-            pathname: '/payment-success',
-            params: {
-              bookingId: txnRef,
-              paymentId: txnRef,
-              status: 'success',
-              amount: amount ? (parseInt(amount) / 100).toString() : '0',
-            },
-          });
-        }, 1500);
-      } else {
+      if (!responseCode || !transactionStatus || !txnRef) {
         setStatus('error');
-        setMessage(getErrorMessage(responseCode || '99'));
+        setMessage('Thiếu thông tin thanh toán. Vui lòng thử lại.');
+        setTimeout(() => {
+          router.replace('/booking');
+        }, 3000);
+        return;
+      }
+
+      try {
+        // Verify payment with Convex
+        const result = await verifyCallback({
+          vnp_ResponseCode: responseCode,
+          vnp_TransactionStatus: transactionStatus,
+          vnp_TxnRef: txnRef,
+          vnp_Amount: amount || '0',
+          vnp_SecureHash: secureHash || '',
+          vnp_OrderInfo: orderInfo || '',
+        });
+
+        if (result.success && result.status === 'completed') {
+          setStatus('success');
+          setMessage('Thanh toán thành công!');
+          
+          // Redirect to payment success page
+          setTimeout(() => {
+            router.replace({
+              pathname: '/payment-success',
+              params: {
+                bookingId: txnRef,
+                paymentId: txnRef,
+                status: 'success',
+                amount: amount ? (parseInt(amount) / 100).toString() : '0',
+              },
+            });
+          }, 1500);
+        } else {
+          setStatus('error');
+          setMessage(getErrorMessage(responseCode || '99'));
+          
+          // Redirect to error page or back to booking
+          setTimeout(() => {
+            router.replace({
+              pathname: '/booking',
+              params: {
+                error: 'payment_failed',
+                message: getErrorMessage(responseCode || '99'),
+              },
+            });
+          }, 3000);
+        }
+      } catch (error: any) {
+        console.error('Error verifying payment:', error);
+        setStatus('error');
+        setMessage(error.message || 'Lỗi xử lý thanh toán. Vui lòng thử lại.');
         
-        // Redirect to error page or back to booking
         setTimeout(() => {
           router.replace({
             pathname: '/booking',
             params: {
               error: 'payment_failed',
-              message: getErrorMessage(responseCode || '99'),
+              message: error.message || 'Lỗi xử lý thanh toán',
             },
           });
         }, 3000);
       }
-    }, 1000);
-  }, [params, router]);
+    };
+
+    processPayment();
+  }, [params, router, verifyCallback]);
 
   const getErrorMessage = (code: string): string => {
     const errorMessages: Record<string, string> = {

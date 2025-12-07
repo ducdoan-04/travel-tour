@@ -2,7 +2,11 @@ import { COLORS } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
-import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, Linking, Platform } from 'react-native';
+import { useUser } from '@clerk/clerk-expo';
+import { useQuery, useMutation, useAction } from 'convex/react';
+import { api } from '@/convex/_generated/api';
+import { Id } from 'convex/values';
 
 interface BookingItem {
   id: string;
@@ -19,15 +23,28 @@ interface BookingItem {
 
 export default function BookingScreen() {
   const router = useRouter();
+  const { user: clerkUser } = useUser();
   const [selectedItems, setSelectedItems] = useState<BookingItem[]>([]);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'vnpay' | 'momo' | 'bank'>('vnpay');
+  const [isProcessing, setIsProcessing] = useState(false);
   const [customerInfo, setCustomerInfo] = useState({
     name: '',
     email: '',
     phone: '',
     notes: '',
   });
+
+  // Get Convex user
+  const convexUser = useQuery(
+    api.users.getUser,
+    clerkUser ? { clerkId: clerkUser.id } : 'skip'
+  );
+
+  // Mutations and actions
+  const createBooking = useMutation(api.bookings.createBooking);
+  const createPayment = useMutation(api.payments.createPayment);
+  const generateVNPayUrl = useAction(api.paymentsActions.generateVNPayUrl);
 
   const mockBookingItems: BookingItem[] = [
     {
@@ -106,13 +123,102 @@ export default function BookingScreen() {
     setShowPaymentModal(true);
   };
 
-  const processPayment = () => {
-    // Simulate payment processing
-    setShowPaymentModal(false);
-    // Navigate to payment success page
-    const bookingId = 'BK' + Date.now().toString().slice(-8);
-    const paymentId = 'VN' + Date.now().toString().slice(-10);
-    router.push(`/payment-success?bookingId=${bookingId}&paymentId=${paymentId}&status=success`);
+  const processPayment = async () => {
+    if (!convexUser) {
+      Alert.alert('Lỗi', 'Vui lòng đăng nhập để tiếp tục');
+      return;
+    }
+
+    setIsProcessing(true);
+    try {
+      const totalPrice = getTotalPrice();
+
+      // Create bookings for each selected item
+      const bookingIds: Id<'bookings'>[] = [];
+      for (const item of selectedItems) {
+        // Parse location (simple parsing, can be improved)
+        const locationParts = item.location.split(',');
+        const locationName = locationParts[0]?.trim() || item.location;
+        const address = item.location;
+
+        const bookingId = await createBooking({
+          tripId: '' as Id<'trips'>, // Optional, can be null
+          userId: convexUser._id,
+          type: item.type,
+          provider: 'mock', // Mock provider
+          externalId: item.id,
+          name: item.name,
+          description: item.description,
+          location: {
+            name: locationName,
+            address: address,
+            coordinates: {
+              lat: 0, // Mock coordinates
+              lng: 0,
+            },
+          },
+          checkIn: item.checkIn,
+          checkOut: item.checkOut,
+          guests: item.guests,
+          price: item.price,
+          currency: 'VND',
+        });
+        bookingIds.push(bookingId);
+      }
+
+      // Create payment for the first booking (or combine all bookings)
+      const mainBookingId = bookingIds[0];
+      const paymentId = await createPayment({
+        bookingId: mainBookingId,
+        userId: convexUser._id,
+        amount: totalPrice,
+        currency: 'VND',
+        paymentMethod: paymentMethod,
+        status: 'pending',
+      });
+
+      setShowPaymentModal(false);
+
+      // Process payment based on method
+      if (paymentMethod === 'vnpay') {
+        // Generate VNPay URL and redirect
+        const returnUrl = Platform.OS === 'web' 
+          ? `${typeof window !== 'undefined' ? window.location.origin : ''}/payment-callback`
+          : 'https://your-app.com/payment-callback'; // Replace with your actual callback URL
+        const result = await generateVNPayUrl({
+          paymentId,
+          returnUrl,
+        });
+
+        // Open VNPay payment page
+        if (result.paymentUrl) {
+          if (Platform.OS === 'web' && typeof window !== 'undefined') {
+            window.location.href = result.paymentUrl;
+          } else {
+            await Linking.openURL(result.paymentUrl);
+          }
+        }
+      } else {
+        // For MoMo and Bank Transfer, simulate success (mock)
+        Alert.alert(
+          'Thành công',
+          'Đặt chỗ thành công! (Mock payment)',
+          [
+            {
+              text: 'OK',
+              onPress: () => {
+                router.push(`/payment-success?bookingId=${mainBookingId}&paymentId=${paymentId}&status=success`);
+              },
+            },
+          ]
+        );
+      }
+    } catch (error: any) {
+      console.error('Error processing payment:', error);
+      Alert.alert('Lỗi', error.message || 'Không thể xử lý thanh toán. Vui lòng thử lại.');
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const getTypeIcon = (type: BookingItem['type']) => {

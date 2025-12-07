@@ -15,7 +15,9 @@ import type {
 } from "convex/server";
 import type * as api_ from "../api.js";
 import type * as bookings from "../bookings.js";
+import type * as items from "../items.js";
 import type * as payments from "../payments.js";
+import type * as paymentsActions from "../paymentsActions.js";
 import type * as trips from "../trips.js";
 import type * as users from "../users.js";
 
@@ -30,7 +32,9 @@ import type * as users from "../users.js";
 declare const fullApi: ApiFromModules<{
   api: typeof api_;
   bookings: typeof bookings;
+  items: typeof items;
   payments: typeof payments;
+  paymentsActions: typeof paymentsActions;
   trips: typeof trips;
   users: typeof users;
 }>;
