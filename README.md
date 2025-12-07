@@ -31,7 +31,8 @@
 ### Backend
 - **Convex** - Real-time backend với TypeScript
 - **Clerk** - Authentication & user management
-- **External APIs**: Amadeus, TripAdvisor, OpenWeatherMap
+- **Google Gemini** - AI chat & recommendations
+- **External APIs**: Amadeus, Foursquare Places, OpenWeatherMap
 
 ### Payment
 - **VNPAY** - Thanh toán chính
@@ -60,6 +61,7 @@ cd travel-tour
 ### 2. Install dependencies
 ```bash
 npm install
+npm install @google/generative-ai
 ```
 
 ### 3. Setup environment variables
@@ -72,9 +74,17 @@ EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=your_clerk_key
 CONVEX_DEPLOYMENT=your_convex_deployment
 
 # External APIs
+# Google Gemini AI
+GEMINI_API_KEY=your_gemini_api_key
+
+# Amadeus Travel API
 AMADEUS_API_KEY=your_amadeus_key
 AMADEUS_API_SECRET=your_amadeus_secret
-TRIPADVISOR_API_KEY=your_tripadvisor_key
+
+# Foursquare Places API (Free tier: 1,000 requests/day, no credit card required)
+FOURSQUARE_API_KEY=your_foursquare_api_key_here
+
+# OpenWeatherMap API
 OPENWEATHER_API_KEY=your_openweather_key
 
 # Payment
@@ -151,10 +161,10 @@ travel-tour/
 - **Flights**: Search & pricing
 - **Location**: City codes & coordinates
 
-### TripAdvisor API
-- **Attractions**: Points of interest
-- **Restaurants**: Dining options
-- **Reviews**: User ratings
+### Foursquare Places API
+- **Attractions**: Points of interest & tourist attractions
+- **Restaurants**: Dining options & cuisine types
+- **Free Tier**: 1,000 requests/day (KHÔNG CẦN THẺ TÍN DỤNG)
 
 ### OpenWeatherMap API
 - **Current Weather**: Real-time conditions

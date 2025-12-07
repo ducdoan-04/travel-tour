@@ -15,6 +15,8 @@ import {
   FlatList,
   ActivityIndicator,
 } from 'react-native';
+import { useAction } from 'convex/react';
+import { api } from '@/convex/_generated/api';
 
 interface ExploreWebProps {
   user: User | null | undefined;
@@ -64,47 +66,69 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
     { id: 'city', name: 'Thành phố', icon: '🏙️' },
   ];
 
+  // Convex actions
+  const searchAttractions = useAction(api.api.searchAttractions);
+  const searchRestaurants = useAction(api.api.searchRestaurants);
+
   const handleSearch = async () => {
     if (!searchQuery.trim()) return;
     
     setIsSearching(true);
-    // Simulate API call
-    setTimeout(() => {
-      const mockResults: SearchResult[] = [
-        {
-          id: '1',
-          name: 'Khách sạn InterContinental Đà Nẵng',
-          type: 'hotel',
-          location: 'Đà Nẵng',
-          price: 2500000,
-          rating: 4.5,
-          image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=400',
-          description: 'Khách sạn 5 sao với view biển tuyệt đẹp'
-        },
-        {
-          id: '2',
-          name: 'Bà Nà Hills',
-          type: 'attraction',
-          location: 'Đà Nẵng',
-          price: 800000,
-          rating: 4.8,
-          image: 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400',
-          description: 'Khu du lịch trên núi với cầu Vàng nổi tiếng'
-        },
-        {
-          id: '3',
-          name: 'Nhà hàng Hải Sản Mỹ Khê',
-          type: 'restaurant',
-          location: 'Đà Nẵng',
-          price: 500000,
-          rating: 4.3,
-          image: 'https://images.unsplash.com/photo-1559339352-11d035aa65de?w=400',
-          description: 'Hải sản tươi ngon với view biển'
-        },
-      ];
-      setSearchResults(mockResults);
+    try {
+      const allResults: SearchResult[] = [];
+
+      // Search attractions using Foursquare API
+      try {
+        const attractionsResult = await searchAttractions({
+          location: searchQuery,
+        });
+        const attractions = attractionsResult.results || [];
+        attractions.forEach((attraction: any) => {
+          allResults.push({
+            id: attraction.id,
+            name: attraction.name,
+            type: 'attraction',
+            location: attraction.location,
+            price: attraction.price || 0,
+            rating: attraction.rating || 0,
+            image: attraction.image || 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400',
+            description: attraction.description || '',
+          });
+        });
+      } catch (error) {
+        console.error('Error searching attractions:', error);
+      }
+
+      // Search restaurants using Foursquare API
+      try {
+        const restaurantsResult = await searchRestaurants({
+          location: searchQuery,
+        });
+        const restaurants = restaurantsResult.results || [];
+        restaurants.forEach((restaurant: any) => {
+          allResults.push({
+            id: restaurant.id,
+            name: restaurant.name,
+            type: 'restaurant',
+            location: restaurant.location,
+            price: restaurant.price || 0,
+            rating: restaurant.rating || 0,
+            image: restaurant.image || 'https://images.unsplash.com/photo-1559339352-11d035aa65de?w=400',
+            description: restaurant.description || '',
+          });
+        });
+      } catch (error) {
+        console.error('Error searching restaurants:', error);
+      }
+
+      setSearchResults(allResults);
+    } catch (error) {
+      console.error('Error searching:', error);
+      // Fallback to empty results
+      setSearchResults([]);
+    } finally {
       setIsSearching(false);
-    }, 1000);
+    }
   };
 
   const toggleInterest = (interestId: string) => {
@@ -184,6 +208,15 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
                 styles.navLinkText,
                 currentRoute === 'planning' && styles.navLinkTextActive
               ]}>Lịch trình</Text>
+            </TouchableOpacity>
+            <TouchableOpacity 
+              style={styles.navLink}
+              onPress={() => router.push('/(tabs)/ai-chat')}
+            >
+              <Text style={[
+                styles.navLinkText,
+                currentRoute === 'ai-chat' && styles.navLinkTextActive
+              ]}>Travel Assistant</Text>
             </TouchableOpacity>
           </View>
         </View>
