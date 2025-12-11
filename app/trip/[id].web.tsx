@@ -1,16 +1,16 @@
-import { COLORS } from '@/constants/theme';
-import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View, ActivityIndicator } from 'react-native';
-import { useMutation, useQuery } from 'convex/react';
-import { Id } from 'convex/values';
-import { api } from '@/convex/_generated/api';
-import { useUser } from '@clerk/clerk-expo';
-import TripHeader from '@/components/trip/trip-header';
-import DayTimeline, { Day } from '@/components/trip/day-timeline';
 import BookingsList from '@/components/trip/bookings-list';
 import BudgetBreakdown from '@/components/trip/budget-breakdown';
+import DayTimeline, { Day } from '@/components/trip/day-timeline';
+import TripHeader from '@/components/trip/trip-header';
+import { COLORS } from '@/constants/theme';
+import { api } from '@/convex/_generated/api';
+import { Id } from '@/convex/_generated/dataModel';
+import { useUser } from '@clerk/clerk-expo';
+import { Ionicons } from '@expo/vector-icons';
+import { useMutation, useQuery } from 'convex/react';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 interface TripDetailsWebProps {
   tripId: string;
@@ -85,20 +85,52 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
   
-  // Validate tripId
-  const isValidTripId = tripId && tripId.length > 0;
+  // Normalize tripId - handle edge cases where it might be an object or other type
+  const normalizedTripId = useMemo(() => {
+    if (!tripId) return '';
+    if (typeof tripId === 'string') return tripId;
+    if (typeof tripId === 'object' && tripId !== null) {
+      // If it's an object, try to extract a string value
+      const stringValue = String(tripId);
+      return stringValue;
+    }
+    return String(tripId);
+  }, [tripId]);
+  
+  // Validate tripId - Convex IDs are typically 32 characters
+  const isValidTripId = normalizedTripId && normalizedTripId.length >= 10;
+  
+  console.log('🔍 Trip Details - tripId:', tripId, 'normalizedTripId:', normalizedTripId, 'isValid:', isValidTripId);
   
   // Query trip data from Convex
   const trip = useQuery(
     api.trips.getTrip,
-    isValidTripId ? { tripId: tripId as Id<'trips'> } : 'skip'
+    isValidTripId ? { tripId: normalizedTripId as Id<'trips'> } : 'skip'
   );
 
   // Query bookings for this trip
   const bookings = useQuery(
     api.bookings.getTripBookings,
-    isValidTripId ? { tripId: tripId as Id<'trips'> } : 'skip'
+    isValidTripId ? { tripId: normalizedTripId as Id<'trips'> } : 'skip'
   );
+
+  // Debug logging
+  useEffect(() => {
+    console.log('📊 Trip Details - Query State:', {
+      tripId,
+      normalizedTripId,
+      isValidTripId,
+      trip: trip ? { 
+        _id: trip._id, 
+        title: trip.title, 
+        destination: trip.destination,
+        itineraryLength: trip.itinerary?.length || 0,
+        hasItinerary: !!trip.itinerary,
+        itinerary: trip.itinerary
+      } : trip,
+      bookings: bookings !== undefined ? (Array.isArray(bookings) ? bookings.length : 'not array') : 'undefined',
+    });
+  }, [trip, bookings, tripId, normalizedTripId, isValidTripId]);
 
   // Mutations
   const deleteTrip = useMutation(api.trips.deleteTrip);
@@ -133,18 +165,30 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
 
   // Transform itinerary for DayTimeline component
   const itinerary = useMemo(() => {
-    if (!trip?.itinerary) return [];
+    if (!trip?.itinerary) {
+      console.log('⚠️ No itinerary found in trip:', trip ? { _id: trip._id, title: trip.title, hasItinerary: !!trip.itinerary } : trip);
+      return [];
+    }
+    console.log('✅ Itinerary found:', trip.itinerary.length, 'days', trip.itinerary);
     return trip.itinerary as Day[];
   }, [trip]);
 
   // Invalid tripId state
   if (!isValidTripId) {
+    console.log('❌ Invalid tripId:', { 
+      tripId, 
+      normalizedTripId,
+      tripIdType: typeof tripId,
+      tripIdLength: tripId?.length,
+      normalizedLength: normalizedTripId?.length 
+    });
     return (
       <View style={[styles.container, styles.centerContent]}>
         <Ionicons name="alert-circle-outline" size={48} color={COLORS.textSecondary} />
         <Text style={styles.errorText}>ID chuyến đi không hợp lệ</Text>
-        <TouchableOpacity onPress={() => router.back()} style={styles.errorBackButton}>
-          <Text style={styles.errorBackButtonText}>Quay lại</Text>
+        <Text style={styles.errorSubtext}>Trip ID: {normalizedTripId || tripId || '(empty)'}</Text>
+        <TouchableOpacity onPress={() => router.push('/(tabs)/planning')} style={styles.errorBackButton}>
+          <Text style={styles.errorBackButtonText}>Quay lại danh sách</Text>
         </TouchableOpacity>
       </View>
     );
@@ -195,9 +239,10 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
   }, []);
 
   const handleEdit = () => {
-    // Navigate to edit trip page (có thể làm sau)
-    // Tạm thời show alert
-    Alert.alert('Chỉnh sửa', 'Tính năng chỉnh sửa đang được phát triển');
+    // Navigate back to planning screen with edit mode
+    router.push('/(tabs)/planning');
+    // Note: Edit functionality is available in planning screen
+    // User can click edit button there to modify trip details
   };
 
   const handleDelete = async () => {
@@ -212,7 +257,7 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
           onPress: async () => {
             try {
               setIsDeleting(true);
-              await deleteTrip({ tripId: tripId as Id<'trips'> });
+              await deleteTrip({ tripId: normalizedTripId as Id<'trips'> });
               // Navigate back after successful deletion
               router.back();
             } catch (error) {
@@ -232,9 +277,9 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
       setIsSharing(true);
       // Generate share link (có thể dùng tripId hoặc tạo unique link)
       const origin = typeof window !== 'undefined' ? window.location.origin : 'https://your-app.com';
-      const shareLink = `${origin}/trip/${tripId}`;
+      const shareLink = `${origin}/trip/${normalizedTripId}`;
       await shareTrip({ 
-        tripId: tripId as Id<'trips'>,
+        tripId: normalizedTripId as Id<'trips'>,
         shareLink: shareLink
       });
       

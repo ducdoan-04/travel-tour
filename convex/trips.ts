@@ -132,13 +132,46 @@ export const updateTrip = mutation({
   },
 });
 
-// Xóa trip
+// Xóa trip và tất cả bookings liên quan
 export const deleteTrip = mutation({
   args: {
     tripId: v.id("trips"),
   },
   handler: async (ctx, args) => {
+    // Kiểm tra xem trip có tồn tại không
+    const trip = await ctx.db.get(args.tripId);
+    if (!trip) {
+      throw new Error("Trip not found");
+    }
+
+    // Xóa tất cả bookings liên quan đến trip này trước
+    // Sử dụng index "by_trip" để tìm bookings hiệu quả hơn
+    let relatedBookings = [];
+    try {
+      relatedBookings = await ctx.db
+        .query("bookings")
+        .withIndex("by_trip", (q) => q.eq("tripId", args.tripId))
+        .collect();
+    } catch (error) {
+      // Nếu index không hoạt động, fallback về filter
+      console.warn("Index query failed, using filter:", error);
+      const allBookings = await ctx.db
+        .query("bookings")
+        .collect();
+      relatedBookings = allBookings.filter(
+        (booking) => booking.tripId === args.tripId
+      );
+    }
+    
+    // Xóa từng booking
+    for (const booking of relatedBookings) {
+      await ctx.db.delete(booking._id);
+    }
+    
+    // Sau đó xóa trip
     await ctx.db.delete(args.tripId);
+    
+    return { deleted: true, tripId: args.tripId, bookingsDeleted: relatedBookings.length };
   },
 });
 
