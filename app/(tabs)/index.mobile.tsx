@@ -1,21 +1,22 @@
 import { COLORS } from '@/constants/theme';
-import { useTripStore } from '@/store/useTripStore';
+import { api } from '@/convex/_generated/api';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useState, useEffect } from 'react';
-import { 
-  ScrollView, 
-  StyleSheet, 
-  Text, 
-  TouchableOpacity, 
-  View, 
-  StatusBar,
-  SafeAreaView,
-  Platform,
-} from 'react-native';
 import { useAction } from 'convex/react';
-import { api } from '@/convex/_generated/api';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import {
+    ActivityIndicator,
+    Platform,
+    SafeAreaView,
+    ScrollView,
+    StatusBar,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from 'react-native';
 
 interface HomeMobileProps {
   user: User | null | undefined;
@@ -38,6 +39,23 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
 
   // Convex actions for Foursquare API
   const searchAttractions = useAction(api.api.searchAttractions);
+  const unifiedSearchAction = useAction(api.api.unifiedSearch);
+  
+  // Search state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
+  const [showSearchResults, setShowSearchResults] = useState(false);
+  const [activeFilter, setActiveFilter] = useState(0);
+  const [popularDestinations, setPopularDestinations] = useState([
+    { name: "Đà Nẵng", image: "🏖️", price: "2.5M", days: "3 ngày", oldPrice: "3.5M", discount: 30 },
+    { name: "Phú Quốc", image: "🏝️", price: "3M", days: "4 ngày", oldPrice: "4.2M", discount: 28 },
+    { name: "Hạ Long", image: "⛵", price: "1.8M", days: "2 ngày", oldPrice: "2.5M", discount: 28 },
+    { name: "Hội An", image: "🏮", price: "2M", days: "3 ngày", oldPrice: "2.8M", discount: 28 },
+    { name: "Sapa", image: "🏔️", price: "2.2M", days: "3 ngày", oldPrice: "3M", discount: 27 },
+    { name: "Nha Trang", image: "🌊", price: "2.8M", days: "4 ngày", oldPrice: "3.8M", discount: 26 },
+  ]);
+  const [isLoadingDestinations, setIsLoadingDestinations] = useState(false);
 
   const [quickSuggestions, setQuickSuggestions] = useState([
     { name: "Đà Nẵng", image: "🏖️", days: "3 ngày", color: "#0EA5E9" },
@@ -46,54 +64,114 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
     { name: "Hội An", image: "🏮", days: "3 ngày", color: "#8B5CF6" },
   ]);
 
-  // Load quick suggestions from Foursquare API
+  // Load popular destinations from Foursquare API on mount
   useEffect(() => {
-    const loadQuickSuggestions = async () => {
-      const cities = ["Đà Nẵng", "Phú Quốc", "Hạ Long", "Hội An"];
-      const suggestions: any[] = [];
-      const colors = ["#0EA5E9", "#06B6D4", "#3B82F6", "#8B5CF6"];
-      const emojis = ["🏖️", "🏝️", "⛵", "🏮"];
+    const loadPopularDestinations = async () => {
+      setIsLoadingDestinations(true);
+      const vietnamCities = ["Đà Nẵng", "Phú Quốc", "Hạ Long", "Hội An", "Sapa", "Nha Trang"];
+      const defaultPrices = ["2.5M", "3M", "1.8M", "2M", "2.2M", "2.8M"];
+      const defaultOldPrices = ["3.5M", "4.2M", "2.5M", "2.8M", "3M", "3.8M"];
+      const defaultDiscounts = [30, 28, 28, 28, 27, 26];
+      const defaultImages = ["🏖️", "🏝️", "⛵", "🏮", "🏔️", "🌊"];
+      const destinations: any[] = [];
 
       try {
-        for (let i = 0; i < cities.length; i++) {
+        // Load attractions for each city (limit to 1 per city for homepage)
+        for (let i = 0; i < vietnamCities.length; i++) {
+          const city = vietnamCities[i];
           try {
-            const result = await searchAttractions({ location: cities[i] });
-            if (result.results && result.results.length > 0) {
-              suggestions.push({
-                name: cities[i],
-                image: emojis[i],
+            const result = await searchAttractions({ location: city });
+            const attractions = result.results || [];
+            if (attractions.length > 0) {
+              const attraction = attractions[0];
+              destinations.push({
+                name: city,
+                image: defaultImages[i],
+                price: defaultPrices[i],
                 days: "3 ngày",
-                color: colors[i],
+                oldPrice: defaultOldPrices[i],
+                discount: defaultDiscounts[i],
+                attractionId: attraction.id,
+              });
+            } else {
+              // Use default data if no attractions found
+              destinations.push({
+                name: city,
+                image: defaultImages[i],
+                price: defaultPrices[i],
+                days: "3 ngày",
+                oldPrice: defaultOldPrices[i],
+                discount: defaultDiscounts[i],
               });
             }
           } catch (error) {
-            console.error(`Error loading ${cities[i]}:`, error);
-            // Keep default suggestion
-            suggestions.push({
-              name: cities[i],
-              image: emojis[i],
+            console.error(`Error loading attractions for ${city}:`, error);
+            // Use default data if API fails
+            destinations.push({
+              name: city,
+              image: defaultImages[i],
+              price: defaultPrices[i],
               days: "3 ngày",
-              color: colors[i],
+              oldPrice: defaultOldPrices[i],
+              discount: defaultDiscounts[i],
             });
           }
         }
 
-        if (suggestions.length > 0) {
-          setQuickSuggestions(suggestions);
+        // Always update destinations (even if some failed, we have defaults)
+        console.log('Loaded destinations:', destinations.length, destinations);
+        if (destinations.length > 0) {
+          setPopularDestinations(destinations);
         }
       } catch (error) {
-        console.error('Error loading quick suggestions:', error);
+        console.error('Error loading popular destinations:', error);
+        // Keep default destinations if all fails
+      } finally {
+        setIsLoadingDestinations(false);
       }
     };
 
-    loadQuickSuggestions();
-  }, []);
+    loadPopularDestinations();
+  }, [searchAttractions]);
 
   const getGreeting = () => {
     const hour = new Date().getHours();
     if (hour < 12) return "Chào buổi sáng";
     if (hour < 18) return "Chào buổi chiều";
     return "Chào buổi tối";
+  };
+  
+  const handleSearch = async () => {
+    if (!searchQuery.trim()) {
+      setSearchResults([]);
+      setShowSearchResults(false);
+      return;
+    }
+    
+    setIsSearching(true);
+    setShowSearchResults(true);
+    try {
+      const searchQueryText = searchQuery.trim();
+      
+      const searchResult = await unifiedSearchAction({
+        query: searchQueryText,
+        filters: {
+          destination: searchQueryText,
+        },
+      });
+
+      // Map results to include emoji for mobile
+      const mappedResults = (searchResult.results || []).map((item: any) => ({
+        ...item,
+      }));
+
+      setSearchResults(mappedResults);
+    } catch (error) {
+      console.error('Error searching:', error);
+      setSearchResults([]);
+    } finally {
+      setIsSearching(false);
+    }
   };
 
   return (
@@ -130,16 +208,127 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
           </View>
 
           {/* Search Bar */}
-          <TouchableOpacity 
-            style={styles.searchBar}
-            onPress={() => router.push('/(tabs)/explore')}
-            activeOpacity={0.7}
-          >
-            <View style={styles.searchIconContainer}>
+          <View style={styles.searchBarContainer}>
+            <View style={styles.searchBar}>
               <Ionicons name="search" size={20} color={COLORS.primary} />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Tìm kiếm điểm đến..."
+                placeholderTextColor={COLORS.textSecondary}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                onSubmitEditing={async () => {
+                  if (searchQuery.trim()) {
+                    await handleSearch();
+                  }
+                }}
+                onFocus={() => setShowSearchResults(true)}
+              />
+              {searchQuery.trim() && (
+                <TouchableOpacity
+                  onPress={() => {
+                    setSearchQuery('');
+                    setSearchResults([]);
+                    setShowSearchResults(false);
+                  }}
+                >
+                  <Ionicons name="close-circle" size={20} color={COLORS.textSecondary} />
+                </TouchableOpacity>
+              )}
             </View>
-            <Text style={styles.searchPlaceholder}>Tìm kiếm điểm đến...</Text>
-          </TouchableOpacity>
+          </View>
+          
+          {/* Search Results */}
+          {(searchQuery.trim() || searchResults.length > 0) && (
+            <View style={styles.searchResultsSection}>
+              {isSearching ? (
+                <View style={styles.loadingContainer}>
+                  <ActivityIndicator size="large" color={COLORS.primary} />
+                  <Text style={styles.loadingText}>Đang tìm kiếm...</Text>
+                </View>
+              ) : searchResults.length > 0 ? (
+                <>
+                  <View style={styles.searchResultsHeader}>
+                    <Text style={styles.searchResultsTitle}>
+                      {searchQuery.trim() 
+                        ? `Kết quả cho "${searchQuery}"`
+                        : 'Kết quả tìm kiếm'}
+                    </Text>
+                    <Text style={styles.searchResultsCount}>
+                      {searchResults.length} kết quả
+                    </Text>
+                  </View>
+                  <View style={styles.searchResultsList}>
+                    {searchResults.map((item: any, index: number) => (
+                      <TouchableOpacity
+                        key={item.id || index}
+                        style={styles.searchResultCard}
+                        onPress={() => {
+                          const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
+                            'hotel': 'hotel',
+                            'flight': 'flight',
+                            'attraction': 'attraction',
+                            'restaurant': 'restaurant',
+                            'destination': 'attraction',
+                          };
+                          const itemType = itemTypeMap[item.type] || 'attraction';
+                          const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
+                          router.push(`/item-details?itemId=${item.id}&itemType=${itemType}${locationParam}`);
+                        }}
+                      >
+                        <View style={styles.searchResultImage}>
+                          <Text style={styles.searchResultEmoji}>
+                            {item.type === 'attraction' ? '🏰' : 
+                             item.type === 'restaurant' ? '🦐' : 
+                             item.type === 'hotel' ? '🏨' : 
+                             item.type === 'flight' ? '✈️' : 
+                             '📍'}
+                          </Text>
+                        </View>
+                        <View style={styles.searchResultContent}>
+                          <Text style={styles.searchResultName} numberOfLines={1}>
+                            {item.name}
+                          </Text>
+                          <View style={styles.searchResultLocationRow}>
+                            <Ionicons name="location-outline" size={12} color={COLORS.textSecondary} />
+                            <Text style={styles.searchResultLocation} numberOfLines={1}>
+                              {item.location}
+                            </Text>
+                          </View>
+                          {item.description && (
+                            <Text style={styles.searchResultDescription} numberOfLines={2}>
+                              {item.description}
+                            </Text>
+                          )}
+                          <View style={styles.searchResultFooter}>
+                            {item.rating > 0 && (
+                              <View style={styles.searchResultRating}>
+                                <Ionicons name="star" size={12} color="#FFD700" />
+                                <Text style={styles.searchResultRatingText}>{item.rating}</Text>
+                              </View>
+                            )}
+                            {item.price > 0 && (
+                              <Text style={styles.searchResultPrice}>
+                                {item.price.toLocaleString('vi-VN')} VND
+                              </Text>
+                            )}
+                          </View>
+                        </View>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </>
+              ) : (
+                <View style={styles.emptyContainer}>
+                  <Ionicons name="search-outline" size={48} color={COLORS.textSecondary} />
+                  <Text style={styles.emptyText}>Không tìm thấy kết quả</Text>
+                  <Text style={styles.emptySubtext}>
+                    Thử tìm kiếm với từ khóa khác
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
 
           {/* Upcoming Trips */}
           <View style={styles.section}>
@@ -221,33 +410,118 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
             )}
           </View>
 
-          {/* Quick Suggestions */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Gợi ý nhanh</Text>
-            <ScrollView 
-              horizontal 
-              showsHorizontalScrollIndicator={false} 
-              style={styles.suggestionsContainer}
-              contentContainerStyle={styles.suggestionsContent}
-            >
-              {quickSuggestions.map((suggestion, index) => (
-                <TouchableOpacity 
-                  key={index} 
-                  style={[
-                    styles.suggestionCard,
-                    { borderLeftColor: suggestion.color }
-                  ]}
-                  activeOpacity={0.8}
+          {/* Best Deals Section */}
+          {searchResults.length === 0 && !isSearching && (
+            <View style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>Ưu đãi tốt nhất</Text>
+              </View>
+              
+              {/* Location Filters */}
+              <ScrollView 
+                horizontal 
+                showsHorizontalScrollIndicator={false}
+                style={styles.filtersContainer}
+                contentContainerStyle={styles.filtersContent}
+              >
+                {['Tất cả', 'Đà Nẵng', 'Phú Quốc', 'Hạ Long', 'Hội An', 'Sapa', 'Nha Trang'].map((filter, index) => (
+                  <TouchableOpacity 
+                    key={index}
+                    style={[styles.filterButton, activeFilter === index && styles.filterButtonActive]}
+                    onPress={async () => {
+                      setActiveFilter(index);
+                      // Auto search when filter changes
+                      if (index === 0) {
+                        // "Tất cả" - clear location filter
+                        setSearchQuery('');
+                        setSearchResults([]);
+                        setShowSearchResults(false);
+                      } else {
+                        // Search for specific location
+                        setSearchQuery(filter);
+                        setShowSearchResults(true);
+                        setIsSearching(true);
+                        try {
+                          const searchResult = await unifiedSearchAction({
+                            query: filter,
+                            filters: {
+                              destination: filter,
+                            },
+                          });
+                          setSearchResults(searchResult.results || []);
+                        } catch (error) {
+                          console.error('Error searching:', error);
+                          setSearchResults([]);
+                        } finally {
+                          setIsSearching(false);
+                        }
+                      }
+                    }}
+                  >
+                    <Text style={[styles.filterText, activeFilter === index && styles.filterTextActive]}>
+                      {filter}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
+              {/* Deal Cards */}
+              {isLoadingDestinations ? (
+                <View style={styles.loadingContainer}>
+                  <ActivityIndicator size="large" color={COLORS.primary} />
+                  <Text style={styles.loadingText}>Đang tải ưu đãi...</Text>
+                </View>
+              ) : (
+                <ScrollView 
+                  horizontal 
+                  showsHorizontalScrollIndicator={false}
+                  style={styles.dealsContainer}
+                  contentContainerStyle={styles.dealsContent}
                 >
-                  <View style={[styles.suggestionIconContainer, { backgroundColor: `${suggestion.color}15` }]}>
-                    <Text style={styles.suggestionEmoji}>{suggestion.image}</Text>
-                  </View>
-                  <Text style={styles.suggestionName} numberOfLines={1}>{suggestion.name}</Text>
-                  <Text style={styles.suggestionDays}>{suggestion.days}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
+                  {popularDestinations
+                    .filter(dest => 
+                      !searchQuery || 
+                      dest.name.toLowerCase().includes(searchQuery.toLowerCase())
+                    )
+                    .map((destination, index) => (
+                      <TouchableOpacity 
+                        key={index} 
+                        style={styles.dealCard}
+                        onPress={async () => {
+                          setSearchQuery(destination.name);
+                          setShowSearchResults(true);
+                          await handleSearch();
+                        }}
+                        activeOpacity={0.9}
+                      >
+                        <View style={styles.dealBadge}>
+                          <Text style={styles.dealBadgeText}>{destination.discount}% OFF</Text>
+                        </View>
+                        <View style={[styles.dealImageContainer, { backgroundColor: `${COLORS.primary}15` }]}>
+                          <Text style={styles.dealEmoji}>{destination.image}</Text>
+                        </View>
+                        <View style={styles.dealContent}>
+                          <Text style={styles.dealName} numberOfLines={1}>
+                            Tốt nhất tại {destination.name}
+                          </Text>
+                          <View style={styles.dealDetails}>
+                            <View style={styles.dealDetailRow}>
+                              <Ionicons name="time-outline" size={12} color={COLORS.textSecondary} />
+                              <Text style={styles.dealInfo}>{destination.days}</Text>
+                            </View>
+                          </View>
+                          <View style={styles.dealPriceContainer}>
+                            <Text style={styles.dealPriceOld}>{destination.oldPrice} VND</Text>
+                            <Text style={styles.dealPriceNew}>{destination.price} VND</Text>
+                            <Text style={styles.dealPricePer}>/ người</Text>
+                          </View>
+                        </View>
+                      </TouchableOpacity>
+                    ))}
+                </ScrollView>
+              )}
+            </View>
+          )}
 
           {/* Quick Actions */}
           <View style={styles.section}>
@@ -355,6 +629,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.white,
   },
+  searchBarContainer: {
+    marginBottom: 16,
+  },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -363,12 +640,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderRadius: 16,
-    marginBottom: 24,
+    marginBottom: 12,
     elevation: 2,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
+    gap: 12,
   },
   searchIconContainer: {
     width: 32,
@@ -377,12 +655,155 @@ const styles = StyleSheet.create({
     backgroundColor: `${COLORS.primary}10`,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+  },
+  searchInput: {
+    flex: 1,
+    color: COLORS.text,
+    fontSize: 15,
   },
   searchPlaceholder: {
     flex: 1,
     color: COLORS.textSecondary,
     fontSize: 15,
+  },
+  filtersContainer: {
+    marginHorizontal: 20,
+    marginBottom: 16,
+  },
+  filtersContent: {
+    gap: 8,
+  },
+  filterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    gap: 6,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  filterChipActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  filterEmoji: {
+    fontSize: 16,
+  },
+  filterText: {
+    fontSize: 13,
+    color: COLORS.text,
+    fontWeight: '600',
+  },
+  filterTextActive: {
+    color: COLORS.white,
+  },
+  searchResultsSection: {
+    paddingHorizontal: 20,
+    marginBottom: 24,
+  },
+  searchResultsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  searchResultsTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+    flex: 1,
+  },
+  searchResultsCount: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+  },
+  searchResultsList: {
+    gap: 12,
+  },
+  searchResultCard: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.surface,
+    padding: 12,
+    borderRadius: 12,
+    gap: 12,
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
+  searchResultImage: {
+    width: 60,
+    height: 60,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceLight,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  searchResultEmoji: {
+    fontSize: 28,
+  },
+  searchResultContent: {
+    flex: 1,
+  },
+  searchResultName: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 4,
+  },
+  searchResultLocationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 4,
+  },
+  searchResultLocation: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    flex: 1,
+  },
+  searchResultDescription: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    lineHeight: 16,
+    marginBottom: 6,
+  },
+  searchResultFooter: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  searchResultRating: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.surfaceLight,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  searchResultRatingText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  searchResultPrice: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  loadingContainer: {
+    alignItems: 'center',
+    paddingVertical: 40,
+    gap: 12,
+  },
+  loadingText: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
   },
   section: {
     marginBottom: 32,
@@ -596,6 +1017,112 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.text,
     textAlign: 'center',
+  },
+  // Deals Section
+  dealsContainer: {
+    marginTop: 16,
+  },
+  dealsContent: {
+    paddingRight: 20,
+    gap: 12,
+  },
+  dealCard: {
+    width: 280,
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    overflow: 'hidden',
+    marginRight: 12,
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+  },
+  dealBadge: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+    zIndex: 10,
+  },
+  dealBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.white,
+  },
+  dealImageContainer: {
+    width: '100%',
+    height: 160,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  dealEmoji: {
+    fontSize: 64,
+  },
+  dealContent: {
+    padding: 16,
+  },
+  dealName: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 8,
+  },
+  dealDetails: {
+    marginBottom: 12,
+  },
+  dealDetailRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 4,
+  },
+  dealInfo: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+  },
+  dealPriceContainer: {
+    marginTop: 8,
+  },
+  dealPriceOld: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    textDecorationLine: 'line-through',
+    marginBottom: 4,
+  },
+  dealPriceNew: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  dealPricePer: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  filterButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginRight: 8,
+  },
+  filterButtonActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  filterText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  filterTextActive: {
+    color: COLORS.white,
   },
 });
 

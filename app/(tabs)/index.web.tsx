@@ -1,24 +1,24 @@
-import { COLORS, SPACING, RADIUS, SHADOWS } from '@/constants/theme';
+import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
+import { api } from '@/convex/_generated/api';
 import { useTripStore } from '@/store/useTripStore';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter, useSegments } from 'expo-router';
-import React, { useState, useEffect, useRef } from 'react';
-import { 
-  ScrollView, 
-  StyleSheet, 
-  Text, 
-  TextInput,
-  TouchableOpacity, 
-  View, 
-  Dimensions,
-  Platform,
-  Image,
-  ImageBackground,
-  ActivityIndicator,
-} from 'react-native';
 import { useAction } from 'convex/react';
-import { api } from '@/convex/_generated/api';
+import { useRouter, useSegments } from 'expo-router';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+    ActivityIndicator,
+    Dimensions,
+    Image,
+    ImageBackground,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from 'react-native';
 
 const { width } = Dimensions.get('window');
 
@@ -119,6 +119,11 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
 
   // Convex actions for Foursquare API
   const searchAttractionsAction = useAction(api.api.searchAttractions);
+  const unifiedSearchAction = useAction(api.api.unifiedSearch);
+  
+  // Search state
+  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [isSearching, setIsSearching] = useState(false);
   
   // Popular destinations - will be loaded from Foursquare API
   const [popularDestinations, setPopularDestinations] = useState([
@@ -553,21 +558,62 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
               </View>
               <TouchableOpacity 
                 style={styles.searchButton}
-                onPress={() => {
-                  // Navigate to explore with search params
-                  const params = new URLSearchParams();
-                  if (toLocation) params.set('destination', toLocation);
-                  if (fromLocation) params.set('from', fromLocation);
-                  if (departureDate) params.set('departureDate', departureDate);
-                  if (returnDate) params.set('returnDate', returnDate);
-                  params.set('guests', guests.toString());
-                  params.set('rooms', rooms.toString());
+                onPress={async () => {
+                  // Search ngay trên trang chủ
+                  const searchLocation = toLocation || fromLocation || searchQuery;
                   
-                  router.push(`/(tabs)/explore?${params.toString()}`);
+                  if (!searchLocation.trim()) {
+                    // Nếu không có gì để search, navigate đến explore
+                    const params = new URLSearchParams();
+                    if (toLocation) params.set('destination', toLocation);
+                    if (fromLocation) params.set('from', fromLocation);
+                    if (departureDate) params.set('departureDate', departureDate);
+                    if (returnDate) params.set('returnDate', returnDate);
+                    params.set('guests', guests.toString());
+                    params.set('rooms', rooms.toString());
+                    router.push(`/(tabs)/explore?${params.toString()}`);
+                    return;
+                  }
+                  
+                  // Perform search
+                  setIsSearching(true);
+                  try {
+                    const searchQueryText = searchLocation.trim();
+                    
+                    const searchResult = await unifiedSearchAction({
+                      query: searchQueryText,
+                      filters: {
+                        budget: undefined,
+                        duration: undefined,
+                        destination: searchQueryText,
+                      },
+                    });
+                    
+                    setSearchResults(searchResult.results || []);
+                    // Scroll to results
+                    setTimeout(() => {
+                      const resultsElement = document.getElementById('search-results');
+                      if (resultsElement) {
+                        resultsElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }
+                    }, 100);
+                  } catch (error) {
+                    console.error('Error searching:', error);
+                    setSearchResults([]);
+                  } finally {
+                    setIsSearching(false);
+                  }
                 }}
+                disabled={isSearching}
               >
-                <Ionicons name="search" size={20} color={COLORS.white} />
-                <Text style={styles.searchButtonText}>Tìm kiếm ngay</Text>
+                {isSearching ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <>
+                    <Ionicons name="search" size={20} color={COLORS.white} />
+                    <Text style={styles.searchButtonText}>Tìm kiếm ngay</Text>
+                  </>
+                )}
               </TouchableOpacity>
             </View>
           </View>
@@ -736,26 +782,83 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
                 placeholderTextColor={COLORS.textSecondary}
                 value={searchQuery}
                 onChangeText={setSearchQuery}
-                onSubmitEditing={() => {
+                onSubmitEditing={async () => {
                   if (searchQuery.trim()) {
-                    router.push(`/(tabs)/explore?destination=${encodeURIComponent(searchQuery)}`);
+                    setIsSearching(true);
+                    try {
+                      const searchQueryText = searchQuery.trim();
+                      
+                      const searchResult = await unifiedSearchAction({
+                        query: searchQueryText,
+                        filters: {
+                          budget: undefined,
+                          duration: undefined,
+                          destination: searchQueryText,
+                        },
+                      });
+                      
+                      setSearchResults(searchResult.results || []);
+                      // Scroll to results
+                      setTimeout(() => {
+                        const resultsElement = document.getElementById('search-results');
+                        if (resultsElement) {
+                          resultsElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }
+                      }, 100);
+                    } catch (error) {
+                      console.error('Error searching:', error);
+                      setSearchResults([]);
+                    } finally {
+                      setIsSearching(false);
+                    }
                   }
                 }}
               />
               <TouchableOpacity 
                 style={styles.dealsSearchButton}
-                onPress={() => {
+                onPress={async () => {
                   if (searchQuery.trim()) {
-                    router.push(`/(tabs)/explore?destination=${encodeURIComponent(searchQuery)}`);
+                    setIsSearching(true);
+                    try {
+                      const searchQueryText = searchQuery.trim();
+                      
+                      const searchResult = await unifiedSearchAction({
+                        query: searchQueryText,
+                        filters: {
+                          budget: undefined,
+                          duration: undefined,
+                          destination: searchQueryText,
+                        },
+                      });
+                      
+                      setSearchResults(searchResult.results || []);
+                      // Scroll to results
+                      setTimeout(() => {
+                        const resultsElement = document.getElementById('search-results');
+                        if (resultsElement) {
+                          resultsElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }
+                      }, 100);
+                    } catch (error) {
+                      console.error('Error searching:', error);
+                      setSearchResults([]);
+                    } finally {
+                      setIsSearching(false);
+                    }
                   }
                 }}
+                disabled={isSearching}
               >
-                <Text style={styles.dealsSearchButtonText}>Tìm kiếm</Text>
+                {isSearching ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <Text style={styles.dealsSearchButtonText}>Tìm kiếm</Text>
+                )}
               </TouchableOpacity>
             </View>
           </View>
 
-          {/* Filter Buttons */}
+          {/* Filter Buttons - Location Filters */}
           <ScrollView 
             horizontal 
             showsHorizontalScrollIndicator={false}
@@ -766,7 +869,33 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
               <TouchableOpacity 
                 key={index}
                 style={[styles.filterButton, activeFilter === index && styles.filterButtonActive]}
-                onPress={() => setActiveFilter(index)}
+                onPress={async () => {
+                  setActiveFilter(index);
+                  // Auto search when filter changes
+                  if (index === 0) {
+                    // "Tất cả" - clear location filter
+                    setSearchQuery('');
+                    setSearchResults([]);
+                  } else {
+                    // Search for specific location
+                    setSearchQuery(filter);
+                    setIsSearching(true);
+                    try {
+                      const searchResult = await unifiedSearchAction({
+                        query: filter,
+                        filters: {
+                          destination: filter,
+                        },
+                      });
+                      setSearchResults(searchResult.results || []);
+                    } catch (error) {
+                      console.error('Error searching:', error);
+                      setSearchResults([]);
+                    } finally {
+                      setIsSearching(false);
+                    }
+                  }
+                }}
               >
                 <Text style={[styles.filterText, activeFilter === index && styles.filterTextActive]}>
                   {filter}
@@ -775,20 +904,21 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
             ))}
           </ScrollView>
 
-          {/* Deal Cards Grid */}
-          <View style={styles.dealsGrid}>
-            {isLoadingDestinations ? (
-              <View style={styles.loadingContainer}>
-                <ActivityIndicator size="large" color={COLORS.primary} />
-                <Text style={styles.loadingText}>Đang tải ưu đãi...</Text>
-              </View>
-            ) : (
-              popularDestinations
-                .filter(dest => 
-                  !searchQuery || 
-                  dest.name.toLowerCase().includes(searchQuery.toLowerCase())
-                )
-                .map((destination, index) => (
+          {/* Deal Cards Grid - Only show when no search results */}
+          {searchResults.length === 0 && !isSearching && (
+            <View style={styles.dealsGrid}>
+              {isLoadingDestinations ? (
+                <View style={styles.loadingContainer}>
+                  <ActivityIndicator size="large" color={COLORS.primary} />
+                  <Text style={styles.loadingText}>Đang tải ưu đãi...</Text>
+                </View>
+              ) : (
+                popularDestinations
+                  .filter(dest => 
+                    !searchQuery || 
+                    dest.name.toLowerCase().includes(searchQuery.toLowerCase())
+                  )
+                  .map((destination, index) => (
               <TouchableOpacity 
                 key={index}
                 style={styles.dealCard}
@@ -882,9 +1012,100 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
                   </TouchableOpacity>
                 </View>
               </TouchableOpacity>
-                ))
-            )}
-          </View>
+                  ))
+              )}
+            </View>
+          )}
+          
+          {/* Search Results Section */}
+          {(searchQuery.trim() || searchResults.length > 0) && (
+            <View id="search-results" style={styles.searchResultsSection}>
+              <View style={styles.searchResultsHeader}>
+                <Text style={styles.searchResultsTitle}>
+                  {isSearching ? 'Đang tìm kiếm...' : 
+                    searchQuery.trim() 
+                      ? `Kết quả cho "${searchQuery}"`
+                      : 'Kết quả tìm kiếm'}
+                </Text>
+                {searchResults.length > 0 && (
+                  <Text style={styles.searchResultsCount}>
+                    {searchResults.length} kết quả
+                  </Text>
+                )}
+              </View>
+              
+              {isSearching ? (
+                <View style={styles.loadingContainer}>
+                  <ActivityIndicator size="large" color={COLORS.primary} />
+                  <Text style={styles.loadingText}>Đang tìm kiếm...</Text>
+                </View>
+              ) : searchResults.length > 0 ? (
+                <View style={styles.searchResultsGrid}>
+                  {searchResults.map((item: any, index: number) => (
+                    <TouchableOpacity
+                      key={item.id || index}
+                      style={styles.searchResultCard}
+                      onPress={() => {
+                        const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
+                          'hotel': 'hotel',
+                          'flight': 'flight',
+                          'attraction': 'attraction',
+                          'restaurant': 'restaurant',
+                          'destination': 'attraction',
+                        };
+                        const itemType = itemTypeMap[item.type] || 'attraction';
+                        const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
+                        router.push(`/item-details?itemId=${item.id}&itemType=${itemType}${locationParam}`);
+                      }}
+                    >
+                      <Image 
+                        source={{ uri: item.image }} 
+                        style={styles.searchResultImage} 
+                        resizeMode="cover" 
+                      />
+                      <View style={styles.searchResultContent}>
+                        <View style={styles.searchResultHeader}>
+                          <Text style={styles.searchResultName} numberOfLines={1}>
+                            {item.name}
+                          </Text>
+                          {item.rating > 0 && (
+                            <View style={styles.searchResultRating}>
+                              <Ionicons name="star" size={14} color="#FFD700" />
+                              <Text style={styles.searchResultRatingText}>{item.rating}</Text>
+                            </View>
+                          )}
+                        </View>
+                        <View style={styles.searchResultLocationRow}>
+                          <Ionicons name="location-outline" size={12} color={COLORS.textSecondary} />
+                          <Text style={styles.searchResultLocation} numberOfLines={1}>
+                            {item.location}
+                          </Text>
+                        </View>
+                        {item.description && (
+                          <Text style={styles.searchResultDescription} numberOfLines={2}>
+                            {item.description}
+                          </Text>
+                        )}
+                        {item.price > 0 && (
+                          <Text style={styles.searchResultPrice}>
+                            {item.price.toLocaleString('vi-VN')} VND
+                          </Text>
+                        )}
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              ) : (
+                <View style={styles.emptyContainer}>
+                  <Ionicons name="search-outline" size={64} color={COLORS.textSecondary} />
+                  <Text style={styles.emptyText}>Không tìm thấy kết quả</Text>
+                  <Text style={styles.emptySubtext}>
+                    Thử tìm kiếm với từ khóa khác hoặc chọn danh mục khác
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
         </View>
       </ScrollView>
     </View>
@@ -1665,6 +1886,117 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.white,
     letterSpacing: 0.3,
+  },
+  // Search Results Section
+  searchResultsSection: {
+    paddingHorizontal: SPACING.xl,
+    paddingVertical: SPACING.xl * 2,
+    backgroundColor: COLORS.background,
+  },
+  searchResultsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: SPACING.xl,
+  },
+  searchResultsTitle: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: COLORS.text,
+    letterSpacing: -0.5,
+    flex: 1,
+  },
+  searchResultsCount: {
+    fontSize: 16,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+  },
+  searchResultsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.lg,
+    marginTop: SPACING.lg,
+  },
+  searchResultCard: {
+    width: (width - SPACING.xl * 2 - SPACING.lg * 2) / 3,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.xl,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.md,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+        ':hover': {
+          transform: 'translateY(-4px)',
+          borderColor: COLORS.primaryLight,
+          ...SHADOWS.lg,
+        },
+      },
+    }),
+  },
+  searchResultImage: {
+    width: '100%',
+    height: 200,
+  },
+  searchResultContent: {
+    padding: SPACING.lg,
+  },
+  searchResultHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: SPACING.sm,
+  },
+  searchResultName: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+    flex: 1,
+    marginRight: SPACING.sm,
+  },
+  searchResultRating: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: COLORS.surfaceLight,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  searchResultRatingText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  searchResultLocationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: SPACING.sm,
+  },
+  searchResultLocation: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    flex: 1,
+  },
+  searchResultDescription: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    lineHeight: 20,
+    marginBottom: SPACING.sm,
+  },
+  searchResultPrice: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.primary,
+    marginTop: SPACING.xs,
+  },
+  filterEmoji: {
+    fontSize: 16,
+    marginRight: 4,
   },
 });
 
