@@ -7,6 +7,7 @@ import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
     ActivityIndicator,
+    Dimensions,
     FlatList,
     SafeAreaView,
     ScrollView,
@@ -17,6 +18,23 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+
+// Responsive helper functions
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+
+// Base width for scaling (iPhone 12/13/14 - 390px)
+const BASE_WIDTH = 390;
+const BASE_HEIGHT = 844;
+
+// Scale function for width-based sizing
+const scale = (size: number) => (SCREEN_WIDTH / BASE_WIDTH) * size;
+
+// Scale function for height-based sizing
+const verticalScale = (size: number) => (SCREEN_HEIGHT / BASE_HEIGHT) * size;
+
+// Moderate scale (less aggressive scaling)
+const moderateScale = (size: number, factor: number = 0.5) => 
+  size + (scale(size) - size) * factor;
 
 interface ExploreMobileProps {
   user: User | null | undefined;
@@ -55,12 +73,12 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
   ];
 
   const interestOptions = [
-    { id: 'beach', name: 'Biển', icon: '🏖️' },
-    { id: 'culture', name: 'Văn hóa', icon: '🏛️' },
-    { id: 'adventure', name: 'Phiêu lưu', icon: '🧗' },
-    { id: 'food', name: 'Ẩm thực', icon: '🍜' },
-    { id: 'nature', name: 'Thiên nhiên', icon: '🌿' },
-    { id: 'city', name: 'Thành phố', icon: '🏙️' },
+    { id: 'beach', name: 'Biển', icon: '🏖️', color: '#0EA5E9' },
+    { id: 'culture', name: 'Văn hóa', icon: '🏛️', color: '#8B5CF6' },
+    { id: 'adventure', name: 'Phiêu lưu', icon: '🧗', color: '#F59E0B' },
+    { id: 'food', name: 'Ẩm thực', icon: '🍜', color: '#EF4444' },
+    { id: 'nature', name: 'Thiên nhiên', icon: '🌿', color: '#10B981' },
+    { id: 'city', name: 'Thành phố', icon: '🏙️', color: '#6366F1' },
   ];
 
   // Convex actions - Use unified search
@@ -215,7 +233,7 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
         <Text style={styles.resultDescription}>{item.description}</Text>
         <View style={styles.resultFooter}>
           <View style={styles.ratingContainer}>
-            <Ionicons name="star" size={14} color="#FFD700" />
+            <Ionicons name="star" size={moderateScale(14)} color="#FFD700" />
             <Text style={styles.rating}>{item.rating}</Text>
           </View>
           {item.price && (
@@ -240,10 +258,10 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
             style={styles.headerButton}
             onPress={() => router.push('/(tabs)/ai-chat')}
           >
-            <Ionicons name="sparkles" size={24} color={COLORS.primary} />
+            <Ionicons name="sparkles" size={moderateScale(24)} color={COLORS.primary} />
           </TouchableOpacity>
           <TouchableOpacity style={styles.filterButton}>
-            <Ionicons name="options-outline" size={24} color={COLORS.primary} />
+            <Ionicons name="options-outline" size={moderateScale(24)} color={COLORS.primary} />
           </TouchableOpacity>
         </View>
       </View>
@@ -251,7 +269,7 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
       {/* Search Bar */}
       <View style={styles.searchContainer}>
         <View style={styles.searchBar}>
-          <Ionicons name="search" size={20} color={COLORS.textSecondary} />
+          <Ionicons name="search" size={moderateScale(20)} color={COLORS.textSecondary} />
           <TextInput
             style={styles.searchInput}
             placeholder="Tìm kiếm điểm đến, khách sạn, nhà hàng..."
@@ -269,37 +287,51 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
           {isSearching ? (
             <ActivityIndicator size="small" color={COLORS.white} />
           ) : (
-            <Ionicons name="arrow-forward" size={20} color={COLORS.white} />
+            <Ionicons name="arrow-forward" size={moderateScale(20)} color={COLORS.white} />
           )}
         </TouchableOpacity>
       </View>
 
       {/* Filters */}
-      <ScrollView 
-        horizontal 
-        showsHorizontalScrollIndicator={false} 
-        style={styles.filtersContainer}
-        contentContainerStyle={styles.filtersContent}
-      >
-        {interestOptions.map((interest) => (
-          <TouchableOpacity
-            key={interest.id}
-            style={[
-              styles.filterChip,
-              selectedFilters.interests.includes(interest.id) && styles.filterChipActive
-            ]}
-            onPress={() => toggleInterest(interest.id)}
-          >
-            <Text style={styles.filterEmoji}>{interest.icon}</Text>
-            <Text style={[
-              styles.filterText,
-              selectedFilters.interests.includes(interest.id) && styles.filterTextActive
-            ]}>
-              {interest.name}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
+      <View style={styles.filtersContainer}>
+        <View style={styles.filtersContent}>
+          {interestOptions.map((interest) => {
+            const isActive = selectedFilters.interests.includes(interest.id);
+            return (
+              <TouchableOpacity
+                key={interest.id}
+                style={[
+                  styles.filterChip,
+                  isActive && [styles.filterChipActive, { 
+                    backgroundColor: interest.color,
+                    borderColor: interest.color,
+                  }]
+                ]}
+                onPress={() => toggleInterest(interest.id)}
+                activeOpacity={0.7}
+              >
+                <View style={[
+                  styles.filterEmojiContainer,
+                  isActive && [styles.filterEmojiContainerActive, {
+                    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+                  }],
+                  !isActive && {
+                    backgroundColor: `${interest.color}15`,
+                  }
+                ]}>
+                  <Text style={styles.filterEmoji}>{interest.icon}</Text>
+                </View>
+                <Text style={[
+                  styles.filterText,
+                  isActive && styles.filterTextActive
+                ]}>
+                  {interest.name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
 
       {/* Popular Destinations */}
       {!searchQuery && (
@@ -383,7 +415,7 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
               showsVerticalScrollIndicator={false}
               ListEmptyComponent={
                 <View style={styles.emptyContainer}>
-                  <Ionicons name="search-outline" size={64} color={COLORS.textSecondary} />
+                  <Ionicons name="search-outline" size={moderateScale(64)} color={COLORS.textSecondary} />
                   <Text style={styles.emptyText}>Không tìm thấy kết quả</Text>
                 </View>
               }
@@ -404,12 +436,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 20,
+    paddingHorizontal: scale(20),
+    paddingTop: verticalScale(16),
+    paddingBottom: verticalScale(20),
   },
   title: {
-    fontSize: 28,
+    fontSize: moderateScale(28),
     fontWeight: '800',
     color: COLORS.text,
     letterSpacing: -0.5,
@@ -417,140 +449,170 @@ const styles = StyleSheet.create({
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: scale(12),
   },
   headerButton: {
-    padding: 8,
+    padding: scale(8),
   },
   filterButton: {
-    padding: 8,
+    padding: scale(8),
   },
   searchContainer: {
     flexDirection: 'row',
-    paddingHorizontal: 20,
-    marginBottom: 20,
-    gap: 12,
+    paddingHorizontal: scale(20),
+    marginBottom: verticalScale(20),
+    gap: scale(12),
   },
   searchBar: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderRadius: 12,
-    gap: 12,
+    paddingHorizontal: scale(16),
+    paddingVertical: verticalScale(14),
+    borderRadius: scale(12),
+    gap: scale(12),
+    minHeight: verticalScale(50),
   },
   searchInput: {
     flex: 1,
     color: COLORS.text,
-    fontSize: 16,
+    fontSize: moderateScale(16),
+    minHeight: verticalScale(22),
   },
   searchButton: {
     backgroundColor: COLORS.primary,
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderRadius: 12,
+    paddingHorizontal: scale(20),
+    paddingVertical: verticalScale(14),
+    borderRadius: scale(12),
     justifyContent: 'center',
     alignItems: 'center',
+    minWidth: scale(50),
+    minHeight: verticalScale(50),
   },
   filtersContainer: {
-    marginBottom: 24,
+    marginBottom: verticalScale(24),
+    paddingHorizontal: scale(20),
   },
   filtersContent: {
-    paddingHorizontal: 20,
-    gap: 12,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: scale(10),
   },
   filterChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.surface,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 20,
-    gap: 8,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: scale(16),
+    paddingVertical: verticalScale(8),
+    borderRadius: scale(20),
+    gap: scale(8),
+    minHeight: verticalScale(36),
+    borderWidth: 1.5,
+    borderColor: COLORS.border || '#E5E7EB',
+    elevation: 2,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 4,
   },
   filterChipActive: {
-    backgroundColor: COLORS.primary,
+    elevation: 5,
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    shadowColor: '#000',
+  },
+  filterEmojiContainer: {
+    width: scale(28),
+    height: scale(28),
+    borderRadius: scale(14),
+    backgroundColor: COLORS.surfaceLight || '#F3F4F6',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  filterEmojiContainerActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
   },
   filterEmoji: {
-    fontSize: 18,
+    fontSize: moderateScale(16),
   },
   filterText: {
-    fontSize: 14,
-    color: COLORS.textSecondary,
+    fontSize: moderateScale(14),
+    color: COLORS.text,
     fontWeight: '600',
+    letterSpacing: 0.2,
   },
   filterTextActive: {
     color: COLORS.white,
+    fontWeight: '700',
   },
   section: {
-    paddingHorizontal: 20,
-    marginBottom: 24,
+    paddingHorizontal: scale(20),
+    marginBottom: verticalScale(24),
   },
   sectionTitle: {
-    fontSize: 20,
+    fontSize: moderateScale(20),
     fontWeight: '800',
     color: COLORS.text,
-    marginBottom: 16,
+    marginBottom: verticalScale(16),
     letterSpacing: -0.5,
   },
   destinationCard: {
     backgroundColor: COLORS.surface,
-    padding: 20,
-    borderRadius: 16,
-    marginRight: 12,
+    padding: scale(20),
+    borderRadius: scale(16),
+    marginRight: scale(12),
     alignItems: 'center',
-    minWidth: 100,
+    minWidth: scale(100),
   },
   destinationEmoji: {
-    fontSize: 40,
-    marginBottom: 8,
+    fontSize: moderateScale(40),
+    marginBottom: verticalScale(8),
   },
   destinationName: {
-    fontSize: 15,
+    fontSize: moderateScale(15),
     fontWeight: '700',
     color: COLORS.text,
     textAlign: 'center',
   },
   resultCard: {
     backgroundColor: COLORS.surface,
-    padding: 16,
-    borderRadius: 16,
-    marginBottom: 12,
+    padding: scale(16),
+    borderRadius: scale(16),
+    marginBottom: verticalScale(12),
     flexDirection: 'row',
   },
   resultImage: {
-    width: 60,
-    height: 60,
-    borderRadius: 12,
+    width: scale(60),
+    height: scale(60),
+    borderRadius: scale(12),
     backgroundColor: COLORS.surfaceLight,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+    marginRight: scale(12),
   },
   resultEmoji: {
-    fontSize: 28,
+    fontSize: moderateScale(28),
   },
   resultInfo: {
     flex: 1,
   },
   resultName: {
-    fontSize: 16,
+    fontSize: moderateScale(16),
     fontWeight: '700',
     color: COLORS.text,
-    marginBottom: 4,
+    marginBottom: verticalScale(4),
   },
   resultLocation: {
-    fontSize: 14,
+    fontSize: moderateScale(14),
     color: COLORS.textSecondary,
-    marginBottom: 6,
+    marginBottom: verticalScale(6),
   },
   resultDescription: {
-    fontSize: 13,
+    fontSize: moderateScale(13),
     color: COLORS.textSecondary,
-    marginBottom: 8,
-    lineHeight: 18,
+    marginBottom: verticalScale(8),
+    lineHeight: moderateScale(18),
   },
   resultFooter: {
     flexDirection: 'row',
@@ -560,34 +622,34 @@ const styles = StyleSheet.create({
   ratingContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: scale(4),
   },
   rating: {
-    fontSize: 13,
+    fontSize: moderateScale(13),
     fontWeight: '700',
     color: COLORS.text,
   },
   price: {
-    fontSize: 15,
+    fontSize: moderateScale(15),
     fontWeight: '700',
     color: COLORS.primary,
   },
   loadingContainer: {
     alignItems: 'center',
-    paddingVertical: 40,
-    gap: 16,
+    paddingVertical: verticalScale(40),
+    gap: verticalScale(16),
   },
   loadingText: {
-    fontSize: 16,
+    fontSize: moderateScale(16),
     color: COLORS.textSecondary,
   },
   emptyContainer: {
     alignItems: 'center',
-    paddingVertical: 40,
-    gap: 16,
+    paddingVertical: verticalScale(40),
+    gap: verticalScale(16),
   },
   emptyText: {
-    fontSize: 16,
+    fontSize: moderateScale(16),
     color: COLORS.textSecondary,
     fontWeight: '600',
   },
