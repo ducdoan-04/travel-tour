@@ -88,11 +88,17 @@ export const removeFavoriteByItemId = mutation({
 export const getUserFavorites = query({
   args: { userId: v.id("users") },
   handler: async (ctx, args) => {
-    return await ctx.db
+    console.log('🔍 getUserFavorites - Query called with userId:', args.userId);
+    
+    const favorites = await ctx.db
       .query("favorites")
       .withIndex("by_user", (q) => q.eq("userId", args.userId))
       .order("desc")
       .collect();
+    
+    console.log('🔍 getUserFavorites - Found favorites:', favorites.length, favorites);
+    
+    return favorites;
   },
 });
 

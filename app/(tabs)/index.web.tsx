@@ -1,17 +1,19 @@
 import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
 import { useTripStore } from '@/store/useTripStore';
-import { User } from '@clerk/clerk-expo';
+import { User, useUser } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
-import { useAction } from 'convex/react';
+import { useAction, useMutation, useQuery } from 'convex/react';
 import { useRouter, useSegments } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
     ActivityIndicator,
+    Alert,
     Dimensions,
     Image,
     ImageBackground,
     Platform,
+    Pressable,
     ScrollView,
     StyleSheet,
     Text,
@@ -28,12 +30,201 @@ interface HomeWebProps {
   trips: any[];
 }
 
-export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
+export default function HomeWeb({ user, convexUser: convexUserProp, trips }: HomeWebProps) {
   const router = useRouter();
   const segments = useSegments();
   const { trips: storeTrips } = useTripStore();
   
   const currentRoute = segments[segments.length - 1] || 'index';
+  const isFavoritesPage = segments.includes('favorites');
+  
+  // Get Clerk user if not provided
+  const { user: clerkUser } = useUser();
+  const finalUser = user || clerkUser;
+  
+  // Fallback: Query convexUser if not provided from props
+  const convexUserFromQuery = useQuery(
+    api.users.getUser,
+    (finalUser?.id && !convexUserProp) ? { clerkId: finalUser.id } : "skip"
+  );
+  
+  // Use convexUser from props if available, otherwise use from query
+  const convexUser = convexUserProp || convexUserFromQuery;
+  
+  // Debug: Log convexUser
+  useEffect(() => {
+    console.log('HomeWeb - convexUser state:', {
+      hasConvexUserProp: !!convexUserProp,
+      hasConvexUserFromQuery: !!convexUserFromQuery,
+      hasFinalConvexUser: !!convexUser,
+      convexUserId: convexUser?._id,
+      convexUserName: convexUser?.name,
+      hasClerkUser: !!finalUser,
+      clerkUserId: finalUser?.id,
+    });
+  }, [convexUserProp, convexUserFromQuery, convexUser, finalUser]);
+  
+  // Get favorites list and count
+  const favoritesList = useQuery(
+    api.favorites.getUserFavorites,
+    convexUser ? { userId: convexUser._id } : 'skip'
+  );
+  const favoritesCount = favoritesList?.length || 0;
+  
+  // Create a Set of favorited itemIds for quick lookup
+  const favoritedItemIds = new Set(
+    favoritesList?.map((f: any) => f.itemId) || []
+  );
+  
+  // Mutations for favorites
+  const addToFavorites = useMutation(api.favorites.addToFavorites);
+  const removeFavoriteByItemId = useMutation(api.favorites.removeFavoriteByItemId);
+  const createUser = useMutation(api.users.createUser);
+  
+  // Auto-create user in Convex if not exists
+  useEffect(() => {
+    const syncUserToConvex = async () => {
+      if (finalUser && !convexUser) {
+        try {
+          const clerkId = finalUser.id;
+          const email = finalUser.emailAddresses?.[0]?.emailAddress || finalUser.primaryEmailAddress?.emailAddress || "";
+          
+          // Xử lý name: ưu tiên fullName, nếu không có thì ghép firstName + lastName
+          let name = finalUser.fullName || "";
+          if (!name && (finalUser.firstName || finalUser.lastName)) {
+            name = [finalUser.firstName, finalUser.lastName].filter(Boolean).join(" ").trim();
+          }
+          
+          // Lấy name từ unsafeMetadata nếu có
+          if (!name && (finalUser as any).unsafeMetadata?.fullName) {
+            name = String((finalUser as any).unsafeMetadata.fullName);
+          }
+          
+          const avatar = finalUser.imageUrl || "";
+          
+          if (clerkId && email) {
+            console.log('Auto-creating user in Convex:', { clerkId, email, name });
+            await createUser({
+              clerkId,
+              email,
+              name: name || undefined,
+              avatar: avatar || undefined,
+            });
+            console.log('User created in Convex successfully');
+          }
+        } catch (error: any) {
+          // Ignore errors - có thể user đã tồn tại hoặc đang được tạo
+          console.log("User creation in Convex:", error?.message || error);
+        }
+      }
+    };
+    
+    syncUserToConvex();
+  }, [finalUser, convexUser, createUser]);
+  
+  // Track processing state to prevent multiple clicks
+  const processingRef = useRef<Set<string>>(new Set());
+  
+  // Handle favorite toggle function
+  const handleToggleFavorite = async (destination: any) => {
+    console.log('handleToggleFavorite called:', destination.name);
+    console.log('convexUser check:', { hasConvexUser: !!convexUser, convexUser });
+    
+    if (!convexUser) {
+      console.log('No convexUser, showing alert');
+      Alert.alert('Lỗi', 'Vui lòng đăng nhập để thêm vào yêu thích');
+      return;
+    }
+    
+    console.log('convexUser exists, continuing...');
+    
+    // Create unique itemId from destination name
+    const itemId = `destination_${destination.name.toLowerCase().replace(/\s+/g, '_')}`;
+    console.log('Generated itemId:', itemId);
+    
+    // Prevent multiple simultaneous clicks on the same item
+    if (processingRef.current.has(itemId)) {
+      console.log('Already processing this item, skipping...');
+      return;
+    }
+    
+    console.log('Adding to processing set');
+    processingRef.current.add(itemId);
+    
+    try {
+      console.log('Checking favoritedItemIds:', {
+        itemId,
+        favoritedItemIdsSize: favoritedItemIds.size,
+        favoritedItemIdsArray: Array.from(favoritedItemIds),
+      });
+      
+      const isFavorited = favoritedItemIds.has(itemId);
+      console.log('isFavorited result:', isFavorited);
+      
+      console.log('Toggle favorite:', { 
+        itemId, 
+        isFavorited, 
+        hasConvexUser: !!convexUser, 
+        convexUserId: convexUser._id,
+        favoritesListLength: favoritesList?.length || 0,
+        favoritedItemIdsSize: favoritedItemIds.size
+      });
+      
+      if (isFavorited) {
+        // Remove from favorites
+        console.log('Removing from favorites...');
+        const removeResult = await removeFavoriteByItemId({
+          userId: convexUser._id,
+          itemId: itemId,
+        });
+        console.log('Remove result:', removeResult);
+        console.log('Removed successfully');
+        Alert.alert('Thành công', 'Đã xóa khỏi yêu thích');
+      } else {
+        // Add to favorites
+        // Parse price (e.g., "2.5M" -> 2500000)
+        const priceStr = destination.price.replace(/[^\d.]/g, '');
+        const priceValue = parseFloat(priceStr) * (destination.price.includes('M') ? 1000000 : 1);
+        
+        // Ensure image is a valid URL (not emoji)
+        const imageUrl = destination.image && typeof destination.image === 'string' && destination.image.startsWith('http') 
+          ? destination.image 
+          : undefined;
+        
+        const favoriteData = {
+          userId: convexUser._id,
+          itemId: itemId,
+          itemType: 'attraction' as const,
+          name: destination.name,
+          location: destination.name,
+          price: priceValue,
+          rating: 4.5,
+          image: imageUrl,
+          description: `Điểm đến tuyệt vời tại ${destination.name}`,
+        };
+        
+        console.log('Adding to favorites:', favoriteData);
+        const result = await addToFavorites(favoriteData);
+        console.log('Add result:', result);
+        Alert.alert('Thành công', 'Đã thêm vào yêu thích');
+      }
+    } catch (error: any) {
+      console.error('Error toggling favorite:', error);
+      console.error('Error details:', {
+        message: error?.message,
+        stack: error?.stack,
+        name: error?.name,
+        data: error?.data,
+      });
+      Alert.alert('Lỗi', error?.message || 'Không thể cập nhật yêu thích. Vui lòng thử lại.');
+    } finally {
+      // Remove from processing set after a short delay
+      setTimeout(() => {
+        processingRef.current.delete(itemId);
+      }, 500);
+    }
+  };
+  
   const [guests, setGuests] = useState(2);
   const [rooms, setRooms] = useState(1);
   const [activeFilter, setActiveFilter] = useState(0);
@@ -42,7 +233,6 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
   const [fromLocation, setFromLocation] = useState('');
   const [toLocation, setToLocation] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [showFromSuggestions, setShowFromSuggestions] = useState(false);
   const [showToSuggestions, setShowToSuggestions] = useState(false);
   const fromInputRef = useRef<any>(null);
@@ -272,6 +462,23 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
           </View>
         </View>
         <View style={styles.navRight}>
+          <TouchableOpacity 
+            style={styles.favoritesButton}
+            onPress={() => router.push('/favorites')}
+          >
+            <Ionicons 
+              name={isFavoritesPage ? "heart" : "heart-outline"} 
+              size={24} 
+              color={isFavoritesPage ? '#FF6B6B' : COLORS.text} 
+            />
+            {favoritesCount > 0 && (
+              <View style={styles.favoritesBadge}>
+                <Text style={styles.favoritesBadgeText}>
+                  {favoritesCount > 99 ? '99+' : favoritesCount}
+                </Text>
+              </View>
+            )}
+          </TouchableOpacity>
           <TouchableOpacity 
             style={styles.profileIconButton}
             onPress={() => router.push('/(tabs)/profile')}
@@ -928,25 +1135,31 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
                 <View style={styles.dealBadge}>
                   <Text style={styles.dealBadgeText}>{destination.discount}% OFF</Text>
                 </View>
-                <TouchableOpacity 
+                <Pressable
                   style={styles.dealFavorite}
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    const newFavorites = new Set(favorites);
-                    if (newFavorites.has(destination.name)) {
-                      newFavorites.delete(destination.name);
-                    } else {
-                      newFavorites.add(destination.name);
+                  onPress={(e?: any) => {
+                    // Stop event propagation to prevent card click
+                    if (e) {
+                      if (e.stopPropagation) e.stopPropagation();
+                      if (e.preventDefault) e.preventDefault();
+                      if (Platform.OS === 'web' && e.nativeEvent) {
+                        e.nativeEvent.stopImmediatePropagation?.();
+                      }
                     }
-                    setFavorites(newFavorites);
+                    // Call the handler function
+                    handleToggleFavorite(destination);
+                  }}
+                  onPressIn={(e?: any) => {
+                    // Also stop propagation on press in
+                    if (e && e.stopPropagation) e.stopPropagation();
                   }}
                 >
                   <Ionicons 
-                    name={favorites.has(destination.name) ? "heart" : "heart-outline"} 
+                    name={favoritedItemIds.has(`destination_${destination.name.toLowerCase().replace(/\s+/g, '_')}`) ? "heart" : "heart-outline"} 
                     size={20} 
-                    color={favorites.has(destination.name) ? "#FF6B6B" : COLORS.text} 
+                    color={favoritedItemIds.has(`destination_${destination.name.toLowerCase().replace(/\s+/g, '_')}`) ? "#FF6B6B" : COLORS.text} 
                   />
-                </TouchableOpacity>
+                </Pressable>
                 <ImageBackground 
                   source={{ uri: destination.image }}
                   style={styles.dealImage}
@@ -1234,6 +1447,38 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   navButtonTextPrimary: {
+    color: COLORS.white,
+  },
+  favoritesButton: {
+    position: 'relative',
+    padding: 8,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          transform: 'scale(1.05)',
+        },
+      },
+    }),
+  },
+  favoritesBadge: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    backgroundColor: '#FF6B6B',
+    borderRadius: 10,
+    minWidth: 18,
+    height: 18,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 2,
+    borderColor: COLORS.surface,
+  },
+  favoritesBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
     color: COLORS.white,
   },
   profileIconButton: {
@@ -1746,10 +1991,23 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     justifyContent: 'center',
     alignItems: 'center',
-    zIndex: 1,
+    zIndex: 100,
     ...Platform.select({
       web: {
+        cursor: 'pointer',
         boxShadow: '0 2px 8px rgba(0, 0, 0, 0.1)',
+        transition: 'all 0.2s ease',
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+        pointerEvents: 'auto',
+        ':hover': {
+          backgroundColor: COLORS.surfaceLight,
+          transform: 'scale(1.1)',
+          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
+        },
+        ':active': {
+          transform: 'scale(0.95)',
+        },
       },
     }),
   },
