@@ -7,6 +7,7 @@ import { useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
+    Dimensions,
     Platform,
     SafeAreaView,
     ScrollView,
@@ -17,6 +18,23 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
+
+// Responsive helper functions
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+
+// Base width for scaling (iPhone 12/13/14 - 390px)
+const BASE_WIDTH = 390;
+const BASE_HEIGHT = 844;
+
+// Scale function for width-based sizing
+const scale = (size: number) => (SCREEN_WIDTH / BASE_WIDTH) * size;
+
+// Scale function for height-based sizing
+const verticalScale = (size: number) => (SCREEN_HEIGHT / BASE_HEIGHT) * size;
+
+// Moderate scale (less aggressive scaling)
+const moderateScale = (size: number, factor: number = 0.5) => 
+  size + (scale(size) - size) * factor;
 
 interface HomeMobileProps {
   user: User | null | undefined;
@@ -210,7 +228,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
           {/* Search Bar */}
           <View style={styles.searchBarContainer}>
             <View style={styles.searchBar}>
-              <Ionicons name="search" size={20} color={COLORS.primary} />
+              <Ionicons name="search" size={moderateScale(20)} color={COLORS.primary} />
               <TextInput
                 style={styles.searchInput}
                 placeholder="Tìm kiếm điểm đến..."
@@ -232,7 +250,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                     setShowSearchResults(false);
                   }}
                 >
-                  <Ionicons name="close-circle" size={20} color={COLORS.textSecondary} />
+                  <Ionicons name="close-circle" size={moderateScale(20)} color={COLORS.textSecondary} />
                 </TouchableOpacity>
               )}
             </View>
@@ -303,7 +321,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                           <View style={styles.searchResultFooter}>
                             {item.rating > 0 && (
                               <View style={styles.searchResultRating}>
-                                <Ionicons name="star" size={12} color="#FFD700" />
+                                <Ionicons name="star" size={moderateScale(12)} color="#FFD700" />
                                 <Text style={styles.searchResultRatingText}>{item.rating}</Text>
                               </View>
                             )}
@@ -320,7 +338,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                 </>
               ) : (
                 <View style={styles.emptyContainer}>
-                  <Ionicons name="search-outline" size={48} color={COLORS.textSecondary} />
+                  <Ionicons name="search-outline" size={moderateScale(48)} color={COLORS.textSecondary} />
                   <Text style={styles.emptyText}>Không tìm thấy kết quả</Text>
                   <Text style={styles.emptySubtext}>
                     Thử tìm kiếm với từ khóa khác
@@ -356,7 +374,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                       <View style={styles.tripInfo}>
                         <Text style={styles.tripTitle} numberOfLines={1}>{trip.title}</Text>
                         <View style={styles.tripLocationRow}>
-                          <Ionicons name="location" size={14} color={COLORS.textSecondary} />
+                          <Ionicons name="location" size={moderateScale(14)} color={COLORS.textSecondary} />
                           <Text style={styles.tripDestination} numberOfLines={1}>
                             {trip.destination}
                           </Text>
@@ -396,14 +414,14 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                 activeOpacity={0.7}
               >
                 <View style={styles.emptyIconContainer}>
-                  <Ionicons name="airplane-outline" size={56} color={COLORS.primary} />
+                  <Ionicons name="airplane-outline" size={moderateScale(56)} color={COLORS.primary} />
                 </View>
                 <Text style={styles.emptyText}>Chưa có chuyến đi nào</Text>
                 <Text style={styles.emptySubtext}>
                   Bắt đầu lên kế hoạch chuyến đi đầu tiên của bạn
                 </Text>
                 <View style={styles.emptyButton}>
-                  <Ionicons name="add-circle" size={20} color={COLORS.white} />
+                  <Ionicons name="add-circle" size={moderateScale(20)} color={COLORS.white} />
                   <Text style={styles.emptyButtonText}>Tạo chuyến đi</Text>
                 </View>
               </TouchableOpacity>
@@ -506,7 +524,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                           </Text>
                           <View style={styles.dealDetails}>
                             <View style={styles.dealDetailRow}>
-                              <Ionicons name="time-outline" size={12} color={COLORS.textSecondary} />
+                              <Ionicons name="time-outline" size={moderateScale(12)} color={COLORS.textSecondary} />
                               <Text style={styles.dealInfo}>{destination.days}</Text>
                             </View>
                           </View>
@@ -533,7 +551,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                 activeOpacity={0.7}
               >
                 <View style={[styles.actionIconContainer, { backgroundColor: `${COLORS.primary}15` }]}>
-                  <Ionicons name="add-circle" size={28} color={COLORS.primary} />
+                  <Ionicons name="add-circle" size={moderateScale(28)} color={COLORS.primary} />
                 </View>
                 <Text style={styles.actionText}>Tạo chuyến đi</Text>
               </TouchableOpacity>
@@ -543,7 +561,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                 activeOpacity={0.7}
               >
                 <View style={[styles.actionIconContainer, { backgroundColor: `${COLORS.secondary}15` }]}>
-                  <Ionicons name="search" size={28} color={COLORS.secondary} />
+                  <Ionicons name="search" size={moderateScale(28)} color={COLORS.secondary} />
                 </View>
                 <Text style={styles.actionText}>Tìm kiếm</Text>
               </TouchableOpacity>
@@ -552,7 +570,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                 activeOpacity={0.7}
               >
                 <View style={[styles.actionIconContainer, { backgroundColor: '#8B5CF615' }]}>
-                  <Ionicons name="map" size={28} color="#8B5CF6" />
+                  <Ionicons name="map" size={moderateScale(28)} color="#8B5CF6" />
                 </View>
                 <Text style={styles.actionText}>Bản đồ</Text>
               </TouchableOpacity>
@@ -577,38 +595,38 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingBottom: 100,
+    paddingBottom: verticalScale(100),
   },
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: Platform.OS === 'ios' ? 20 : 40,
-    paddingBottom: 20,
+    paddingHorizontal: scale(20),
+    paddingTop: Platform.OS === 'ios' ? verticalScale(20) : verticalScale(40),
+    paddingBottom: verticalScale(20),
   },
   headerLeft: {
     flex: 1,
-    marginRight: 12,
+    marginRight: scale(12),
   },
   greeting: {
-    fontSize: 14,
+    fontSize: moderateScale(14),
     color: COLORS.textSecondary,
-    marginBottom: 4,
+    marginBottom: verticalScale(4),
     fontWeight: '500',
   },
   userName: {
-    fontSize: 24,
+    fontSize: moderateScale(24),
     fontWeight: '700',
     color: COLORS.text,
   },
   profileButton: {
-    padding: 4,
+    padding: scale(4),
   },
   avatarContainer: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: scale(44),
+    height: scale(44),
+    borderRadius: scale(22),
     backgroundColor: COLORS.primary,
     justifyContent: 'center',
     alignItems: 'center',
@@ -619,39 +637,40 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   avatarImage: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: scale(44),
+    height: scale(44),
+    borderRadius: scale(22),
     backgroundColor: COLORS.surfaceLight,
   },
   avatarText: {
-    fontSize: 18,
+    fontSize: moderateScale(18),
     fontWeight: '700',
     color: COLORS.white,
   },
   searchBarContainer: {
-    marginBottom: 16,
+    marginBottom: verticalScale(16),
   },
   searchBar: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
-    marginHorizontal: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderRadius: 16,
-    marginBottom: 12,
+    marginHorizontal: scale(20),
+    paddingHorizontal: scale(16),
+    paddingVertical: verticalScale(14),
+    borderRadius: scale(16),
+    marginBottom: verticalScale(12),
     elevation: 2,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
-    gap: 12,
+    gap: scale(12),
+    minHeight: verticalScale(50),
   },
   searchIconContainer: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: scale(32),
+    height: scale(32),
+    borderRadius: scale(16),
     backgroundColor: `${COLORS.primary}10`,
     justifyContent: 'center',
     alignItems: 'center',
@@ -659,7 +678,8 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     color: COLORS.text,
-    fontSize: 15,
+    fontSize: moderateScale(15),
+    minHeight: verticalScale(22),
   },
   searchPlaceholder: {
     flex: 1,
@@ -667,32 +687,34 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   filtersContainer: {
-    marginHorizontal: 20,
-    marginBottom: 16,
+    marginHorizontal: scale(20),
+    marginBottom: verticalScale(16),
   },
   filtersContent: {
-    gap: 8,
+    gap: scale(8),
+    paddingRight: scale(20),
   },
   filterChip: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    gap: 6,
+    paddingHorizontal: scale(14),
+    paddingVertical: verticalScale(8),
+    borderRadius: scale(20),
+    gap: scale(6),
     borderWidth: 1,
     borderColor: COLORS.border,
+    minHeight: verticalScale(36),
   },
   filterChipActive: {
     backgroundColor: COLORS.primary,
     borderColor: COLORS.primary,
   },
   filterEmoji: {
-    fontSize: 16,
+    fontSize: moderateScale(16),
   },
   filterText: {
-    fontSize: 13,
+    fontSize: moderateScale(13),
     color: COLORS.text,
     fontWeight: '600',
   },
@@ -700,35 +722,35 @@ const styles = StyleSheet.create({
     color: COLORS.white,
   },
   searchResultsSection: {
-    paddingHorizontal: 20,
-    marginBottom: 24,
+    paddingHorizontal: scale(20),
+    marginBottom: verticalScale(24),
   },
   searchResultsHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: verticalScale(16),
   },
   searchResultsTitle: {
-    fontSize: 18,
+    fontSize: moderateScale(18),
     fontWeight: '700',
     color: COLORS.text,
     flex: 1,
   },
   searchResultsCount: {
-    fontSize: 14,
+    fontSize: moderateScale(14),
     color: COLORS.textSecondary,
     fontWeight: '600',
   },
   searchResultsList: {
-    gap: 12,
+    gap: verticalScale(12),
   },
   searchResultCard: {
     flexDirection: 'row',
     backgroundColor: COLORS.surface,
-    padding: 12,
-    borderRadius: 12,
-    gap: 12,
+    padding: scale(12),
+    borderRadius: scale(12),
+    gap: scale(12),
     elevation: 2,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -736,41 +758,41 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   searchResultImage: {
-    width: 60,
-    height: 60,
-    borderRadius: 12,
+    width: scale(60),
+    height: scale(60),
+    borderRadius: scale(12),
     backgroundColor: COLORS.surfaceLight,
     justifyContent: 'center',
     alignItems: 'center',
   },
   searchResultEmoji: {
-    fontSize: 28,
+    fontSize: moderateScale(28),
   },
   searchResultContent: {
     flex: 1,
   },
   searchResultName: {
-    fontSize: 15,
+    fontSize: moderateScale(15),
     fontWeight: '700',
     color: COLORS.text,
-    marginBottom: 4,
+    marginBottom: verticalScale(4),
   },
   searchResultLocationRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginBottom: 4,
+    gap: scale(4),
+    marginBottom: verticalScale(4),
   },
   searchResultLocation: {
-    fontSize: 12,
+    fontSize: moderateScale(12),
     color: COLORS.textSecondary,
     flex: 1,
   },
   searchResultDescription: {
-    fontSize: 12,
+    fontSize: moderateScale(12),
     color: COLORS.textSecondary,
-    lineHeight: 16,
-    marginBottom: 6,
+    lineHeight: moderateScale(16),
+    marginBottom: verticalScale(6),
   },
   searchResultFooter: {
     flexDirection: 'row',
@@ -780,43 +802,43 @@ const styles = StyleSheet.create({
   searchResultRating: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: scale(4),
     backgroundColor: COLORS.surfaceLight,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
+    paddingHorizontal: scale(6),
+    paddingVertical: verticalScale(2),
+    borderRadius: scale(6),
   },
   searchResultRatingText: {
-    fontSize: 11,
+    fontSize: moderateScale(11),
     fontWeight: '700',
     color: COLORS.text,
   },
   searchResultPrice: {
-    fontSize: 14,
+    fontSize: moderateScale(14),
     fontWeight: '700',
     color: COLORS.primary,
   },
   loadingContainer: {
     alignItems: 'center',
-    paddingVertical: 40,
-    gap: 12,
+    paddingVertical: verticalScale(40),
+    gap: verticalScale(12),
   },
   loadingText: {
-    fontSize: 14,
+    fontSize: moderateScale(14),
     color: COLORS.textSecondary,
   },
   section: {
-    marginBottom: 32,
-    paddingHorizontal: 20,
+    marginBottom: verticalScale(32),
+    paddingHorizontal: scale(20),
   },
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: verticalScale(16),
   },
   sectionTitle: {
-    fontSize: 20,
+    fontSize: moderateScale(20),
     fontWeight: '700',
     color: COLORS.text,
   },
@@ -830,8 +852,8 @@ const styles = StyleSheet.create({
   },
   tripCard: {
     backgroundColor: COLORS.surface,
-    padding: 18,
-    borderRadius: 16,
+    padding: scale(18),
+    borderRadius: scale(16),
     elevation: 3,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -841,35 +863,35 @@ const styles = StyleSheet.create({
   tripCardContent: {
     flexDirection: 'row',
     alignItems: 'flex-start',
-    marginBottom: 12,
+    marginBottom: verticalScale(12),
   },
   tripIconContainer: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+    width: scale(48),
+    height: scale(48),
+    borderRadius: scale(24),
     backgroundColor: `${COLORS.primary}15`,
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+    marginRight: scale(12),
   },
   tripInfo: {
     flex: 1,
   },
   tripTitle: {
-    fontSize: 17,
+    fontSize: moderateScale(17),
     fontWeight: '700',
     color: COLORS.text,
-    marginBottom: 6,
+    marginBottom: verticalScale(6),
   },
   tripLocationRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: verticalScale(4),
   },
   tripDestination: {
-    fontSize: 14,
+    fontSize: moderateScale(14),
     color: COLORS.textSecondary,
-    marginLeft: 4,
+    marginLeft: scale(4),
     flex: 1,
   },
   tripDateRow: {
@@ -877,22 +899,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   tripDate: {
-    fontSize: 13,
+    fontSize: moderateScale(13),
     color: COLORS.textSecondary,
-    marginLeft: 4,
+    marginLeft: scale(4),
   },
   tripStatusBadge: {
     alignSelf: 'flex-start',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
+    paddingHorizontal: scale(12),
+    paddingVertical: verticalScale(6),
+    borderRadius: scale(12),
     backgroundColor: COLORS.surfaceLight,
   },
   tripStatusBadgeConfirmed: {
     backgroundColor: `${COLORS.primary}15`,
   },
   statusText: {
-    fontSize: 12,
+    fontSize: moderateScale(12),
     fontWeight: '600',
     color: COLORS.grey,
   },
@@ -901,47 +923,52 @@ const styles = StyleSheet.create({
   },
   emptyState: {
     alignItems: 'center',
-    paddingVertical: 48,
-    paddingHorizontal: 32,
+    paddingVertical: verticalScale(48),
+    paddingHorizontal: scale(32),
     backgroundColor: COLORS.surface,
-    borderRadius: 16,
+    borderRadius: scale(16),
     elevation: 1,
   },
   emptyIconContainer: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+    width: scale(80),
+    height: scale(80),
+    borderRadius: scale(40),
     backgroundColor: `${COLORS.primary}10`,
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 16,
+    marginBottom: verticalScale(16),
   },
   emptyText: {
-    fontSize: 18,
+    fontSize: moderateScale(18),
     fontWeight: '600',
     color: COLORS.text,
-    marginBottom: 8,
+    marginBottom: verticalScale(8),
   },
   emptySubtext: {
-    fontSize: 14,
+    fontSize: moderateScale(14),
     color: COLORS.textSecondary,
     textAlign: 'center',
-    marginBottom: 24,
-    lineHeight: 20,
+    marginBottom: verticalScale(24),
+    lineHeight: moderateScale(20),
   },
   emptyButton: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.primary,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 12,
-    gap: 8,
+    paddingHorizontal: scale(20),
+    paddingVertical: verticalScale(12),
+    borderRadius: scale(12),
+    gap: scale(8),
   },
   emptyButtonText: {
-    fontSize: 15,
+    fontSize: moderateScale(15),
     fontWeight: '600',
     color: COLORS.white,
+  },
+  emptyContainer: {
+    alignItems: 'center',
+    paddingVertical: verticalScale(40),
+    gap: verticalScale(16),
   },
   suggestionsContainer: {
     marginTop: -8,
@@ -951,11 +978,11 @@ const styles = StyleSheet.create({
   },
   suggestionCard: {
     backgroundColor: COLORS.surface,
-    padding: 18,
-    borderRadius: 16,
-    marginRight: 12,
+    padding: scale(18),
+    borderRadius: scale(16),
+    marginRight: scale(12),
     alignItems: 'center',
-    minWidth: 100,
+    minWidth: scale(100),
     borderLeftWidth: 4,
     elevation: 2,
     shadowColor: '#000',
@@ -964,25 +991,25 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   suggestionIconContainer: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: scale(56),
+    height: scale(56),
+    borderRadius: scale(28),
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: verticalScale(12),
   },
   suggestionEmoji: {
-    fontSize: 28,
+    fontSize: moderateScale(28),
   },
   suggestionName: {
-    fontSize: 15,
+    fontSize: moderateScale(15),
     fontWeight: '700',
     color: COLORS.text,
-    marginBottom: 4,
+    marginBottom: verticalScale(4),
     textAlign: 'center',
   },
   suggestionDays: {
-    fontSize: 12,
+    fontSize: moderateScale(12),
     color: COLORS.textSecondary,
     fontWeight: '500',
   },
@@ -993,11 +1020,11 @@ const styles = StyleSheet.create({
   actionButton: {
     alignItems: 'center',
     backgroundColor: COLORS.surface,
-    padding: 20,
-    borderRadius: 16,
-    minWidth: 100,
+    padding: scale(20),
+    borderRadius: scale(16),
+    minWidth: scale(100),
     flex: 1,
-    marginHorizontal: 4,
+    marginHorizontal: scale(4),
     elevation: 2,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -1005,33 +1032,33 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   actionIconContainer: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: scale(56),
+    height: scale(56),
+    borderRadius: scale(28),
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: verticalScale(12),
   },
   actionText: {
-    fontSize: 13,
+    fontSize: moderateScale(13),
     fontWeight: '600',
     color: COLORS.text,
     textAlign: 'center',
   },
   // Deals Section
   dealsContainer: {
-    marginTop: 16,
+    marginTop: verticalScale(16),
   },
   dealsContent: {
-    paddingRight: 20,
-    gap: 12,
+    paddingRight: scale(20),
+    gap: scale(12),
   },
   dealCard: {
-    width: 280,
+    width: Math.min(scale(280), SCREEN_WIDTH * 0.75),
     backgroundColor: COLORS.surface,
-    borderRadius: 16,
+    borderRadius: scale(16),
     overflow: 'hidden',
-    marginRight: 12,
+    marginRight: scale(12),
     elevation: 3,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
@@ -1040,84 +1067,85 @@ const styles = StyleSheet.create({
   },
   dealBadge: {
     position: 'absolute',
-    top: 12,
-    right: 12,
+    top: verticalScale(12),
+    right: scale(12),
     backgroundColor: COLORS.primary,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
+    paddingHorizontal: scale(10),
+    paddingVertical: verticalScale(4),
+    borderRadius: scale(8),
     zIndex: 10,
   },
   dealBadgeText: {
-    fontSize: 12,
+    fontSize: moderateScale(12),
     fontWeight: '700',
     color: COLORS.white,
   },
   dealImageContainer: {
     width: '100%',
-    height: 160,
+    height: verticalScale(160),
     justifyContent: 'center',
     alignItems: 'center',
   },
   dealEmoji: {
-    fontSize: 64,
+    fontSize: moderateScale(64),
   },
   dealContent: {
-    padding: 16,
+    padding: scale(16),
   },
   dealName: {
-    fontSize: 16,
+    fontSize: moderateScale(16),
     fontWeight: '700',
     color: COLORS.text,
-    marginBottom: 8,
+    marginBottom: verticalScale(8),
   },
   dealDetails: {
-    marginBottom: 12,
+    marginBottom: verticalScale(12),
   },
   dealDetailRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
+    gap: scale(6),
+    marginBottom: verticalScale(4),
   },
   dealInfo: {
-    fontSize: 12,
+    fontSize: moderateScale(12),
     color: COLORS.textSecondary,
   },
   dealPriceContainer: {
-    marginTop: 8,
+    marginTop: verticalScale(8),
   },
   dealPriceOld: {
-    fontSize: 12,
+    fontSize: moderateScale(12),
     color: COLORS.textSecondary,
     textDecorationLine: 'line-through',
-    marginBottom: 4,
+    marginBottom: verticalScale(4),
   },
   dealPriceNew: {
-    fontSize: 20,
+    fontSize: moderateScale(20),
     fontWeight: '700',
     color: COLORS.primary,
   },
   dealPricePer: {
-    fontSize: 12,
+    fontSize: moderateScale(12),
     color: COLORS.textSecondary,
-    marginTop: 2,
+    marginTop: verticalScale(2),
   },
   filterButton: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: 20,
+    paddingHorizontal: scale(16),
+    paddingVertical: verticalScale(8),
+    borderRadius: scale(20),
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
-    marginRight: 8,
+    marginRight: scale(8),
+    minHeight: verticalScale(36),
   },
   filterButtonActive: {
     backgroundColor: COLORS.primary,
     borderColor: COLORS.primary,
   },
   filterText: {
-    fontSize: 14,
+    fontSize: moderateScale(14),
     fontWeight: '600',
     color: COLORS.text,
   },

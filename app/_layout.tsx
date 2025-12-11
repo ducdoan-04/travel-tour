@@ -1,19 +1,18 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { ClerkProvider } from '@clerk/clerk-expo';
+import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { ConvexProvider, ConvexReactClient } from 'convex/react';
+import Constants from 'expo-constants';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import { useEffect } from 'react';
+
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { useColorScheme } from '@/hooks/use-color-scheme';
 
 // Only import reanimated on native platforms
 if (Platform.OS !== 'web') {
   require('react-native-reanimated');
 }
-
-import { useColorScheme } from '@/hooks/use-color-scheme';
-import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 // Handle global errors (like fontfaceobserver timeout) - XỬ LÝ TRIỆT ĐỂ
 // Suppress development warnings (Clerk/Convex/Browser) - chỉ là warnings, không ảnh hưởng chức năng
@@ -125,7 +124,7 @@ if (Platform.OS === 'web' && typeof window !== 'undefined') {
   }
   // CÁCH 2: Wrap setTimeout để bắt mọi error từ fontfaceobserver
   const originalSetTimeout = window.setTimeout;
-  window.setTimeout = function(callback: Function, delay?: number, ...args: any[]) {
+  const wrappedSetTimeout = function(callback: Function, delay?: number, ...args: any[]) {
     // Kiểm tra nếu callback từ fontfaceobserver (delay = 6000ms)
     if (typeof callback === 'function' && delay === 6000) {
       // Có thể đây là fontfaceobserver timeout, wrap kỹ hơn
@@ -195,6 +194,9 @@ if (Platform.OS === 'web' && typeof window !== 'undefined') {
     }
     return originalSetTimeout.call(window, callback, delay, ...args);
   };
+  
+  // Assign with proper type preservation to maintain setTimeout's full type signature
+  (window.setTimeout as any) = Object.assign(wrappedSetTimeout, originalSetTimeout);
 
   // Suppress fontfaceobserver timeout errors - BẮT Ở MỌI NƠI
   const originalError = window.onerror;
