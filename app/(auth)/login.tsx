@@ -1,15 +1,15 @@
 import { Toast } from "@/components/ui/toast";
 import { COLORS } from "@/constants/theme";
+import { api } from "@/convex/_generated/api";
 import { useAuthStore } from "@/store/useAuthStore";
 import { styles } from "@/styles/auth.styles";
 import { useAuth, useSignIn, useSignUp, useSSO, useUser } from "@clerk/clerk-expo";
 import { Ionicons } from "@expo/vector-icons";
+import { useMutation } from "convex/react";
 import { Redirect, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Dimensions, Image, Modal, Platform, ScrollView, StatusBar, Text, TextInput, TouchableOpacity, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useMutation } from "convex/react";
-import { api } from "@/convex/_generated/api";
 
 // Will be calculated in component
 
@@ -230,17 +230,31 @@ export default function Login() {
         (factor: any) => factor.strategy === "reset_password_email_code"
       );
 
-      if (resetPasswordFactor && resetPasswordFactor.emailAddressId) {
+      if (resetPasswordFactor && (resetPasswordFactor as any).emailAddressId) {
         // Có emailAddressId, sử dụng nó
         await signIn.prepareFirstFactor({
           strategy: "reset_password_email_code",
-          emailAddressId: resetPasswordFactor.emailAddressId,
-        });
+          emailAddressId: (resetPasswordFactor as any).emailAddressId,
+        } as any);
       } else {
-        // Không có emailAddressId, prepare bình thường
-        await signIn.prepareFirstFactor({
-          strategy: "reset_password_email_code",
-        });
+        // Không có emailAddressId, prepare bình thường - chỉ có thể làm được nếu có emailAddressId trong result
+        // Thử lấy emailAddressId từ result
+        const emailAddressId = (result as any).emailAddressId;
+        if (emailAddressId) {
+          await signIn.prepareFirstFactor({
+            strategy: "reset_password_email_code",
+            emailAddressId: emailAddressId,
+          } as any);
+        } else {
+          // Fallback: thử prepare mà không có emailAddressId (có thể sẽ fail)
+          try {
+            await signIn.prepareFirstFactor({
+              strategy: "reset_password_email_code",
+            } as any);
+          } catch {
+            throw new Error("Không thể khởi tạo khôi phục mật khẩu. Vui lòng kiểm tra email đã được xác thực.");
+          }
+        }
       }
 
       // Clerk đã gửi email với code
@@ -428,8 +442,8 @@ export default function Login() {
           
           // Tạo user trong Convex sau khi đăng ký thành công
           try {
-            // Lấy user info từ Clerk sau khi setActive
-            const clerkUser = await signUp.user;
+            // Lấy user info từ Clerk sau khi setActive - sử dụng useUser hook
+            const clerkUser = user;
             if (clerkUser) {
               const clerkId = clerkUser.id;
               const email = trimmedEmail;
@@ -456,7 +470,9 @@ export default function Login() {
         }
 
         // Kiểm tra nếu cần verify email
-        if (result.status === "missing_requirements" || result.nextStep?.missingRequirements?.includes("email_address_verification")) {
+        // result.nextStep không tồn tại trên SignUpResource, kiểm tra status và missingRequirements khác
+        const missingRequirements = (result as any).missingRequirements || [];
+        if (result.status !== "complete" || missingRequirements.includes("email_address_verification")) {
           await signUp.prepareEmailAddressVerification({ strategy: "email_code" });
           setNeedsEmailVerification(true);
           setToast({
@@ -467,9 +483,9 @@ export default function Login() {
           return;
         }
 
-        // Nếu status là missing_requirements nhưng không phải email verification
-        if (result.status === "missing_requirements") {
-          const missing = result.nextStep?.missingRequirements || [];
+        // Nếu status không phải complete và không phải email verification
+        if (result.status !== "complete") {
+          const missing = (result as any).missingRequirements || [];
           throw new Error(`Đăng ký chưa hoàn tất. Thiếu: ${missing.join(", ")}`);
         }
 
@@ -487,8 +503,9 @@ export default function Login() {
           
           // Đảm bảo user tồn tại trong Convex (nếu chưa có thì tạo)
           try {
-            // Lấy user info từ Clerk sau khi setActive
-            const clerkUser = await signIn.user;
+            // Lấy user info từ Clerk sau khi setActive - sử dụng useUser hook thay vì signIn.user
+            // signIn.user không tồn tại trong Clerk API, sử dụng user từ useUser hook
+            const clerkUser = user;
             if (clerkUser) {
               const clerkId = clerkUser.id;
               const email = trimmedEmail;
@@ -737,7 +754,7 @@ export default function Login() {
                       message: "Đã gửi lại mã xác thực. Vui lòng kiểm tra email.",
                       type: 'success',
                     });
-                  } catch (error: any) {
+                  } catch {
                     setToast({
                       visible: true,
                       message: "Không thể gửi lại mã. Vui lòng thử lại.",

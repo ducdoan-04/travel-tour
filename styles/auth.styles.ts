@@ -154,7 +154,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 14,
     fontSize: 15,
     color: COLORS.text,
-    outlineStyle: 'none',
+    ...(isWeb && { outlineStyle: 'none' } as any),
   },
   passwordContainer: {
     flexDirection: "row",
@@ -175,7 +175,7 @@ export const styles = StyleSheet.create({
     padding: 0,
     margin: 0,
     borderWidth: 0,
-    outlineStyle: 'none',
+    ...(isWeb && { outlineStyle: 'none' } as any),
   },
   eyeButton: {
     padding: 4,

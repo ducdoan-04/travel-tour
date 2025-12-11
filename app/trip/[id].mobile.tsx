@@ -1,11 +1,11 @@
 import { COLORS } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View, SafeAreaView, ActivityIndicator, Platform, Share } from 'react-native';
 import { useMutation, useQuery } from 'convex/react';
-import { Id } from 'convex/values';
 import { api } from '@/convex/_generated/api';
+import { Id } from '@/convex/_generated/dataModel';
 import TripHeader from '@/components/trip/trip-header';
 import DayTimeline, { Day } from '@/components/trip/day-timeline';
 import BookingsList from '@/components/trip/bookings-list';
@@ -83,8 +83,10 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
   
-  // Validate tripId
-  const isValidTripId = tripId && tripId.length > 0;
+  // Validate tripId - Convex IDs are typically 32 characters
+  const isValidTripId = tripId && tripId.length >= 10;
+  
+  console.log('🔍 Trip Details Mobile - tripId:', tripId, 'isValid:', isValidTripId);
   
   // Query trip data from Convex
   const trip = useQuery(
@@ -97,6 +99,23 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
     api.bookings.getTripBookings,
     isValidTripId ? { tripId: tripId as Id<'trips'> } : 'skip'
   );
+
+  // Debug logging
+  useEffect(() => {
+    console.log('📊 Trip Details Mobile - Query State:', {
+      tripId,
+      isValidTripId,
+      trip: trip ? { 
+        _id: trip._id, 
+        title: trip.title, 
+        destination: trip.destination,
+        itineraryLength: trip.itinerary?.length || 0,
+        hasItinerary: !!trip.itinerary,
+        itinerary: trip.itinerary
+      } : trip,
+      bookings: bookings !== undefined ? (Array.isArray(bookings) ? bookings.length : 'not array') : 'undefined',
+    });
+  }, [trip, bookings, tripId, isValidTripId]);
 
   // Mutations
   const deleteTrip = useMutation(api.trips.deleteTrip);
@@ -131,18 +150,24 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
 
   // Transform itinerary for DayTimeline component
   const itinerary = useMemo(() => {
-    if (!trip?.itinerary) return [];
+    if (!trip?.itinerary) {
+      console.log('⚠️ No itinerary found in trip:', trip ? { _id: trip._id, title: trip.title, hasItinerary: !!trip.itinerary } : trip);
+      return [];
+    }
+    console.log('✅ Itinerary found:', trip.itinerary.length, 'days', trip.itinerary);
     return trip.itinerary as Day[];
   }, [trip]);
 
   // Invalid tripId state
   if (!isValidTripId) {
+    console.log('❌ Invalid tripId:', { tripId, length: tripId?.length, type: typeof tripId });
     return (
       <SafeAreaView style={[styles.container, styles.centerContent]}>
         <Ionicons name="alert-circle-outline" size={48} color={COLORS.textSecondary} />
         <Text style={styles.errorText}>ID chuyến đi không hợp lệ</Text>
-        <TouchableOpacity onPress={() => router.back()} style={styles.errorBackButton}>
-          <Text style={styles.errorBackButtonText}>Quay lại</Text>
+        <Text style={styles.errorSubtext}>Trip ID: {tripId || '(empty)'}</Text>
+        <TouchableOpacity onPress={() => router.push('/(tabs)/planning')} style={styles.errorBackButton}>
+          <Text style={styles.errorBackButtonText}>Quay lại danh sách</Text>
         </TouchableOpacity>
       </SafeAreaView>
     );
@@ -175,9 +200,10 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
   }
 
   const handleEdit = () => {
-    // Navigate to edit trip page (có thể làm sau)
-    // Tạm thời show alert
-    Alert.alert('Chỉnh sửa', 'Tính năng chỉnh sửa đang được phát triển');
+    // Navigate back to planning screen with edit mode
+    router.push('/(tabs)/planning');
+    // Note: Edit functionality is available in planning screen
+    // User can click edit button there to modify trip details
   };
 
   const handleDelete = async () => {
