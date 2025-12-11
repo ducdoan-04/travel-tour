@@ -31,7 +31,9 @@ interface AIResponse {
 function getGeminiClient() {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    throw new Error('GEMINI_API_KEY is not set in environment variables');
+    console.warn('GEMINI_API_KEY is not set in environment variables. Using fallback mode.');
+    // Don't throw error, will use fallback recommendations
+    return null;
   }
   return new GoogleGenerativeAI(apiKey);
 }
@@ -41,29 +43,71 @@ function getGeminiClient() {
  */
 export async function sendMessageToAI(
   messages: AIMessage[],
-  userPreferences?: {
+  userContext?: {
     budget?: number;
     interests?: string[];
     currency?: string;
+    pastTrips?: Array<{
+      destination: string;
+      status: string;
+      startDate: string;
+      endDate: string;
+    }>;
   }
 ): Promise<AIResponse> {
   try {
     const genAI = getGeminiClient();
+    if (!genAI) {
+      // Fallback mode - return recommendations based on user message
+      console.log('Gemini client not available, using fallback mode');
+      const lastMessageContent = messages[messages.length - 1]?.content.toLowerCase() || '';
+      return getFallbackResponse(lastMessageContent);
+    }
+    
     const model = genAI.getGenerativeModel({ model: 'gemini-pro' });
 
-    // Build system prompt with user preferences
+    // Build system prompt with user context
+    let contextInfo = '';
+    if (userContext) {
+      if (userContext.budget) {
+        contextInfo += `Ngân sách: ${userContext.budget.toLocaleString('vi-VN')} ${userContext.currency || 'VND'}\n`;
+      }
+      if (userContext.interests && userContext.interests.length > 0) {
+        contextInfo += `Sở thích: ${userContext.interests.join(', ')}\n`;
+      }
+      if (userContext.pastTrips && userContext.pastTrips.length > 0) {
+        contextInfo += `\nCác chuyến đi trước đây:\n`;
+        userContext.pastTrips.forEach((trip, index) => {
+          contextInfo += `${index + 1}. ${trip.destination} (${trip.startDate} - ${trip.endDate}) - ${trip.status}\n`;
+        });
+      }
+    }
+
     const systemPrompt = `Bạn là một trợ lý AI du lịch chuyên nghiệp, giúp người dùng lập kế hoạch chuyến đi và tìm kiếm các dịch vụ du lịch tại Việt Nam.
 
 Nhiệm vụ của bạn:
 1. Trả lời câu hỏi về du lịch một cách thân thiện và hữu ích
-2. Đề xuất khách sạn, điểm tham quan, nhà hàng phù hợp
-3. Giúp lập kế hoạch lịch trình chuyến đi
-4. Tư vấn dựa trên ngân sách và sở thích của người dùng
+2. Đề xuất khách sạn, điểm tham quan, nhà hàng phù hợp dựa trên yêu cầu của người dùng
+3. Giúp lập kế hoạch lịch trình chuyến đi CHI TIẾT theo từng ngày, bao gồm:
+   - Thời gian cụ thể cho mỗi hoạt động
+   - Địa điểm rõ ràng
+   - Gợi ý khách sạn, nhà hàng, điểm tham quan
+   - Thứ tự hợp lý để tiết kiệm thời gian di chuyển
+4. Tư vấn dựa trên ngân sách, sở thích và lịch sử du lịch của người dùng
+5. Khi đề xuất, hãy cung cấp thông tin cụ thể: tên, địa điểm, giá (nếu có), đánh giá
 
-${userPreferences?.budget ? `Ngân sách: ${userPreferences.budget.toLocaleString('vi-VN')} ${userPreferences.currency || 'VND'}` : ''}
-${userPreferences?.interests && userPreferences.interests.length > 0 ? `Sở thích: ${userPreferences.interests.join(', ')}` : ''}
+${contextInfo}
 
-Hãy trả lời bằng tiếng Việt, ngắn gọn và thực tế.`;
+QUAN TRỌNG:
+- Khi người dùng yêu cầu tạo lộ trình/lịch trình, bạn PHẢI tạo một lộ trình CHI TIẾT theo từng ngày
+- Mỗi ngày nên có: buổi sáng, buổi trưa, buổi chiều, buổi tối với các hoạt động cụ thể
+- Đề xuất khách sạn phù hợp với ngân sách
+- Đề xuất nhà hàng địa phương ngon
+- Đề xuất điểm tham quan nổi tiếng và phù hợp
+- Sắp xếp lịch trình hợp lý để không phải di chuyển quá nhiều
+
+Khi đề xuất các địa điểm, khách sạn, nhà hàng, hãy format theo cách dễ hiểu và có thể extract được thông tin.
+Hãy trả lời bằng tiếng Việt, chi tiết và thực tế.`;
 
     // Convert messages to Gemini format
     const chatHistory = messages.slice(0, -1).map(msg => ({
@@ -93,10 +137,17 @@ Hãy trả lời bằng tiếng Việt, ngắn gọn và thực tế.`;
   } catch (error: any) {
     console.error('Gemini API error:', error);
     
-    // Fallback to mock if API fails
-    const lastMessage = messages[messages.length - 1]?.content.toLowerCase() || '';
-    
-    if (lastMessage.includes('đà nẵng') || lastMessage.includes('da nang')) {
+    // Enhanced fallback recommendations based on user message
+    const lastMessageContent = messages[messages.length - 1]?.content.toLowerCase() || '';
+    return getFallbackResponse(lastMessageContent);
+  }
+}
+
+/**
+ * Get fallback response when AI service is unavailable
+ */
+function getFallbackResponse(lastMessageContent: string): AIResponse {
+  if (lastMessageContent.includes('đà nẵng') || lastMessageContent.includes('da nang')) {
       return {
         message: 'Đà Nẵng là một điểm đến tuyệt vời! Dựa trên sở thích của bạn, tôi đề xuất các địa điểm sau:',
         recommendations: [
@@ -110,15 +161,88 @@ Hãy trả lời bằng tiếng Việt, ngắn gọn và thực tế.`;
             image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800',
             description: 'Khách sạn 5 sao với view biển tuyệt đẹp',
           },
+          {
+            id: 'rec-2',
+            name: 'Cầu Rồng Đà Nẵng',
+            type: 'attraction',
+            location: 'Đà Nẵng, Việt Nam',
+            rating: 4.7,
+            image: 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800',
+            description: 'Biểu tượng của thành phố Đà Nẵng',
+          },
+          {
+            id: 'rec-3',
+            name: 'Bà Nà Hills',
+            type: 'attraction',
+            location: 'Đà Nẵng, Việt Nam',
+            price: 800000,
+            rating: 4.9,
+            image: 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800',
+            description: 'Khu du lịch trên núi với cáp treo dài nhất thế giới',
+          },
+        ],
+      };
+    }
+    
+    if (lastMessageContent.includes('hà nội') || lastMessageContent.includes('ha noi') || lastMessageContent.includes('hanoi')) {
+      return {
+        message: 'Hà Nội - thủ đô nghìn năm văn hiến! Tôi đề xuất các địa điểm sau:',
+        recommendations: [
+          {
+            id: 'rec-4',
+            name: 'Lotte Center Hanoi',
+            type: 'hotel',
+            location: 'Hà Nội, Việt Nam',
+            price: 2000000,
+            rating: 4.6,
+            image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800',
+            description: 'Khách sạn 5 sao tại trung tâm Hà Nội',
+          },
+          {
+            id: 'rec-5',
+            name: 'Văn Miếu - Quốc Tử Giám',
+            type: 'attraction',
+            location: 'Hà Nội, Việt Nam',
+            price: 30000,
+            rating: 4.8,
+            image: 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800',
+            description: 'Di tích lịch sử văn hóa nổi tiếng',
+          },
+        ],
+      };
+    }
+    
+    if (lastMessageContent.includes('phú quốc') || lastMessageContent.includes('phu quoc')) {
+      return {
+        message: 'Phú Quốc - đảo ngọc xinh đẹp! Tôi đề xuất các địa điểm sau:',
+        recommendations: [
+          {
+            id: 'rec-6',
+            name: 'JW Marriott Phú Quốc',
+            type: 'hotel',
+            location: 'Phú Quốc, Việt Nam',
+            price: 5000000,
+            rating: 4.9,
+            image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800',
+            description: 'Resort 5 sao sang trọng bên bờ biển',
+          },
+          {
+            id: 'rec-7',
+            name: 'Bãi Sao',
+            type: 'attraction',
+            location: 'Phú Quốc, Việt Nam',
+            rating: 4.7,
+            image: 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800',
+            description: 'Bãi biển đẹp với cát trắng mịn',
+          },
         ],
       };
     }
 
     return {
-      message: 'Xin lỗi, tôi gặp sự cố kỹ thuật. Vui lòng thử lại sau. Tôi có thể giúp bạn:\n\n• Tìm khách sạn phù hợp\n• Lập kế hoạch chuyến đi\n• Gợi ý điểm tham quan\n• Tìm nhà hàng ngon',
+      message: 'Xin chào! Tôi là trợ lý AI du lịch của bạn. Tôi có thể giúp bạn:\n\n• Tìm khách sạn phù hợp\n• Lập kế hoạch chuyến đi\n• Gợi ý điểm tham quan\n• Tìm nhà hàng ngon\n\nHãy cho tôi biết bạn muốn đi đâu hoặc cần tư vấn gì nhé!',
+      recommendations: [],
     };
-  }
-
 }
 
 /**
@@ -128,36 +252,90 @@ Hãy trả lời bằng tiếng Việt, ngắn gọn và thực tế.`;
 function extractRecommendationsFromText(text: string): AIRecommendation[] {
   const recommendations: AIRecommendation[] = [];
   
-  // Simple pattern matching for common recommendation formats
-  // This can be improved with more sophisticated parsing
+  // Improved pattern matching for recommendations
+  const lowerText = text.toLowerCase();
   
-  // Look for hotel mentions
-  const hotelPattern = /(?:khách sạn|hotel)\s+([A-Za-zÀ-ỹ\s]+)/gi;
-  const hotelMatches = text.matchAll(hotelPattern);
-  for (const match of hotelMatches) {
-    recommendations.push({
-      id: `rec-${Date.now()}-${recommendations.length}`,
-      name: match[1].trim(),
-      type: 'hotel',
-      location: 'Việt Nam',
-      rating: 4.5,
-    });
+  // Extract destination from text
+  const destinationPattern = /(?:ở|tại|đến|tới)\s+([A-Za-zÀ-ỹ\s]+?)(?:\s|,|\.|$)/gi;
+  const destinationMatch = destinationPattern.exec(text);
+  const location = destinationMatch ? destinationMatch[1].trim() : 'Việt Nam';
+  
+  // Look for hotel mentions with better patterns
+  const hotelPatterns = [
+    /(?:khách sạn|hotel|resort)\s+([A-Za-zÀ-ỹ0-9\s&]+?)(?:\s|,|\.|$)/gi,
+    /([A-Za-zÀ-ỹ\s]+)\s+(?:là|khách sạn|hotel|resort)/gi,
+  ];
+  
+  for (const pattern of hotelPatterns) {
+    const matches = text.matchAll(pattern);
+    for (const match of matches) {
+      const name = match[1]?.trim();
+      if (name && name.length > 3 && name.length < 50) {
+        recommendations.push({
+          id: `rec-${Date.now()}-${recommendations.length}`,
+          name: name,
+          type: 'hotel',
+          location: location,
+          rating: 4.5,
+          price: undefined,
+          image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800',
+        });
+      }
+    }
   }
   
   // Look for attraction mentions
-  const attractionPattern = /(?:điểm tham quan|attraction|thắng cảnh)\s+([A-Za-zÀ-ỹ\s]+)/gi;
-  const attractionMatches = text.matchAll(attractionPattern);
-  for (const match of attractionMatches) {
-    recommendations.push({
-      id: `rec-${Date.now()}-${recommendations.length}`,
-      name: match[1].trim(),
-      type: 'attraction',
-      location: 'Việt Nam',
-      rating: 4.5,
-    });
+  const attractionPatterns = [
+    /(?:điểm tham quan|attraction|thắng cảnh|di tích|bảo tàng|chùa|nhà thờ)\s+([A-Za-zÀ-ỹ\s]+?)(?:\s|,|\.|$)/gi,
+    /([A-Za-zÀ-ỹ\s]+)\s+(?:là|điểm tham quan|thắng cảnh)/gi,
+  ];
+  
+  for (const pattern of attractionPatterns) {
+    const matches = text.matchAll(pattern);
+    for (const match of matches) {
+      const name = match[1]?.trim();
+      if (name && name.length > 3 && name.length < 50) {
+        recommendations.push({
+          id: `rec-${Date.now()}-${recommendations.length}`,
+          name: name,
+          type: 'attraction',
+          location: location,
+          rating: 4.5,
+          image: 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800',
+        });
+      }
+    }
   }
   
-  return recommendations.slice(0, 5); // Limit to 5 recommendations
+  // Look for restaurant mentions
+  const restaurantPatterns = [
+    /(?:nhà hàng|restaurant|quán|cửa hàng)\s+([A-Za-zÀ-ỹ\s]+?)(?:\s|,|\.|$)/gi,
+    /([A-Za-zÀ-ỹ\s]+)\s+(?:là|nhà hàng|restaurant)/gi,
+  ];
+  
+  for (const pattern of restaurantPatterns) {
+    const matches = text.matchAll(pattern);
+    for (const match of matches) {
+      const name = match[1]?.trim();
+      if (name && name.length > 3 && name.length < 50) {
+        recommendations.push({
+          id: `rec-${Date.now()}-${recommendations.length}`,
+          name: name,
+          type: 'restaurant',
+          location: location,
+          rating: 4.5,
+          image: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=800',
+        });
+      }
+    }
+  }
+  
+  // Remove duplicates based on name
+  const uniqueRecommendations = recommendations.filter((rec, index, self) =>
+    index === self.findIndex((r) => r.name.toLowerCase() === rec.name.toLowerCase())
+  );
+  
+  return uniqueRecommendations.slice(0, 6); // Limit to 6 recommendations
 }
 
 /**

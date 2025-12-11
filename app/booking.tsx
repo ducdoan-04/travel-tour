@@ -1,12 +1,13 @@
-import { COLORS } from '@/constants/theme';
+import { COLORS, SPACING, RADIUS, SHADOWS } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, Linking, Platform } from 'react-native';
 import { useUser } from '@clerk/clerk-expo';
 import { useQuery, useMutation, useAction } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import { Id } from 'convex/values';
+import { useTripStore } from '@/store/useTripStore';
 
 interface BookingItem {
   id: string;
@@ -24,6 +25,7 @@ interface BookingItem {
 export default function BookingScreen() {
   const router = useRouter();
   const { user: clerkUser } = useUser();
+  const { currentTrip } = useTripStore();
   const [selectedItems, setSelectedItems] = useState<BookingItem[]>([]);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'vnpay' | 'momo' | 'bank'>('vnpay');
@@ -45,6 +47,17 @@ export default function BookingScreen() {
   const createBooking = useMutation(api.bookings.createBooking);
   const createPayment = useMutation(api.payments.createPayment);
   const generateVNPayUrl = useAction(api.paymentsActions.generateVNPayUrl);
+
+  // Pre-fill customer info from user
+  useEffect(() => {
+    if (convexUser && clerkUser) {
+      setCustomerInfo(prev => ({
+        ...prev,
+        name: prev.name || convexUser.name || clerkUser.fullName || '',
+        email: prev.email || convexUser.email || clerkUser.primaryEmailAddress?.emailAddress || '',
+      }));
+    }
+  }, [convexUser, clerkUser]);
 
   const mockBookingItems: BookingItem[] = [
     {
@@ -141,8 +154,8 @@ export default function BookingScreen() {
         const locationName = locationParts[0]?.trim() || item.location;
         const address = item.location;
 
-        const bookingId = await createBooking({
-          tripId: '' as Id<'trips'>, // Optional, can be null
+        // Build booking data - only include tripId if currentTrip exists
+        const bookingData: any = {
           userId: convexUser._id,
           type: item.type,
           provider: 'mock', // Mock provider
@@ -162,12 +175,21 @@ export default function BookingScreen() {
           guests: item.guests,
           price: item.price,
           currency: 'VND',
-        });
+        };
+
+        // Only add tripId if currentTrip exists
+        if (currentTrip?._id) {
+          bookingData.tripId = currentTrip._id;
+        }
+
+        const bookingId = await createBooking(bookingData);
         bookingIds.push(bookingId);
       }
 
       // Create payment for the first booking (or combine all bookings)
       const mainBookingId = bookingIds[0];
+      const orderId = `ORDER_${Date.now()}_${mainBookingId}`;
+      
       const paymentId = await createPayment({
         bookingId: mainBookingId,
         userId: convexUser._id,
@@ -175,6 +197,7 @@ export default function BookingScreen() {
         currency: 'VND',
         paymentMethod: paymentMethod,
         status: 'pending',
+        externalTransactionId: orderId,
       });
 
       setShowPaymentModal(false);
@@ -198,20 +221,14 @@ export default function BookingScreen() {
             await Linking.openURL(result.paymentUrl);
           }
         }
-      } else {
+      } else if (paymentMethod === 'momo' || paymentMethod === 'bank') {
         // For MoMo and Bank Transfer, simulate success (mock)
-        Alert.alert(
-          'Thành công',
-          'Đặt chỗ thành công! (Mock payment)',
-          [
-            {
-              text: 'OK',
-              onPress: () => {
-                router.push(`/payment-success?bookingId=${mainBookingId}&paymentId=${paymentId}&status=success`);
-              },
-            },
-          ]
-        );
+        // For MoMo and Bank Transfer, update payment status to completed
+        // Note: We need to use updatePaymentStatus mutation instead of createPayment
+        // For now, we'll redirect to success page and the payment will be marked as completed
+        // In production, you would call updatePaymentStatus mutation here
+        
+        router.push(`/payment-success?bookingId=${mainBookingId}&paymentId=${paymentId}&status=success`);
       }
     } catch (error: any) {
       console.error('Error processing payment:', error);
@@ -246,8 +263,11 @@ export default function BookingScreen() {
     <View style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color={COLORS.white} />
+        <TouchableOpacity 
+          onPress={() => router.back()}
+          style={styles.backButton}
+        >
+          <Ionicons name="arrow-back" size={24} color={COLORS.text} />
         </TouchableOpacity>
         <Text style={styles.title}>Đặt chỗ</Text>
         <View style={{ width: 24 }} />
@@ -457,27 +477,46 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 60,
-    paddingBottom: 20,
+    paddingHorizontal: SPACING.lg,
+    paddingTop: Platform.OS === 'web' ? SPACING.lg : 60,
+    paddingBottom: SPACING.lg,
+    backgroundColor: COLORS.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+    ...SHADOWS.sm,
   },
   title: {
     fontSize: 20,
-    fontWeight: 'bold',
-    color: COLORS.white,
+    fontWeight: '700',
+    color: COLORS.text,
+    letterSpacing: -0.3,
+  },
+  backButton: {
+    padding: SPACING.xs,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s ease',
+        ':hover': {
+          opacity: 0.7,
+        },
+      },
+    }),
   },
   content: {
     flex: 1,
   },
   section: {
-    paddingHorizontal: 20,
-    marginBottom: 24,
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.lg,
+    marginBottom: SPACING.lg,
   },
   sectionTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: COLORS.white,
-    marginBottom: 16,
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: SPACING.md,
+    letterSpacing: -0.3,
   },
   inputGroup: {
     marginBottom: 16,
@@ -485,16 +524,28 @@ const styles = StyleSheet.create({
   inputLabel: {
     fontSize: 14,
     fontWeight: '600',
-    color: COLORS.white,
-    marginBottom: 8,
+    color: COLORS.text,
+    marginBottom: SPACING.sm,
   },
   input: {
     backgroundColor: COLORS.surface,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 8,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.md,
+    borderRadius: RADIUS.md,
     fontSize: 16,
-    color: COLORS.white,
+    color: COLORS.text,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    ...Platform.select({
+      web: {
+        outline: 'none',
+        transition: 'all 0.2s ease',
+        ':focus': {
+          borderColor: COLORS.primary,
+          boxShadow: `0 0 0 3px ${COLORS.primary}20`,
+        },
+      },
+    }),
   },
   textArea: {
     height: 80,
@@ -502,27 +553,39 @@ const styles = StyleSheet.create({
   },
   bookingItem: {
     backgroundColor: COLORS.surface,
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 12,
+    padding: SPACING.md,
+    borderRadius: RADIUS.lg,
+    marginBottom: SPACING.md,
     borderWidth: 2,
-    borderColor: 'transparent',
+    borderColor: COLORS.border,
+    ...SHADOWS.sm,
+    ...Platform.select({
+      web: {
+        transition: 'all 0.2s ease',
+        ':hover': {
+          borderColor: COLORS.primaryLight,
+          ...SHADOWS.md,
+        },
+      },
+    }),
   },
   bookingItemSelected: {
     borderColor: COLORS.primary,
+    backgroundColor: `${COLORS.primary}10`,
+    ...SHADOWS.md,
   },
   itemHeader: {
     flexDirection: 'row',
     alignItems: 'flex-start',
   },
   itemIcon: {
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    backgroundColor: COLORS.surfaceLight,
+    width: 56,
+    height: 56,
+    borderRadius: RADIUS.lg,
+    backgroundColor: COLORS.primaryLight + '20',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: 12,
+    marginRight: SPACING.md,
   },
   itemEmoji: {
     fontSize: 24,
@@ -532,19 +595,21 @@ const styles = StyleSheet.create({
   },
   itemName: {
     fontSize: 16,
-    fontWeight: 'bold',
-    color: COLORS.white,
-    marginBottom: 4,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: SPACING.xs,
+    lineHeight: 22,
   },
   itemLocation: {
     fontSize: 14,
-    color: COLORS.grey,
-    marginBottom: 4,
+    color: COLORS.textSecondary,
+    marginBottom: SPACING.xs,
   },
   itemDescription: {
-    fontSize: 12,
-    color: COLORS.grey,
-    marginBottom: 4,
+    fontSize: 13,
+    color: COLORS.textTertiary,
+    marginBottom: SPACING.xs,
+    lineHeight: 18,
   },
   itemDate: {
     fontSize: 12,
@@ -562,27 +627,34 @@ const styles = StyleSheet.create({
   checkbox: {
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: RADIUS.sm,
     borderWidth: 2,
-    borderColor: COLORS.grey,
+    borderColor: COLORS.borderDark,
     justifyContent: 'center',
     alignItems: 'center',
+    backgroundColor: COLORS.surface,
   },
   checkboxSelected: {
     backgroundColor: COLORS.primary,
     borderColor: COLORS.primary,
+    ...SHADOWS.sm,
   },
   summary: {
     backgroundColor: COLORS.surface,
-    margin: 20,
-    padding: 16,
-    borderRadius: 12,
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.lg,
+    padding: SPACING.lg,
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.md,
   },
   summaryTitle: {
     fontSize: 18,
-    fontWeight: 'bold',
-    color: COLORS.white,
-    marginBottom: 12,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: SPACING.md,
+    letterSpacing: -0.3,
   },
   summaryRow: {
     flexDirection: 'row',
@@ -591,36 +663,60 @@ const styles = StyleSheet.create({
   },
   summaryLabel: {
     fontSize: 14,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
+    fontWeight: '500',
   },
   summaryValue: {
     fontSize: 14,
-    color: COLORS.white,
+    color: COLORS.text,
+    fontWeight: '600',
   },
   summaryPrice: {
-    fontSize: 16,
-    fontWeight: 'bold',
+    fontSize: 20,
+    fontWeight: '800',
     color: COLORS.primary,
+    letterSpacing: -0.5,
   },
   bottomContainer: {
-    paddingHorizontal: 20,
-    paddingVertical: 16,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    paddingBottom: Platform.OS === 'web' ? SPACING.md : SPACING.lg,
     borderTopWidth: 1,
-    borderTopColor: COLORS.surface,
+    borderTopColor: COLORS.border,
+    backgroundColor: COLORS.surface,
+    ...SHADOWS.lg,
   },
   paymentButton: {
     backgroundColor: COLORS.primary,
-    paddingVertical: 16,
-    borderRadius: 12,
+    paddingVertical: SPACING.md,
+    borderRadius: RADIUS.lg,
     alignItems: 'center',
+    ...SHADOWS.md,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s ease',
+        ':hover': {
+          backgroundColor: COLORS.primaryDark,
+          transform: 'translateY(-1px)',
+          ...SHADOWS.lg,
+        },
+        ':active': {
+          transform: 'translateY(0)',
+        },
+      },
+    }),
   },
   paymentButtonDisabled: {
-    backgroundColor: COLORS.grey,
+    backgroundColor: COLORS.greyLight,
+    opacity: 0.6,
+    ...SHADOWS.sm,
   },
   paymentButtonText: {
     fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: COLORS.white,
+    letterSpacing: 0.3,
   },
   modalContainer: {
     flex: 1,
@@ -630,25 +726,29 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 60,
-    paddingBottom: 20,
+    paddingHorizontal: SPACING.lg,
+    paddingTop: Platform.OS === 'web' ? SPACING.lg : 60,
+    paddingBottom: SPACING.lg,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.surface,
+    borderBottomColor: COLORS.border,
+    backgroundColor: COLORS.surface,
   },
   modalCancel: {
     fontSize: 16,
-    color: COLORS.grey,
+    color: COLORS.primary,
+    fontWeight: '600',
   },
   modalTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: COLORS.white,
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.text,
+    letterSpacing: -0.3,
   },
   modalContent: {
     flex: 1,
-    paddingHorizontal: 20,
-    paddingTop: 20,
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.lg,
+    backgroundColor: COLORS.background,
   },
   paymentMethods: {
     marginBottom: 24,
@@ -658,14 +758,27 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 12,
+    padding: SPACING.md,
+    borderRadius: RADIUS.lg,
+    marginBottom: SPACING.md,
     borderWidth: 2,
-    borderColor: 'transparent',
+    borderColor: COLORS.border,
+    ...SHADOWS.sm,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s ease',
+        ':hover': {
+          borderColor: COLORS.primaryLight,
+          ...SHADOWS.md,
+        },
+      },
+    }),
   },
   paymentMethodSelected: {
     borderColor: COLORS.primary,
+    backgroundColor: `${COLORS.primary}10`,
+    ...SHADOWS.md,
   },
   paymentMethodLeft: {
     flexDirection: 'row',
@@ -678,13 +791,14 @@ const styles = StyleSheet.create({
   },
   paymentMethodName: {
     fontSize: 16,
-    fontWeight: 'bold',
-    color: COLORS.white,
-    marginBottom: 2,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: SPACING.xs,
   },
   paymentMethodDescription: {
-    fontSize: 12,
-    color: COLORS.grey,
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    lineHeight: 18,
   },
   radioButton: {
     width: 20,
@@ -706,14 +820,19 @@ const styles = StyleSheet.create({
   },
   paymentSummary: {
     backgroundColor: COLORS.surface,
-    padding: 16,
-    borderRadius: 12,
+    padding: SPACING.lg,
+    borderRadius: RADIUS.xl,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.md,
+    marginBottom: SPACING.lg,
   },
   paymentSummaryTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: COLORS.white,
-    marginBottom: 12,
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: SPACING.md,
+    letterSpacing: -0.3,
   },
   paymentItem: {
     flexDirection: 'row',
@@ -722,46 +841,69 @@ const styles = StyleSheet.create({
   },
   paymentItemName: {
     fontSize: 14,
-    color: COLORS.grey,
+    color: COLORS.textSecondary,
     flex: 1,
   },
   paymentItemPrice: {
     fontSize: 14,
-    color: COLORS.white,
+    color: COLORS.text,
+    fontWeight: '600',
   },
   paymentTotal: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginTop: 12,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.surfaceLight,
+    alignItems: 'center',
+    marginTop: SPACING.md,
+    paddingTop: SPACING.md,
+    borderTopWidth: 2,
+    borderTopColor: COLORS.border,
   },
   paymentTotalLabel: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: COLORS.white,
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+    letterSpacing: -0.3,
   },
   paymentTotalPrice: {
-    fontSize: 16,
-    fontWeight: 'bold',
+    fontSize: 22,
+    fontWeight: '800',
     color: COLORS.primary,
+    letterSpacing: -0.5,
   },
   modalBottom: {
-    paddingHorizontal: 20,
-    paddingVertical: 16,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    paddingBottom: Platform.OS === 'web' ? SPACING.md : SPACING.lg,
     borderTopWidth: 1,
-    borderTopColor: COLORS.surface,
+    borderTopColor: COLORS.border,
+    backgroundColor: COLORS.surface,
+    ...SHADOWS.lg,
   },
   confirmButton: {
     backgroundColor: COLORS.primary,
-    paddingVertical: 16,
-    borderRadius: 12,
+    paddingVertical: SPACING.md,
+    borderRadius: RADIUS.lg,
     alignItems: 'center',
+    ...SHADOWS.md,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s ease',
+        ':hover': {
+          backgroundColor: COLORS.primaryDark,
+          transform: 'translateY(-1px)',
+          ...SHADOWS.lg,
+        },
+        ':active': {
+          transform: 'translateY(0)',
+        },
+      },
+    }),
   },
   confirmButtonText: {
     fontSize: 16,
-    fontWeight: 'bold',
+    fontWeight: '700',
     color: COLORS.white,
+    letterSpacing: 0.3,
   },
 });

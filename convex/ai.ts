@@ -17,7 +17,42 @@ export const getUserConversations = query({
 export const getConversation = query({
   args: { conversationId: v.id("aiConversations") },
   handler: async (ctx, args) => {
-    return await ctx.db.get(args.conversationId);
+    const conversation = await ctx.db.get(args.conversationId);
+    if (!conversation) return null;
+
+    // Load recommendations for messages that have recommendation IDs in metadata
+    const messagesWithRecommendations = await Promise.all(
+      conversation.messages.map(async (msg) => {
+        if (msg.metadata?.recommendationIds && Array.isArray(msg.metadata.recommendationIds)) {
+          const recommendations = await Promise.all(
+            msg.metadata.recommendationIds.map(async (recId: any) => {
+              const rec = await ctx.db.get(recId);
+              if (!rec) return null;
+              return {
+                id: rec._id,
+                name: rec.name,
+                type: rec.type,
+                location: rec.location || '',
+                price: rec.price,
+                rating: rec.rating,
+                image: rec.image,
+                description: rec.description,
+              };
+            })
+          );
+          return {
+            ...msg,
+            recommendations: recommendations.filter((r) => r !== null),
+          };
+        }
+        return { ...msg, recommendations: [] };
+      })
+    );
+
+    return {
+      ...conversation,
+      messages: messagesWithRecommendations,
+    };
   },
 });
 

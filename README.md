@@ -65,32 +65,31 @@ npm install @google/generative-ai
 ```
 
 ### 3. Setup environment variables
-Tạo file `.env.local`:
+
+#### Frontend (.env.local)
+Tạo file `.env.local` trong root directory:
 ```env
 # Clerk Authentication
 EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=your_clerk_key
 
 # Convex Backend
-CONVEX_DEPLOYMENT=your_convex_deployment
-
-# External APIs
-# Google Gemini AI
-GEMINI_API_KEY=your_gemini_api_key
-
-# Amadeus Travel API
-AMADEUS_API_KEY=your_amadeus_key
-AMADEUS_API_SECRET=your_amadeus_secret
-
-# Foursquare Places API (Free tier: 1,000 requests/day, no credit card required)
-FOURSQUARE_API_KEY=your_foursquare_api_key_here
-
-# OpenWeatherMap API
-OPENWEATHER_API_KEY=your_openweather_key
-
-# Payment
-VNPAY_TMN_CODE=your_vnpay_tmn_code
-VNPAY_HASH_SECRET=your_vnpay_hash_secret
+EXPO_PUBLIC_CONVEX_URL=your_convex_deployment_url
 ```
+
+#### Backend (Convex Dashboard) ⚠️ QUAN TRỌNG
+**Các API keys phải được set trong Convex Dashboard**, không phải trong `.env.local`:
+
+1. Truy cập: https://dashboard.convex.dev → Chọn project → Settings → Environment Variables
+2. Set các variables sau:
+   - `GEMINI_API_KEY` - Lấy từ https://aistudio.google.com/apikey
+   - `AMADEUS_API_KEY` - (Optional) Cho hotel/flight search
+   - `AMADEUS_API_SECRET` - (Optional) Cho hotel/flight search
+   - `FOURSQUARE_API_KEY` - (Optional) Cho attractions/restaurants
+   - `OPENWEATHER_API_KEY` - (Optional) Cho weather info
+   - `VNPAY_TMN_CODE` - (Optional) Cho payment
+   - `VNPAY_HASH_SECRET` - (Optional) Cho payment
+
+**Xem chi tiết**: [CONVEX_ENV_SETUP.md](./CONVEX_ENV_SETUP.md)
 
 ### 4. Start development servers
 ```bash

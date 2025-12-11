@@ -1,4 +1,4 @@
-import { COLORS } from '@/constants/theme';
+import { COLORS, SPACING, RADIUS, SHADOWS } from '@/constants/theme';
 import { useUser, useAuth } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useSegments } from 'expo-router';
@@ -379,19 +379,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 40,
-    paddingVertical: 20,
+    paddingHorizontal: SPACING.xl,
+    paddingVertical: SPACING.lg,
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.surfaceLight,
+    borderBottomColor: COLORS.border,
     position: 'sticky',
     top: 0,
     zIndex: 100,
-    ...Platform.select({
-      web: {
-        boxShadow: '0 2px 12px rgba(0, 0, 0, 0.08)',
-      },
-    }),
+    ...SHADOWS.sm,
   },
   navLeft: {
     flexDirection: 'row',
@@ -591,16 +587,19 @@ const styles = StyleSheet.create({
   statItem: {
     flex: 1,
     backgroundColor: COLORS.surface,
-    padding: 24,
-    borderRadius: 16,
+    padding: SPACING.lg,
+    borderRadius: RADIUS.xl,
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.md,
     ...Platform.select({
       web: {
-        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)',
-        transition: 'all 0.2s',
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
         ':hover': {
-          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
-          transform: 'translateY(-2px)',
+          borderColor: COLORS.primaryLight,
+          ...SHADOWS.lg,
+          transform: 'translateY(-4px)',
         },
       },
     }),
@@ -633,15 +632,19 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
-    padding: 20,
-    borderRadius: 12,
-    marginBottom: 12,
+    padding: SPACING.lg,
+    borderRadius: RADIUS.lg,
+    marginBottom: SPACING.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.sm,
     ...Platform.select({
       web: {
-        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)',
-        transition: 'all 0.2s',
+        cursor: 'pointer',
+        transition: 'all 0.2s ease',
         ':hover': {
-          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
+          borderColor: COLORS.primaryLight,
+          ...SHADOWS.md,
           transform: 'translateX(4px)',
         },
       },
@@ -705,19 +708,23 @@ const styles = StyleSheet.create({
   },
   tripCard: {
     backgroundColor: COLORS.surface,
-    padding: 24,
-    borderRadius: 16,
-    marginBottom: 16,
+    padding: SPACING.lg,
+    borderRadius: RADIUS.xl,
+    marginBottom: SPACING.md,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.md,
     ...Platform.select({
       web: {
-        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)',
-        transition: 'all 0.2s',
+        cursor: 'pointer',
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
         ':hover': {
-          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
-          transform: 'translateY(-2px)',
+          borderColor: COLORS.primaryLight,
+          ...SHADOWS.lg,
+          transform: 'translateY(-4px)',
         },
       },
     }),

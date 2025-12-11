@@ -1,4 +1,4 @@
-import { COLORS } from '@/constants/theme';
+import { COLORS, SPACING, RADIUS, SHADOWS } from '@/constants/theme';
 import { useTripStore } from '@/store/useTripStore';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
@@ -300,7 +300,7 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
         <ImageBackground 
           source={{ uri: heroBackgroundImage }}
           style={styles.heroSection}
-          imageStyle={styles.heroBackgroundImage}
+          resizeMode="cover"
         >
           <View style={styles.heroOverlay} />
           <View style={styles.heroContent}>
@@ -820,7 +820,7 @@ export default function HomeWeb({ user, convexUser, trips }: HomeWebProps) {
                 <ImageBackground 
                   source={{ uri: destination.image }}
                   style={styles.dealImage}
-                  imageStyle={styles.dealImageStyle}
+                  resizeMode="cover"
                 >
                   <View style={styles.dealImageOverlay} />
                 </ImageBackground>
@@ -900,19 +900,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 40,
-    paddingVertical: 20,
+    paddingHorizontal: SPACING.xl,
+    paddingVertical: SPACING.lg,
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.surfaceLight,
+    borderBottomColor: COLORS.border,
     position: 'sticky',
     top: 0,
     zIndex: 100,
-    ...Platform.select({
-      web: {
-        boxShadow: '0 2px 12px rgba(0, 0, 0, 0.08)',
-      },
-    }),
+    ...SHADOWS.sm,
   },
   navLeft: {
     flexDirection: 'row',
@@ -951,7 +947,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     ...Platform.select({
       web: {
-        transition: 'color 0.2s',
+        transition: 'color 0.2s ease',
         ':hover': {
           color: COLORS.primary,
         },
@@ -961,6 +957,21 @@ const styles = StyleSheet.create({
   navLinkTextActive: {
     color: COLORS.primary,
     fontWeight: '700',
+    position: 'relative',
+    ...Platform.select({
+      web: {
+        '::after': {
+          content: '""',
+          position: 'absolute',
+          bottom: -8,
+          left: 0,
+          right: 0,
+          height: 2,
+          backgroundColor: COLORS.primary,
+          borderRadius: 2,
+        },
+      },
+    }),
   },
   navRight: {
     flexDirection: 'row',
@@ -1079,9 +1090,6 @@ const styles = StyleSheet.create({
         overflow: 'visible',
       },
     }),
-  },
-  heroBackgroundImage: {
-    resizeMode: 'cover',
   },
   heroOverlay: {
     position: 'absolute',
@@ -1473,18 +1481,21 @@ const styles = StyleSheet.create({
     minWidth: 360,
     maxWidth: 420,
     backgroundColor: COLORS.surface,
-    borderRadius: 20,
+    borderRadius: RADIUS.xl,
     overflow: 'hidden',
     display: 'flex',
     flexDirection: 'column',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.md,
     ...Platform.select({
       web: {
-        boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)',
         cursor: 'pointer',
-        transition: 'all 0.3s',
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
         ':hover': {
           transform: 'translateY(-8px)',
-          boxShadow: '0 12px 32px rgba(0, 0, 0, 0.15)',
+          ...SHADOWS.xl,
+          borderColor: COLORS.primaryLight,
         },
       },
     }),
@@ -1525,9 +1536,6 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 220,
     overflow: 'hidden',
-  },
-  dealImageStyle: {
-    resizeMode: 'cover',
   },
   dealImageOverlay: {
     position: 'absolute',
@@ -1634,15 +1642,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
     backgroundColor: COLORS.primary,
-    paddingVertical: 14,
-    borderRadius: 12,
+    paddingVertical: SPACING.md,
+    borderRadius: RADIUS.lg,
+    ...SHADOWS.sm,
     ...Platform.select({
       web: {
         cursor: 'pointer',
-        transition: 'all 0.2s',
+        transition: 'all 0.2s ease',
         ':hover': {
-          backgroundColor: '#0C94C7',
-          transform: 'scale(1.02)',
+          backgroundColor: COLORS.primaryDark,
+          transform: 'translateY(-1px)',
+          ...SHADOWS.md,
+        },
+        ':active': {
+          transform: 'translateY(0)',
         },
       },
     }),

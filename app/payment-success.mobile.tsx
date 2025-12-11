@@ -1,7 +1,7 @@
 import { COLORS } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ScrollView,
   StyleSheet,
@@ -9,7 +9,11 @@ import {
   TouchableOpacity,
   View,
   SafeAreaView,
+  ActivityIndicator,
 } from 'react-native';
+import { useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
+import { Id } from '@/convex/_generated/dataModel';
 import SuccessIcon from '@/components/payment/success-icon';
 import BookingSummary from '@/components/payment/booking-summary';
 import NavigationActions from '@/components/payment/navigation-actions';
@@ -54,7 +58,59 @@ export default function PaymentSuccessMobile({
   status,
 }: PaymentSuccessMobileProps) {
   const router = useRouter();
-  const bookingData = getMockBookingData(bookingId);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Load real booking and payment data from Convex
+  const booking = useQuery(
+    api.bookings.getBooking,
+    bookingId ? { bookingId: bookingId as Id<'bookings'> } : 'skip'
+  );
+
+  const payment = useQuery(
+    api.payments.getPayment,
+    paymentId ? { paymentId: paymentId as Id<'payments'> } : 'skip'
+  );
+
+  useEffect(() => {
+    if (booking !== undefined && payment !== undefined) {
+      setIsLoading(false);
+    }
+  }, [booking, payment]);
+
+  // Transform booking data for BookingSummary component
+  const bookingData = booking ? {
+    bookingId: booking._id,
+    items: [{
+      id: booking._id,
+      name: booking.name,
+      type: booking.type,
+      location: booking.location.name,
+      price: booking.price,
+      quantity: booking.guests || 1,
+      checkIn: booking.checkIn,
+      checkOut: booking.checkOut,
+      guests: booking.guests,
+    }],
+    subtotal: booking.price,
+    taxes: 0,
+    fees: 0,
+    discount: 0,
+    total: booking.price,
+    paymentMethod: payment?.paymentMethod || 'VNPay',
+    paymentId: payment?._id || paymentId,
+    bookingDate: new Date(booking.createdAt).toISOString(),
+  } : getMockBookingData(bookingId);
+
+  if (isLoading) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={COLORS.primary} />
+          <Text style={styles.loadingText}>Đang tải thông tin...</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   if (status !== 'success') {
     return (
@@ -112,7 +168,7 @@ export default function PaymentSuccessMobile({
           />
 
           {/* Navigation Actions */}
-          <NavigationActions tripId="trip-123" />
+          <NavigationActions tripId={booking?.tripId || undefined} />
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -186,6 +242,16 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     lineHeight: 22,
     marginBottom: 24,
+  },
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  loadingText: {
+    marginTop: 16,
+    fontSize: 16,
+    color: COLORS.textSecondary,
   },
 });
 

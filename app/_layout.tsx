@@ -16,7 +16,37 @@ import { useColorScheme } from '@/hooks/use-color-scheme';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 
 // Handle global errors (like fontfaceobserver timeout) - XỬ LÝ TRIỆT ĐỂ
+// Suppress development warnings (Clerk/Convex/Browser) - chỉ là warnings, không ảnh hưởng chức năng
 if (Platform.OS === 'web' && typeof window !== 'undefined') {
+  // Suppress warnings in console
+  const originalWarn = console.warn;
+  console.warn = function(...args: any[]) {
+    const message = args[0]?.toString() || '';
+    // Ignore third-party cookie warnings (from browser)
+    if (message.includes('Third-party cookie') || message.includes('third-party cookie')) {
+      return; // Suppress this warning
+    }
+    // Ignore Clerk development keys warning
+    if (message.includes('Clerk has been loaded with development keys') || 
+        message.includes('development keys') && message.includes('Clerk')) {
+      return; // Suppress this warning
+    }
+    originalWarn.apply(console, args);
+  };
+  
+  // Suppress browser console warnings about third-party cookies
+  // These come from the browser itself, not from console.warn
+  if (typeof window !== 'undefined' && window.console) {
+    const originalError = console.error;
+    console.error = function(...args: any[]) {
+      const message = args[0]?.toString() || '';
+      // Ignore third-party cookie errors from browser
+      if (message.includes('Third-party cookie') || message.includes('third-party cookie')) {
+        return; // Suppress this error
+      }
+      originalError.apply(console, args);
+    };
+  }
   // CÁCH 0: Mock fontfaceobserver ngay từ đầu để nó không throw error
   try {
     // Mock FontFaceObserver constructor và methods

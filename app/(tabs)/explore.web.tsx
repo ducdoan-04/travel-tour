@@ -1,4 +1,4 @@
-import { COLORS } from '@/constants/theme';
+import { COLORS, SPACING, RADIUS, SHADOWS } from '@/constants/theme';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useSegments } from 'expo-router';
@@ -142,7 +142,7 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
 
   const renderSearchResult = ({ item }: { item: SearchResult }) => (
     <TouchableOpacity style={styles.resultCard}>
-      <Image source={{ uri: item.image }} style={styles.resultImage} />
+      <Image source={{ uri: item.image }} style={styles.resultImage} resizeMode="cover" />
       <View style={styles.resultInfo}>
         <View style={styles.resultHeader}>
           <View>
@@ -323,7 +323,7 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
                     handleSearch();
                   }}
                 >
-                  <Image source={{ uri: destination.image }} style={styles.destinationImage} />
+                  <Image source={{ uri: destination.image }} style={styles.destinationImage} resizeMode="cover" />
                   <View style={styles.destinationOverlay} />
                   <Text style={styles.destinationName}>{destination.name}</Text>
                 </TouchableOpacity>
@@ -529,15 +529,21 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.white,
-    paddingHorizontal: 24,
-    paddingVertical: 20,
-    borderRadius: 16,
-    gap: 16,
-    borderWidth: 0,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.lg,
+    borderRadius: RADIUS.xl,
+    gap: SPACING.md,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    ...SHADOWS.lg,
     ...Platform.select({
       web: {
-        boxShadow: '0 4px 20px rgba(0, 0, 0, 0.1)',
         outline: 'none',
+        transition: 'all 0.2s ease',
+        ':focus-within': {
+          borderColor: COLORS.primary,
+          boxShadow: `0 0 0 4px ${COLORS.primary}15`,
+        },
       },
     }),
   },
@@ -558,17 +564,23 @@ const styles = StyleSheet.create({
   },
   searchButton: {
     backgroundColor: COLORS.primary,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 12,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    borderRadius: RADIUS.lg,
     justifyContent: 'center',
     alignItems: 'center',
+    ...SHADOWS.sm,
     ...Platform.select({
       web: {
         cursor: 'pointer',
-        transition: 'all 0.2s',
+        transition: 'all 0.2s ease',
         ':hover': {
-          backgroundColor: '#0C94C7',
+          backgroundColor: COLORS.primaryDark,
+          transform: 'translateY(-1px)',
+          ...SHADOWS.md,
+        },
+        ':active': {
+          transform: 'translateY(0)',
         },
       },
     }),
@@ -591,26 +603,32 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.white,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 24,
-    gap: 8,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    borderRadius: RADIUS.full,
+    gap: SPACING.sm,
+    borderWidth: 2,
+    borderColor: COLORS.border,
     ...Platform.select({
       web: {
         cursor: 'pointer',
-        transition: 'all 0.2s',
+        transition: 'all 0.2s ease',
         ':hover': {
           backgroundColor: COLORS.surfaceLight,
+          borderColor: COLORS.primaryLight,
         },
       },
     }),
   },
   filterChipActive: {
     backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+    ...SHADOWS.sm,
     ...Platform.select({
       web: {
         ':hover': {
-          backgroundColor: '#0C94C7',
+          backgroundColor: COLORS.primaryDark,
+          ...SHADOWS.md,
         },
       },
     }),
@@ -644,17 +662,18 @@ const styles = StyleSheet.create({
   destinationCard: {
     width: 280,
     height: 200,
-    borderRadius: 16,
-    marginRight: 20,
+    borderRadius: RADIUS.xl,
+    marginRight: SPACING.lg,
     overflow: 'hidden',
     position: 'relative',
+    ...SHADOWS.md,
     ...Platform.select({
       web: {
         cursor: 'pointer',
-        transition: 'all 0.3s',
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
         ':hover': {
-          transform: 'translateY(-4px)',
-          boxShadow: '0 12px 24px rgba(0, 0, 0, 0.15)',
+          transform: 'translateY(-6px) scale(1.02)',
+          ...SHADOWS.xl,
         },
       },
     }),
@@ -662,7 +681,6 @@ const styles = StyleSheet.create({
   destinationImage: {
     width: '100%',
     height: '100%',
-    resizeMode: 'cover',
   },
   destinationOverlay: {
     position: 'absolute',
@@ -685,17 +703,21 @@ const styles = StyleSheet.create({
   },
   resultCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 16,
-    marginBottom: 20,
+    borderRadius: RADIUS.xl,
+    marginBottom: SPACING.lg,
     overflow: 'hidden',
     flexDirection: 'row',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.md,
     ...Platform.select({
       web: {
         cursor: 'pointer',
-        transition: 'all 0.2s',
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
         ':hover': {
-          transform: 'translateY(-2px)',
-          boxShadow: '0 8px 16px rgba(0, 0, 0, 0.1)',
+          transform: 'translateY(-4px)',
+          borderColor: COLORS.primaryLight,
+          ...SHADOWS.lg,
         },
       },
     }),
@@ -703,7 +725,6 @@ const styles = StyleSheet.create({
   resultImage: {
     width: 200,
     height: 160,
-    resizeMode: 'cover',
   },
   resultInfo: {
     flex: 1,

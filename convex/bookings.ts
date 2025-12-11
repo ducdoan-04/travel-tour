@@ -4,7 +4,7 @@ import { mutation, query } from "./_generated/server";
 // Tạo booking mới
 export const createBooking = mutation({
   args: {
-    tripId: v.id("trips"),
+    tripId: v.optional(v.id("trips")),
     userId: v.id("users"),
     type: v.union(
       v.literal("hotel"),
@@ -33,7 +33,7 @@ export const createBooking = mutation({
   },
   handler: async (ctx, args) => {
     const bookingId = await ctx.db.insert("bookings", {
-      tripId: args.tripId,
+      ...(args.tripId && { tripId: args.tripId }),
       userId: args.userId,
       type: args.type,
       provider: args.provider,

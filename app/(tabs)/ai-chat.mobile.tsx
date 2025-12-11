@@ -19,13 +19,14 @@ import { useAction, useMutation, useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
 import { Id } from 'convex/values';
 import ChatMessage from '@/components/ai/chat-message';
-import RecommendationCard from '@/components/ai/recommendation-card';
+import RecommendationsList from '@/components/ai/recommendations-list';
 import QuickActions from '@/components/ai/quick-actions';
 import QuickSuggestions from '@/components/ai/quick-suggestions';
 
 interface AIChatMobileProps {
   user: User | null | undefined;
   convexUser: any;
+  isSignedIn: boolean;
 }
 
 interface Message {
@@ -67,6 +68,13 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
   // Convex hooks
   const sendMessage = useAction(api.aiActions.sendMessage);
   const createConversation = useMutation(api.ai.createConversation);
+  const updateItinerary = useMutation(api.trips.updateItinerary);
+  const createTrip = useMutation(api.trips.createTrip);
+  
+  // Get user trips for adding recommendations
+  const userTrips = useQuery(api.trips.getUserTrips, 
+    convexUser?._id ? { userId: convexUser._id } : "skip"
+  );
   const getUserConversations = useQuery(
     api.ai.getUserConversations,
     convexUser?._id ? { userId: convexUser._id } : 'skip'
@@ -124,13 +132,51 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
   }, [messages, isTyping]);
 
   const handleSendMessage = async () => {
-    if (!inputText.trim() || !convexUser?._id) {
+    if (!inputText.trim()) {
+      return;
+    }
+
+    if (!user) {
       Alert.alert('Lỗi', 'Vui lòng đăng nhập để sử dụng AI chat');
       return;
     }
 
+    if (!convexUser?._id) {
+      if (convexUser === null) {
+        // User đang được tạo tự động
+        Alert.alert('Đang xử lý...', 'Đang tạo tài khoản của bạn. Vui lòng đợi vài giây rồi thử lại.');
+        return;
+      } else if (convexUser === undefined) {
+        // Đang loading
+        Alert.alert('Đang tải...', 'Đang tải thông tin tài khoản. Vui lòng đợi...');
+        return;
+      } else {
+        Alert.alert('Lỗi', 'Không thể tìm thấy tài khoản. Vui lòng đăng nhập lại.');
+        return;
+      }
+    }
+
     const messageText = inputText.trim();
+    const messageId = `msg-${Date.now()}`;
+    
+    // Clear input immediately
     setInputText('');
+    
+    // Add user message to UI immediately (before API call)
+    const userMessage: Message = {
+      id: `${messageId}-user`,
+      text: messageText,
+      isUser: true,
+      timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+    };
+    setMessages((prev) => [...prev, userMessage]);
+    
+    // Scroll to show user message
+    setTimeout(() => {
+      scrollViewRef.current?.scrollToEnd({ animated: true });
+    }, 100);
+    
+    // Show typing indicator
     setIsTyping(true);
 
     try {
@@ -151,16 +197,9 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
         userId: convexUser._id as Id<'users'>,
       });
 
-      // Add user message and AI response to local state
-      const userMessage: Message = {
-        id: `msg-${Date.now()}-user`,
-        text: messageText,
-        isUser: true,
-        timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-      };
-
+      // Add AI response to local state
       const aiMessage: Message = {
-        id: `msg-${Date.now()}-ai`,
+        id: `${messageId}-ai`,
         text: response.message.text,
         isUser: false,
         timestamp: new Date(response.message.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
@@ -176,8 +215,29 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
         })),
       };
 
-      setMessages((prev) => [...prev, userMessage, aiMessage]);
+      setMessages((prev) => [...prev, aiMessage]);
+      
+      // Scroll to show AI response
+      setTimeout(() => {
+        scrollViewRef.current?.scrollToEnd({ animated: true });
+      }, 100);
     } catch (error: any) {
+      console.error('Error sending message:', error);
+      
+      // Add error message to chat
+      const errorMessage: Message = {
+        id: `${messageId}-error`,
+        text: `Xin lỗi, đã xảy ra lỗi: ${error.message || 'Không thể gửi tin nhắn. Vui lòng thử lại.'}`,
+        isUser: false,
+        timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, errorMessage]);
+      
+      // Scroll to show error message
+      setTimeout(() => {
+        scrollViewRef.current?.scrollToEnd({ animated: true });
+      }, 100);
+      
       Alert.alert('Lỗi', error.message || 'Không thể gửi tin nhắn. Vui lòng thử lại.');
     } finally {
       setIsTyping(false);
@@ -186,6 +246,150 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
 
   const handleSelectSuggestion = (suggestion: string) => {
     setInputText(suggestion);
+  };
+
+  const handleAddToTrip = async (recommendation: Recommendation) => {
+    if (!convexUser?._id) {
+      Alert.alert('Lỗi', 'Vui lòng đăng nhập để thêm vào chuyến đi');
+      return;
+    }
+
+    // Get available trips
+    const trips = userTrips || [];
+    
+    if (trips.length === 0) {
+      // No trips, ask to create new one
+      Alert.alert(
+        'Thêm vào chuyến đi',
+        'Bạn chưa có chuyến đi nào. Bạn có muốn tạo chuyến đi mới không?',
+        [
+          {
+            text: 'Hủy',
+            style: 'cancel',
+          },
+          {
+            text: 'Tạo chuyến đi mới',
+            onPress: () => {
+              router.push('/(tabs)/planning');
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    // Show trip selection
+    const tripOptions = trips.map(trip => ({
+      text: `${trip.title} - ${trip.destination}`,
+      onPress: async () => {
+        try {
+          await addRecommendationToTrip(recommendation, trip._id);
+          Alert.alert('Thành công', `Đã thêm "${recommendation.name}" vào chuyến đi "${trip.title}"`);
+        } catch (error: any) {
+          console.error('Error adding to trip:', error);
+          Alert.alert('Lỗi', error.message || 'Không thể thêm vào chuyến đi. Vui lòng thử lại.');
+        }
+      },
+    }));
+
+    Alert.alert(
+      'Thêm vào chuyến đi',
+      `Chọn chuyến đi để thêm "${recommendation.name}":`,
+      [
+        {
+          text: 'Hủy',
+          style: 'cancel',
+        },
+        ...tripOptions,
+        {
+          text: 'Tạo chuyến đi mới',
+          onPress: () => {
+            router.push('/(tabs)/planning');
+          },
+        },
+      ]
+    );
+  };
+
+  const addRecommendationToTrip = async (recommendation: Recommendation, tripId: Id<'trips'>) => {
+    // Get current trip
+    const trip = userTrips?.find(t => t._id === tripId);
+    if (!trip) {
+      throw new Error('Không tìm thấy chuyến đi');
+    }
+
+    // Get or create itinerary
+    let itinerary = trip.itinerary || [];
+    
+    // If no itinerary, create default days from startDate to endDate
+    if (itinerary.length === 0 && trip.startDate && trip.endDate) {
+      const start = new Date(trip.startDate);
+      const end = new Date(trip.endDate);
+      const days: any[] = [];
+      
+      let currentDate = new Date(start);
+      let dayNumber = 1;
+      
+      while (currentDate <= end) {
+        days.push({
+          day: dayNumber,
+          date: currentDate.toISOString().split('T')[0],
+          activities: [],
+        });
+        currentDate.setDate(currentDate.getDate() + 1);
+        dayNumber++;
+      }
+      
+      itinerary = days;
+    }
+
+    // Add activity to first day (or user can move it later)
+    if (itinerary.length > 0) {
+      const firstDay = itinerary[0];
+      const newActivity = {
+        id: `activity_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+        name: recommendation.name,
+        type: recommendation.type,
+        location: {
+          name: recommendation.location,
+          address: recommendation.location,
+          coordinates: {
+            lat: 0,
+            lng: 0,
+          },
+        },
+        time: '09:00', // Default time
+        duration: recommendation.type === 'hotel' ? 1440 : 120, // Hotel: 24h, others: 2h
+        cost: recommendation.price,
+        description: recommendation.description,
+        image: recommendation.image,
+      };
+
+      firstDay.activities.push(newActivity);
+      
+      // Update itinerary
+      await updateItinerary({
+        tripId,
+        itinerary,
+      });
+    } else {
+      throw new Error('Chuyến đi chưa có lịch trình. Vui lòng tạo lịch trình trước.');
+    }
+  };
+
+  const handleBook = (recommendation: Recommendation) => {
+    // Navigate to booking screen with recommendation data
+    const params = new URLSearchParams({
+      name: recommendation.name,
+      type: recommendation.type,
+      location: recommendation.location,
+      price: recommendation.price?.toString() || '',
+      rating: recommendation.rating?.toString() || '',
+      image: recommendation.image || '',
+      description: recommendation.description || '',
+    });
+    
+    router.push(`/booking?${params.toString()}`);
   };
 
   const handleNewChat = () => {
@@ -268,23 +472,12 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
                 timestamp={message.timestamp}
               />
               {message.recommendations && message.recommendations.length > 0 && (
-                <View style={styles.recommendationsContainer}>
-                  {message.recommendations.map((rec) => (
-                    <RecommendationCard
-                      key={rec.id}
-                      id={rec.id}
-                      name={rec.name}
-                      type={rec.type}
-                      location={rec.location}
-                      price={rec.price}
-                      rating={rec.rating}
-                      description={rec.description}
-                      onPress={() => router.push(`/item-details?id=${rec.id}&type=${rec.type}`)}
-                      onAddToTrip={() => console.log('Add to trip', rec.id)}
-                      onBook={() => router.push(`/booking?itemId=${rec.id}&type=${rec.type}`)}
-                    />
-                  ))}
-                </View>
+                <RecommendationsList
+                  recommendations={message.recommendations}
+                  onPress={(rec) => router.push(`/item-details?id=${rec.id}&type=${rec.type}`)}
+                  onAddToTrip={(rec) => handleAddToTrip(rec)}
+                  onBook={(rec) => handleBook(rec)}
+                />
               )}
               {message.isUser === false && message.recommendations && (
                 <QuickActions actions={quickActions} />
@@ -422,11 +615,6 @@ const styles = StyleSheet.create({
   },
   messagesContent: {
     paddingVertical: 16,
-  },
-  recommendationsContainer: {
-    paddingHorizontal: 16,
-    marginTop: 8,
-    marginBottom: 16,
   },
   typingContainer: {
     flexDirection: 'row',

@@ -1,4 +1,4 @@
-import { COLORS } from '@/constants/theme';
+import { COLORS, SPACING, RADIUS, SHADOWS } from '@/constants/theme';
 import { useTripStore } from '@/store/useTripStore';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,7 +14,11 @@ import {
   View, 
   Platform,
   Image,
+  Alert,
 } from 'react-native';
+import { useMutation, useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
+import { Id } from '@/convex/_generated/dataModel';
 
 interface PlanningWebProps {
   user: User | null | undefined;
@@ -41,10 +45,51 @@ interface DayPlan {
 export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
   const router = useRouter();
   const segments = useSegments();
-  const { currentTrip } = useTripStore();
+  const { currentTrip, setTrips, setCurrentTrip, addTrip, updateTrip } = useTripStore();
+  
+  // Convex mutations
+  const createTripMutation = useMutation(api.trips.createTrip);
+  const updateItineraryMutation = useMutation(api.trips.updateItinerary);
+  
+  // Load trips từ Convex
+  const trips = useQuery(
+    api.trips.getUserTrips,
+    convexUser?._id ? { userId: convexUser._id } : "skip"
+  );
+
+  // Update trips trong store khi có data mới
+  useEffect(() => {
+    if (trips) {
+      setTrips(trips);
+      // Set currentTrip nếu chưa có hoặc currentTrip không còn trong list
+      if (!currentTrip && trips.length > 0) {
+        setCurrentTrip(trips[0]);
+      } else if (currentTrip && !trips.find(t => t._id === currentTrip._id)) {
+        // Nếu currentTrip không còn trong list, set trip đầu tiên
+        setCurrentTrip(trips.length > 0 ? trips[0] : null);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trips]);
+
+  // Subscribe to currentTrip changes (real-time)
+  const currentTripData = useQuery(
+    api.trips.getTrip,
+    currentTrip?._id ? { tripId: currentTrip._id } : "skip"
+  );
+
+  // Update currentTrip trong store khi có update real-time
+  useEffect(() => {
+    if (currentTripData && currentTrip && currentTripData._id === currentTrip._id) {
+      updateTrip(currentTrip._id, currentTripData);
+      setCurrentTrip(currentTripData);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTripData]);
   
   const currentRoute = segments[segments.length - 1] || 'planning';
   const [showCreateTrip, setShowCreateTrip] = useState(false);
+  const [isCreatingTrip, setIsCreatingTrip] = useState(false);
   const [newTrip, setNewTrip] = useState({
     title: '',
     destination: '',
@@ -55,6 +100,7 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
 
   const [selectedDay, setSelectedDay] = useState<number>(1);
   const [showAddActivity, setShowAddActivity] = useState(false);
+  const [isAddingActivity, setIsAddingActivity] = useState(false);
   const [newActivity, setNewActivity] = useState({
     name: '',
     type: 'attraction' as Activity['type'],
@@ -91,60 +137,39 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
     }
   }, []);
 
-  // Mock itinerary data
-  const mockItinerary: DayPlan[] = [
-    {
-      day: 1,
-      date: '2024-01-15',
-      activities: [
-        {
-          id: '1',
-          name: 'Check-in khách sạn',
-          type: 'hotel',
-          location: 'InterContinental Đà Nẵng',
-          time: '14:00',
-          duration: 60,
-          cost: 2500000,
-          description: 'Nhận phòng và nghỉ ngơi'
-        },
-        {
-          id: '2',
-          name: 'Tham quan Bà Nà Hills',
-          type: 'attraction',
-          location: 'Bà Nà Hills',
-          time: '16:00',
-          duration: 180,
-          cost: 800000,
-          description: 'Cầu Vàng và khu vui chơi'
-        }
-      ]
-    },
-    {
-      day: 2,
-      date: '2024-01-16',
-      activities: [
-        {
-          id: '3',
-          name: 'Bãi biển Mỹ Khê',
-          type: 'attraction',
-          location: 'Bãi biển Mỹ Khê',
-          time: '08:00',
-          duration: 240,
-          description: 'Tắm biển và thư giãn'
-        },
-        {
-          id: '4',
-          name: 'Ăn trưa hải sản',
-          type: 'restaurant',
-          location: 'Nhà hàng Hải Sản Mỹ Khê',
-          time: '12:00',
-          duration: 90,
-          cost: 500000,
-          description: 'Hải sản tươi ngon'
-        }
-      ]
+  // Tính toán itinerary từ currentTrip
+  const getItinerary = (): DayPlan[] => {
+    if (!currentTrip || !currentTrip.itinerary || currentTrip.itinerary.length === 0) {
+      // Nếu chưa có itinerary, tạo từ startDate và endDate
+      if (!currentTrip?.startDate || !currentTrip?.endDate) {
+        return [];
+      }
+      
+      const start = new Date(currentTrip.startDate);
+      const end = new Date(currentTrip.endDate);
+      const days: DayPlan[] = [];
+      
+      let currentDate = new Date(start);
+      let dayNumber = 1;
+      
+      while (currentDate <= end) {
+        days.push({
+          day: dayNumber,
+          date: currentDate.toISOString().split('T')[0],
+          activities: [],
+        });
+        currentDate.setDate(currentDate.getDate() + 1);
+        dayNumber++;
+      }
+      
+      return days;
     }
-  ];
+    
+    // Return itinerary từ currentTrip
+    return currentTrip.itinerary as DayPlan[];
+  };
+
+  const itinerary = getItinerary();
 
   const activityTypes = [
     { id: 'attraction', name: 'Điểm tham quan', icon: '🏛️' },
@@ -153,16 +178,166 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
     { id: 'transport', name: 'Di chuyển', icon: '🚗' },
   ];
 
-  const handleCreateTrip = () => {
-    // Logic tạo trip mới
-    setShowCreateTrip(false);
-    setNewTrip({ title: '', destination: '', startDate: '', endDate: '', budget: '' });
+  const handleCreateTrip = async () => {
+    // Validation
+    if (!newTrip.title.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập tên chuyến đi');
+      return;
+    }
+    if (!newTrip.destination.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập điểm đến');
+      return;
+    }
+    if (!newTrip.startDate) {
+      Alert.alert('Lỗi', 'Vui lòng chọn ngày bắt đầu');
+      return;
+    }
+    if (!newTrip.endDate) {
+      Alert.alert('Lỗi', 'Vui lòng chọn ngày kết thúc');
+      return;
+    }
+    if (new Date(newTrip.startDate) > new Date(newTrip.endDate)) {
+      Alert.alert('Lỗi', 'Ngày kết thúc phải sau ngày bắt đầu');
+      return;
+    }
+    if (!newTrip.budget || parseFloat(newTrip.budget) <= 0) {
+      Alert.alert('Lỗi', 'Vui lòng nhập ngân sách hợp lệ');
+      return;
+    }
+    if (!convexUser?._id) {
+      Alert.alert('Lỗi', 'Không tìm thấy thông tin người dùng');
+      return;
+    }
+
+    try {
+      setIsCreatingTrip(true);
+      
+      // Tạo itinerary rỗng cho các ngày
+      const start = new Date(newTrip.startDate);
+      const end = new Date(newTrip.endDate);
+      const days: DayPlan[] = [];
+      
+      let currentDate = new Date(start);
+      let dayNumber = 1;
+      
+      while (currentDate <= end) {
+        days.push({
+          day: dayNumber,
+          date: currentDate.toISOString().split('T')[0],
+          activities: [],
+        });
+        currentDate.setDate(currentDate.getDate() + 1);
+        dayNumber++;
+      }
+
+      // Gọi mutation
+      const tripId = await createTripMutation({
+        userId: convexUser._id,
+        title: newTrip.title.trim(),
+        destination: newTrip.destination.trim(),
+        startDate: newTrip.startDate,
+        endDate: newTrip.endDate,
+        budget: parseFloat(newTrip.budget),
+      });
+
+      // Reset form
+      setShowCreateTrip(false);
+      setNewTrip({ title: '', destination: '', startDate: '', endDate: '', budget: '' });
+      
+      // Trips sẽ được update tự động qua real-time subscription
+      Alert.alert('Thành công', 'Chuyến đi đã được tạo');
+    } catch (error) {
+      console.error('Error creating trip:', error);
+      Alert.alert('Lỗi', 'Không thể tạo chuyến đi. Vui lòng thử lại.');
+    } finally {
+      setIsCreatingTrip(false);
+    }
   };
 
-  const handleAddActivity = () => {
-    // Logic thêm activity
-    setShowAddActivity(false);
-    setNewActivity({ name: '', type: 'attraction', location: '', time: '', duration: '', cost: '', description: '' });
+  const handleAddActivity = async () => {
+    if (!currentTrip) {
+      Alert.alert('Lỗi', 'Vui lòng chọn chuyến đi trước');
+      return;
+    }
+
+    // Validation
+    if (!newActivity.name.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập tên hoạt động');
+      return;
+    }
+    if (!newActivity.location.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập địa điểm');
+      return;
+    }
+    if (!newActivity.time.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập thời gian');
+      return;
+    }
+    if (!newActivity.duration || parseInt(newActivity.duration) <= 0) {
+      Alert.alert('Lỗi', 'Vui lòng nhập thời lượng hợp lệ');
+      return;
+    }
+
+    try {
+      setIsAddingActivity(true);
+
+      // Lấy itinerary hiện tại
+      const currentItinerary = getItinerary();
+      
+      // Tìm day được chọn
+      const selectedDayData = currentItinerary.find(d => d.day === selectedDay);
+      if (!selectedDayData) {
+        Alert.alert('Lỗi', 'Không tìm thấy ngày được chọn');
+        return;
+      }
+
+      // Tạo activity mới
+      const newActivityData = {
+        id: `activity_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+        name: newActivity.name.trim(),
+        type: newActivity.type,
+        location: {
+          name: newActivity.location.trim(),
+          address: newActivity.location.trim(),
+          coordinates: {
+            lat: 0, // TODO: Get from geocoding
+            lng: 0,
+          },
+        },
+        time: newActivity.time.trim(),
+        duration: parseInt(newActivity.duration),
+        cost: newActivity.cost ? parseFloat(newActivity.cost) : undefined,
+        description: newActivity.description.trim() || undefined,
+      };
+
+      // Thêm activity vào day
+      const updatedItinerary = currentItinerary.map(day => {
+        if (day.day === selectedDay) {
+          return {
+            ...day,
+            activities: [...day.activities, newActivityData],
+          };
+        }
+        return day;
+      });
+
+      // Update itinerary trong Convex
+      await updateItineraryMutation({
+        tripId: currentTrip._id,
+        itinerary: updatedItinerary,
+      });
+
+      // Reset form
+      setShowAddActivity(false);
+      setNewActivity({ name: '', type: 'attraction', location: '', time: '', duration: '', cost: '', description: '' });
+      
+      // Itinerary sẽ được update tự động qua real-time subscription
+    } catch (error) {
+      console.error('Error adding activity:', error);
+      Alert.alert('Lỗi', 'Không thể thêm hoạt động. Vui lòng thử lại.');
+    } finally {
+      setIsAddingActivity(false);
+    }
   };
 
   const getActivityIcon = (type: Activity['type']) => {
@@ -327,7 +502,7 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
 
               {/* Day Tabs */}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dayTabs}>
-                {mockItinerary.map((day) => (
+                {itinerary.map((day) => (
                   <TouchableOpacity
                     key={day.day}
                     style={[
@@ -367,7 +542,7 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
                   </TouchableOpacity>
                 </View>
 
-                {mockItinerary[selectedDay - 1]?.activities.map((activity) => (
+                {itinerary[selectedDay - 1]?.activities.map((activity) => (
                   <View key={activity.id} style={styles.activityCard}>
                     <View style={styles.activityHeader}>
                       <View style={[styles.activityIcon, { backgroundColor: getActivityColor(activity.type) + '20' }]}>
@@ -375,7 +550,9 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
                       </View>
                       <View style={styles.activityInfo}>
                         <Text style={styles.activityName}>{activity.name}</Text>
-                        <Text style={styles.activityLocation}>{activity.location}</Text>
+                        <Text style={styles.activityLocation}>
+                      {typeof activity.location === 'string' ? activity.location : activity.location?.name || 'N/A'}
+                    </Text>
                         <Text style={styles.activityTime}>
                           {activity.time} • {activity.duration} phút
                         </Text>
@@ -390,11 +567,56 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
                       <Text style={styles.activityDescription}>{activity.description}</Text>
                     )}
                     <View style={styles.activityActions}>
-                      <TouchableOpacity style={styles.actionButton}>
+                      <TouchableOpacity 
+                        style={styles.actionButton}
+                        onPress={() => {
+                          // TODO: Implement edit activity
+                          Alert.alert('Thông báo', 'Tính năng sửa hoạt động đang được phát triển');
+                        }}
+                      >
                         <Ionicons name="create-outline" size={16} color={COLORS.primary} />
                         <Text style={styles.actionText}>Sửa</Text>
                       </TouchableOpacity>
-                      <TouchableOpacity style={styles.actionButton}>
+                      <TouchableOpacity 
+                        style={styles.actionButton}
+                        onPress={async () => {
+                          if (!currentTrip) return;
+                          
+                          Alert.alert(
+                            'Xác nhận',
+                            'Bạn có chắc chắn muốn xóa hoạt động này?',
+                            [
+                              { text: 'Hủy', style: 'cancel' },
+                              {
+                                text: 'Xóa',
+                                style: 'destructive',
+                                onPress: async () => {
+                                  try {
+                                    const currentItinerary = getItinerary();
+                                    const updatedItinerary = currentItinerary.map(day => {
+                                      if (day.day === selectedDay) {
+                                        return {
+                                          ...day,
+                                          activities: day.activities.filter(a => a.id !== activity.id),
+                                        };
+                                      }
+                                      return day;
+                                    });
+
+                                    await updateItineraryMutation({
+                                      tripId: currentTrip._id,
+                                      itinerary: updatedItinerary,
+                                    });
+                                  } catch (error) {
+                                    console.error('Error deleting activity:', error);
+                                    Alert.alert('Lỗi', 'Không thể xóa hoạt động. Vui lòng thử lại.');
+                                  }
+                                },
+                              },
+                            ]
+                          );
+                        }}
+                      >
                         <Ionicons name="trash-outline" size={16} color="#FF6B6B" />
                         <Text style={[styles.actionText, { color: '#FF6B6B' }]}>Xóa</Text>
                       </TouchableOpacity>
@@ -416,8 +638,10 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
                 <Text style={styles.modalCancel}>Hủy</Text>
               </TouchableOpacity>
               <Text style={styles.modalTitle}>Tạo chuyến đi mới</Text>
-              <TouchableOpacity onPress={handleCreateTrip}>
-                <Text style={styles.modalSave}>Tạo</Text>
+              <TouchableOpacity onPress={handleCreateTrip} disabled={isCreatingTrip}>
+                <Text style={[styles.modalSave, isCreatingTrip && { opacity: 0.5 }]}>
+                  {isCreatingTrip ? 'Đang tạo...' : 'Tạo'}
+                </Text>
               </TouchableOpacity>
             </View>
             
@@ -517,8 +741,10 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
                 <Text style={styles.modalCancel}>Hủy</Text>
               </TouchableOpacity>
               <Text style={styles.modalTitle}>Thêm hoạt động</Text>
-              <TouchableOpacity onPress={handleAddActivity}>
-                <Text style={styles.modalSave}>Thêm</Text>
+              <TouchableOpacity onPress={handleAddActivity} disabled={isAddingActivity}>
+                <Text style={[styles.modalSave, isAddingActivity && { opacity: 0.5 }]}>
+                  {isAddingActivity ? 'Đang thêm...' : 'Thêm'}
+                </Text>
               </TouchableOpacity>
             </View>
             
@@ -642,19 +868,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 40,
-    paddingVertical: 20,
+    paddingHorizontal: SPACING.xl,
+    paddingVertical: SPACING.lg,
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.surfaceLight,
+    borderBottomColor: COLORS.border,
     position: 'sticky',
     top: 0,
     zIndex: 100,
-    ...Platform.select({
-      web: {
-        boxShadow: '0 2px 12px rgba(0, 0, 0, 0.08)',
-      },
-    }),
+    ...SHADOWS.sm,
   },
   navLeft: {
     flexDirection: 'row',
@@ -789,18 +1011,22 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.primary,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 10,
-    gap: 8,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    borderRadius: RADIUS.md,
+    gap: SPACING.sm,
+    ...SHADOWS.sm,
     ...Platform.select({
       web: {
         cursor: 'pointer',
-        transition: 'all 0.2s',
+        transition: 'all 0.2s ease',
         ':hover': {
-          backgroundColor: '#0C94C7',
+          backgroundColor: COLORS.primaryDark,
           transform: 'translateY(-1px)',
-          boxShadow: '0 4px 12px rgba(14, 165, 233, 0.3)',
+          ...SHADOWS.md,
+        },
+        ':active': {
+          transform: 'translateY(0)',
         },
       },
     }),
@@ -855,16 +1081,24 @@ const styles = StyleSheet.create({
   },
   tripInfo: {
     backgroundColor: COLORS.surface,
-    padding: 24,
-    borderRadius: 16,
-    marginBottom: 24,
+    padding: SPACING.lg,
+    borderRadius: RADIUS.xl,
+    marginBottom: SPACING.lg,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.md,
     ...Platform.select({
       web: {
-        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)',
         cursor: 'pointer',
+        transition: 'all 0.2s ease',
+        ':hover': {
+          borderColor: COLORS.primaryLight,
+          ...SHADOWS.lg,
+          transform: 'translateY(-2px)',
+        },
       },
     }),
   },
@@ -892,24 +1126,29 @@ const styles = StyleSheet.create({
   },
   dayTab: {
     backgroundColor: COLORS.surface,
-    paddingHorizontal: 24,
-    paddingVertical: 14,
-    borderRadius: 12,
-    marginRight: 12,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    borderRadius: RADIUS.lg,
+    marginRight: SPACING.md,
     alignItems: 'center',
     minWidth: 120,
+    borderWidth: 1,
+    borderColor: COLORS.border,
     ...Platform.select({
       web: {
         cursor: 'pointer',
-        transition: 'all 0.2s',
+        transition: 'all 0.2s ease',
         ':hover': {
           backgroundColor: COLORS.surfaceLight,
+          borderColor: COLORS.primaryLight,
         },
       },
     }),
   },
   dayTabActive: {
     backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+    ...SHADOWS.sm,
   },
   dayTabText: {
     fontSize: 15,
@@ -958,15 +1197,18 @@ const styles = StyleSheet.create({
   },
   activityCard: {
     backgroundColor: COLORS.surface,
-    padding: 20,
-    borderRadius: 16,
-    marginBottom: 16,
+    padding: SPACING.lg,
+    borderRadius: RADIUS.lg,
+    marginBottom: SPACING.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.sm,
     ...Platform.select({
       web: {
-        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.08)',
-        transition: 'all 0.2s',
+        transition: 'all 0.2s ease',
         ':hover': {
-          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.12)',
+          borderColor: COLORS.primaryLight,
+          ...SHADOWS.md,
           transform: 'translateY(-2px)',
         },
       },
@@ -1116,19 +1358,24 @@ const styles = StyleSheet.create({
   },
   input: {
     backgroundColor: COLORS.surface,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderRadius: 10,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.md,
+    borderRadius: RADIUS.md,
     fontSize: 15,
     color: COLORS.text,
     borderWidth: 2,
-    borderColor: COLORS.surfaceLight,
+    borderColor: COLORS.border,
     ...Platform.select({
       web: {
         outline: 'none',
         WebkitAppearance: 'none',
         MozAppearance: 'none',
         appearance: 'none',
+        transition: 'all 0.2s ease',
+        ':focus': {
+          borderColor: COLORS.primary,
+          boxShadow: `0 0 0 3px ${COLORS.primary}20`,
+        },
       },
     }),
   },

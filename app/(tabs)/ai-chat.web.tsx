@@ -1,30 +1,29 @@
+import ChatMessage from '@/components/ai/chat-message';
+import ConversationList from '@/components/ai/conversation-list';
+import QuickActions from '@/components/ai/quick-actions';
+import QuickSuggestions from '@/components/ai/quick-suggestions';
+import RecommendationsList from '@/components/ai/recommendations-list';
 import { COLORS } from '@/constants/theme';
-import { User } from '@clerk/clerk-expo';
+import { api } from '@/convex/_generated/api';
+import { Id } from '@/convex/_generated/dataModel';
 import { Ionicons } from '@expo/vector-icons';
+import { useAction, useMutation, useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   TouchableOpacity,
   View,
-  Platform,
-  ActivityIndicator,
-  Alert,
 } from 'react-native';
-import { useAction, useMutation, useQuery } from 'convex/react';
-import { api } from '@/convex/_generated/api';
-import { Id } from 'convex/values';
-import ChatMessage from '@/components/ai/chat-message';
-import RecommendationCard from '@/components/ai/recommendation-card';
-import QuickActions from '@/components/ai/quick-actions';
-import QuickSuggestions from '@/components/ai/quick-suggestions';
-import ConversationList from '@/components/ai/conversation-list';
 
 interface AIChatWebProps {
-  user: User | null | undefined;
+  user: any; // Clerk user object
   convexUser: any;
 }
 
@@ -39,7 +38,7 @@ interface Message {
 interface Recommendation {
   id: string;
   name: string;
-  type: 'hotel' | 'attraction' | 'restaurant' | 'flight';
+  type: 'hotel' | 'attraction' | 'restaurant' | 'flight' | 'transport';
   location: string;
   price?: number;
   rating?: number;
@@ -62,10 +61,66 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
   const [isTyping, setIsTyping] = useState(false);
   const [currentConversationId, setCurrentConversationId] = useState<Id<'aiConversations'> | null>(null);
   const scrollViewRef = useRef<ScrollView>(null);
+  
+  // Debug logging for props
+  useEffect(() => {
+    console.log('🔍 AIChatWeb - Props received:', {
+      hasUser: !!user,
+      userId: user?.id,
+      userEmail: user?.emailAddresses?.[0]?.emailAddress,
+      hasConvexUser: !!convexUser,
+      convexUserId: convexUser?._id,
+      convexUserState: convexUser === null ? 'null' : convexUser === undefined ? 'undefined' : 'exists',
+    });
+  }, [user, convexUser]);
+  
+  // Initialize welcome message when user logs in (only once, when component first mounts)
+  useEffect(() => {
+    if (convexUser?._id && messages.length === 0 && !currentConversationId) {
+      console.log('🎉 User logged in, showing welcome message');
+      setMessages([
+        {
+          id: `welcome-${Date.now()}`,
+          text: 'Xin chào! Tôi là trợ lý AI du lịch của bạn. Tôi có thể giúp bạn:\n\n• Lập kế hoạch chuyến đi\n• Tìm khách sạn phù hợp\n• Gợi ý điểm tham quan\n• Tìm nhà hàng ngon\n• Tư vấn dựa trên ngân sách và sở thích\n\nBạn muốn tìm hiểu điều gì?',
+          isUser: false,
+          timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
+    }
+  }, [convexUser?._id, currentConversationId, messages.length]);
+
+  // Check if user is authenticated
+  useEffect(() => {
+    if (user && !convexUser?._id) {
+      if (convexUser === null) {
+        // User đang được tạo tự động
+        console.log('🔄 Đang tạo Convex user tự động...');
+      } else if (convexUser === undefined) {
+        // Đang loading
+        console.log('⏳ Đang tải thông tin user...');
+      } else {
+        console.warn('⚠️ Convex user not found. User may need to log in.');
+      }
+    } else if (convexUser?._id) {
+      console.log('✅ Convex user authenticated:', convexUser._id);
+    }
+    
+    // Log warning if user is null but we're in tabs (should be signed in)
+    if (!user && typeof window !== 'undefined') {
+      console.warn('⚠️ User is null but in tabs. This might indicate a Clerk loading issue.');
+    }
+  }, [convexUser, user]);
 
   // Convex hooks
   const sendMessage = useAction(api.aiActions.sendMessage);
+  const sendMessageWithoutAuth = useAction(api.aiActions.sendMessageWithoutAuth);
   const createConversation = useMutation(api.ai.createConversation);
+  const updateItinerary = useMutation(api.trips.updateItinerary);
+  
+  // Get user trips for adding recommendations
+  const userTrips = useQuery(api.trips.getUserTrips, 
+    convexUser?._id ? { userId: convexUser._id } : "skip"
+  );
   const getUserConversations = useQuery(
     api.ai.getUserConversations,
     convexUser?._id ? { userId: convexUser._id } : 'skip'
@@ -92,28 +147,52 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
     'Điểm tham quan nổi tiếng ở Sài Gòn',
   ];
 
-  // Load messages from current conversation
+  // Load messages from current conversation (real-time updates)
   useEffect(() => {
-    if (currentConversation) {
+    if (currentConversation && currentConversation.messages) {
+      console.log('📥 Loading conversation messages:', currentConversation._id);
       const transformedMessages: Message[] = currentConversation.messages.map((msg: any) => ({
         id: msg.id,
         text: msg.text,
         isUser: msg.isUser,
         timestamp: new Date(msg.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+        recommendations: (msg.recommendations || []).map((rec: any) => ({
+          id: rec.id || rec._id || `rec-${Date.now()}-${Math.random()}`,
+          name: rec.name,
+          type: rec.type,
+          location: rec.location || '',
+          price: rec.price,
+          rating: rec.rating,
+          image: rec.image,
+          description: rec.description,
+        })),
       }));
       setMessages(transformedMessages);
-    } else if (!currentConversationId && messages.length === 0) {
-      // Initial welcome message
-      setMessages([
-        {
-          id: 'welcome',
-          text: 'Xin chào! Tôi là trợ lý AI du lịch của bạn. Tôi có thể giúp bạn lập kế hoạch chuyến đi, tìm khách sạn, điểm tham quan và nhiều hơn nữa. Bạn muốn tìm hiểu điều gì?',
-          isUser: false,
-          timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-        },
-      ]);
+      console.log('✅ Loaded', transformedMessages.length, 'messages with recommendations');
+    } else if (!currentConversationId) {
+      // Show welcome message only if no conversation and no messages exist yet
+      // Use functional update to check current state
+      setMessages((prevMessages) => {
+        if (prevMessages.length === 0) {
+          const welcomeText = convexUser?._id 
+            ? 'Xin chào! Tôi là trợ lý AI du lịch của bạn. Tôi có thể giúp bạn:\n\n• Lập kế hoạch chuyến đi\n• Tìm khách sạn phù hợp\n• Gợi ý điểm tham quan\n• Tìm nhà hàng ngon\n• Tư vấn dựa trên ngân sách và sở thích\n\nBạn muốn tìm hiểu điều gì?'
+            : 'Xin chào! Tôi là trợ lý AI du lịch của bạn. Tôi có thể giúp bạn:\n\n• Lập kế hoạch chuyến đi\n• Tìm khách sạn phù hợp\n• Gợi ý điểm tham quan\n• Tìm nhà hàng ngon\n\nBạn có thể chat với tôi ngay bây giờ! Đăng nhập để lưu lịch sử trò chuyện.';
+          
+          return [
+            {
+              id: `welcome-${Date.now()}`,
+              text: welcomeText,
+              isUser: false,
+              timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+            },
+          ];
+        }
+        return prevMessages; // Don't change if messages already exist
+      });
     }
-  }, [currentConversation, currentConversationId]);
+    // Don't reset messages if user already has messages
+    // This allows chat without login to work properly
+  }, [currentConversation, currentConversationId, convexUser?._id]);
 
   // Auto scroll to bottom
   useEffect(() => {
@@ -141,43 +220,140 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
   }, []);
 
   const handleSendMessage = async () => {
-    if (!inputText.trim() || !convexUser?._id) {
-      Alert.alert('Lỗi', 'Vui lòng đăng nhập để sử dụng AI chat');
+    console.log('🔵 handleSendMessage called');
+    console.log('🔵 inputText:', inputText);
+    console.log('🔵 user:', user ? `exists (${user.id}, ${user.emailAddresses?.[0]?.emailAddress})` : 'null');
+    console.log('🔵 convexUser:', convexUser ? (convexUser._id ? `exists (${convexUser._id})` : 'no _id') : convexUser === null ? 'null (not found)' : 'undefined (loading)');
+    
+    if (!inputText.trim()) {
+      console.log('⚠️ Empty input, ignoring send');
       return;
     }
 
+    // Check if user is logged in but convexUser is still loading or being created
+    if (user && user.id && !convexUser?._id) {
+      if (convexUser === null) {
+        // User đang được tạo tự động - đợi một chút rồi thử lại
+        console.log('⏳ Convex user is being created...');
+        Alert.alert(
+          'Đang xử lý...', 
+          'Đang tạo tài khoản của bạn. Vui lòng đợi vài giây rồi thử lại.',
+          [{ text: 'OK' }]
+        );
+        return;
+      } else if (convexUser === undefined) {
+        // Đang loading - đợi một chút
+        console.log('⏳ Convex user is loading...');
+        Alert.alert(
+          'Đang tải...', 
+          'Đang tải thông tin tài khoản. Vui lòng đợi...',
+          [{ text: 'OK' }]
+        );
+        return;
+      }
+    }
+
     const messageText = inputText.trim();
+    const messageId = `msg-${Date.now()}`;
+    
+    // Clear input immediately for better UX
     setInputText('');
+    
+    // Add user message to UI immediately (before API call)
+    const userMessage: Message = {
+      id: `${messageId}-user`,
+      text: messageText,
+      isUser: true,
+      timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+    };
+    setMessages((prev) => [...prev, userMessage]);
+    
+    // Scroll to show user message
+    setTimeout(() => {
+      scrollViewRef.current?.scrollToEnd({ animated: true });
+    }, 100);
+    
+    // Show typing indicator
     setIsTyping(true);
 
     try {
+      // If user is not logged in, use sendMessageWithoutAuth
+      if (!user || !user.id || !convexUser?._id) {
+        console.log('⚠️ User not logged in, using sendMessageWithoutAuth');
+        
+        // Build conversation history from current messages
+        // Filter out welcome messages (those starting with "welcome-")
+        const conversationHistory = messages
+          .filter(msg => !msg.id.startsWith('welcome-')) // Exclude welcome messages
+          .slice(-10) // Last 10 messages for context
+          .map(msg => ({
+            role: msg.isUser ? ("user" as const) : ("assistant" as const),
+            content: msg.text,
+          }));
+        
+        console.log('📝 Conversation history for AI:', conversationHistory.length, 'messages');
+
+        // Call AI service without authentication
+        const response = await sendMessageWithoutAuth({
+          message: messageText,
+          conversationHistory,
+        });
+
+        console.log('AI response received (without auth):', response);
+
+        // Add AI response to local state
+        const aiMessage: Message = {
+          id: `${messageId}-ai`,
+          text: response.message.text,
+          isUser: false,
+          timestamp: new Date(response.message.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+          recommendations: response.recommendations?.map((rec: any) => ({
+            id: rec.id || `rec-${Date.now()}-${Math.random()}`,
+            name: rec.name,
+            type: rec.type,
+            location: rec.location || '',
+            price: rec.price,
+            rating: rec.rating,
+            image: rec.image,
+            description: rec.description,
+          })),
+        };
+
+        setMessages((prev) => [...prev, aiMessage]);
+        setIsTyping(false);
+        setTimeout(() => {
+          scrollViewRef.current?.scrollToEnd({ animated: true });
+        }, 100);
+        return;
+      }
+
+      console.log('Creating/getting conversation...');
       // Create conversation if needed
       let conversationId = currentConversationId;
       if (!conversationId) {
+        console.log('Creating new conversation...');
         conversationId = await createConversation({
           userId: convexUser._id as Id<'users'>,
           title: messageText.substring(0, 50),
         });
+        console.log('Conversation created:', conversationId);
         setCurrentConversationId(conversationId);
+      } else {
+        console.log('Using existing conversation:', conversationId);
       }
 
-      // Send message to AI
+      console.log('Sending message to AI...');
       const response = await sendMessage({
         conversationId,
         message: messageText,
         userId: convexUser._id as Id<'users'>,
       });
 
-      // Add user message and AI response to local state
-      const userMessage: Message = {
-        id: `msg-${Date.now()}-user`,
-        text: messageText,
-        isUser: true,
-        timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-      };
+      console.log('AI response received:', response);
 
+      // Add AI response to local state
       const aiMessage: Message = {
-        id: `msg-${Date.now()}-ai`,
+        id: `${messageId}-ai`,
         text: response.message.text,
         isUser: false,
         timestamp: new Date(response.message.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
@@ -193,11 +369,40 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
         })),
       };
 
-      setMessages((prev) => [...prev, userMessage, aiMessage]);
+      // Add AI response after user message
+      setMessages((prev) => [...prev, aiMessage]);
+      
+      // Scroll to show AI response
+      setTimeout(() => {
+        scrollViewRef.current?.scrollToEnd({ animated: true });
+      }, 100);
     } catch (error: any) {
-      Alert.alert('Lỗi', error.message || 'Không thể gửi tin nhắn. Vui lòng thử lại.');
+      console.error('❌ Error sending message:', error);
+      console.error('❌ Error details:', {
+        message: error?.message,
+        stack: error?.stack,
+        name: error?.name,
+        fullError: error,
+      });
+      
+      // Add error message to chat
+      const errorMessage: Message = {
+        id: `${messageId}-error`,
+        text: `Xin lỗi, đã xảy ra lỗi: ${error?.message || error?.toString() || 'Không thể gửi tin nhắn. Vui lòng thử lại.'}`,
+        isUser: false,
+        timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, errorMessage]);
+      
+      // Scroll to show error message
+      setTimeout(() => {
+        scrollViewRef.current?.scrollToEnd({ animated: true });
+      }, 100);
+      
+      Alert.alert('Lỗi', error?.message || error?.toString() || 'Không thể gửi tin nhắn. Vui lòng thử lại.');
     } finally {
       setIsTyping(false);
+      console.log('🏁 handleSendMessage finished');
     }
   };
 
@@ -205,29 +410,197 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
     setInputText(suggestion);
   };
 
-  const handleSelectConversation = (conversationId: string) => {
-    setCurrentConversationId(conversationId);
-    // Load conversation messages (mock)
-    setMessages([
-      {
-        id: '1',
-        text: 'Đây là cuộc trò chuyện về ' + conversations.find((c) => c.id === conversationId)?.title,
-        isUser: false,
-        timestamp: '10:00',
+  const handleAddToTrip = async (recommendation: Recommendation) => {
+    if (!convexUser?._id) {
+      Alert.alert('Lỗi', 'Vui lòng đăng nhập để thêm vào chuyến đi');
+      return;
+    }
+
+    // Get available trips
+    const trips = userTrips || [];
+    
+    if (trips.length === 0) {
+      // No trips, ask to create new one
+      Alert.alert(
+        'Thêm vào chuyến đi',
+        'Bạn chưa có chuyến đi nào. Bạn có muốn tạo chuyến đi mới không?',
+        [
+          {
+            text: 'Hủy',
+            style: 'cancel',
+          },
+          {
+            text: 'Tạo chuyến đi mới',
+            onPress: () => {
+              router.push('/(tabs)/planning');
+            },
+          },
+        ]
+      );
+      return;
+    }
+
+    // Show trip selection
+    const tripOptions = trips.map(trip => ({
+      text: `${trip.title} - ${trip.destination}`,
+      onPress: async () => {
+        try {
+          await addRecommendationToTrip(recommendation, trip._id);
+          Alert.alert('Thành công', `Đã thêm "${recommendation.name}" vào chuyến đi "${trip.title}"`);
+        } catch (error: any) {
+          console.error('Error adding to trip:', error);
+          Alert.alert('Lỗi', error.message || 'Không thể thêm vào chuyến đi. Vui lòng thử lại.');
+        }
       },
-    ]);
+    }));
+
+    Alert.alert(
+      'Thêm vào chuyến đi',
+      `Chọn chuyến đi để thêm "${recommendation.name}":`,
+      [
+        {
+          text: 'Hủy',
+          style: 'cancel',
+        },
+        ...tripOptions,
+        {
+          text: 'Tạo chuyến đi mới',
+          onPress: () => {
+            router.push('/(tabs)/planning');
+          },
+        },
+      ]
+    );
   };
 
-  const handleNewChat = () => {
-    setCurrentConversationId(null);
-    setMessages([
-      {
-        id: '1',
-        text: 'Xin chào! Tôi là trợ lý AI du lịch của bạn. Tôi có thể giúp bạn lập kế hoạch chuyến đi, tìm khách sạn, điểm tham quan và nhiều hơn nữa. Bạn muốn tìm hiểu điều gì?',
-        isUser: false,
-        timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
-      },
-    ]);
+  const addRecommendationToTrip = async (recommendation: Recommendation, tripId: Id<'trips'>) => {
+    // Get current trip
+    const trip = userTrips?.find(t => t._id === tripId);
+    if (!trip) {
+      throw new Error('Không tìm thấy chuyến đi');
+    }
+
+    // Get or create itinerary
+    let itinerary = trip.itinerary || [];
+    
+    // If no itinerary, create default days from startDate to endDate
+    if (itinerary.length === 0 && trip.startDate && trip.endDate) {
+      const start = new Date(trip.startDate);
+      const end = new Date(trip.endDate);
+      const days: any[] = [];
+      
+      let currentDate = new Date(start);
+      let dayNumber = 1;
+      
+      while (currentDate <= end) {
+        days.push({
+          day: dayNumber,
+          date: currentDate.toISOString().split('T')[0],
+          activities: [],
+        });
+        currentDate.setDate(currentDate.getDate() + 1);
+        dayNumber++;
+      }
+      
+      itinerary = days;
+    }
+
+    // Add activity to first day (or user can move it later)
+    if (itinerary.length > 0) {
+      const newActivity = {
+        id: `activity_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+        name: recommendation.name,
+        type: recommendation.type,
+        location: {
+          name: recommendation.location,
+          address: recommendation.location,
+          coordinates: {
+            lat: 0,
+            lng: 0,
+          },
+        },
+        time: '09:00', // Default time
+        duration: recommendation.type === 'hotel' ? 1440 : 120, // Hotel: 24h, others: 2h
+        cost: recommendation.price,
+        description: recommendation.description,
+        image: recommendation.image,
+      };
+
+      // Create new itinerary array with updated first day
+      const updatedItinerary = [...itinerary];
+      updatedItinerary[0] = {
+        ...updatedItinerary[0],
+        activities: [...(updatedItinerary[0].activities || []), newActivity],
+      };
+      
+      // Update itinerary
+      await updateItinerary({
+        tripId,
+        itinerary: updatedItinerary,
+      });
+    } else {
+      throw new Error('Chuyến đi chưa có lịch trình. Vui lòng tạo lịch trình trước.');
+    }
+  };
+
+  const handleBook = (recommendation: Recommendation) => {
+    // Navigate to booking screen with recommendation data
+    const params = new URLSearchParams({
+      name: recommendation.name,
+      type: recommendation.type,
+      location: recommendation.location,
+      price: recommendation.price?.toString() || '',
+      rating: recommendation.rating?.toString() || '',
+      image: recommendation.image || '',
+      description: recommendation.description || '',
+    });
+    
+    router.push(`/booking?${params.toString()}`);
+  };
+
+  const handleSelectConversation = (conversationId: string) => {
+    console.log('📂 Selecting conversation:', conversationId);
+    setCurrentConversationId(conversationId as Id<'aiConversations'>);
+    // Messages will be loaded from currentConversation query via useEffect
+  };
+
+  const handleNewChat = async () => {
+    console.log('🆕 Creating new conversation...');
+    
+    if (!convexUser?._id) {
+      Alert.alert('Lỗi', 'Vui lòng đăng nhập để tạo cuộc trò chuyện mới');
+      return;
+    }
+
+    try {
+      // Tạo conversation mới trong Convex
+      const newConversationId = await createConversation({
+        userId: convexUser._id as Id<'users'>,
+        title: 'Cuộc trò chuyện mới',
+      });
+      
+      console.log('✅ New conversation created:', newConversationId);
+      
+      // Reset state
+      setCurrentConversationId(newConversationId);
+      setInputText('');
+      setMessages([
+        {
+          id: `welcome-${Date.now()}`,
+          text: 'Xin chào! Tôi là trợ lý AI du lịch của bạn. Tôi có thể giúp bạn:\n\n• Lập kế hoạch chuyến đi\n• Tìm khách sạn phù hợp\n• Gợi ý điểm tham quan\n• Tìm nhà hàng ngon\n• Tư vấn dựa trên ngân sách và sở thích\n\nBạn muốn tìm hiểu điều gì?',
+          isUser: false,
+          timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
+      
+      // Scroll to top
+      setTimeout(() => {
+        scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+      }, 100);
+    } catch (error: any) {
+      console.error('❌ Error creating new conversation:', error);
+      Alert.alert('Lỗi', 'Không thể tạo cuộc trò chuyện mới. Vui lòng thử lại.');
+    }
   };
 
   const quickActions = [
@@ -264,6 +637,12 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
             <Text style={styles.topNavTitleText}>AI Travel Assistant</Text>
           </View>
           <View style={styles.topNavActions}>
+            <TouchableOpacity 
+              style={styles.topNavButton}
+              onPress={handleNewChat}
+            >
+              <Ionicons name="add-circle-outline" size={24} color={COLORS.primary} />
+            </TouchableOpacity>
             <TouchableOpacity style={styles.topNavButton}>
               <Ionicons name="settings-outline" size={24} color={COLORS.text} />
             </TouchableOpacity>
@@ -273,15 +652,40 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
 
       <View style={styles.content}>
         {/* Conversation List Sidebar */}
-        <ConversationList
-          conversations={conversations}
-          selectedId={currentConversationId || undefined}
-          onSelect={handleSelectConversation}
-          onNewChat={handleNewChat}
-        />
+        {convexUser?._id && (
+          <ConversationList
+            conversations={conversations}
+            selectedId={currentConversationId || undefined}
+            onSelect={handleSelectConversation}
+            onNewChat={handleNewChat}
+          />
+        )}
 
         {/* Chat Area */}
         <View style={styles.chatArea}>
+          {/* Banner for non-logged-in users */}
+          {(!user || !user.id || !convexUser?._id) && (
+            <View style={styles.loginBanner}>
+              <View style={styles.loginBannerContent}>
+                <Ionicons name="information-circle-outline" size={20} color={COLORS.primary} />
+                <Text style={styles.loginBannerText}>
+                  {!user || !user.id 
+                    ? 'Bạn đang chat ở chế độ khách. Đăng nhập để lưu lịch sử trò chuyện và tạo cuộc trò chuyện mới.'
+                    : convexUser === undefined
+                    ? 'Đang tải thông tin tài khoản...'
+                    : 'Đang tạo tài khoản của bạn...'}
+                </Text>
+                {(!user || !user.id) && (
+                  <TouchableOpacity
+                    style={styles.loginButton}
+                    onPress={() => router.push('/(auth)/login')}
+                  >
+                    <Text style={styles.loginButtonText}>Đăng nhập</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          )}
           {messages.length === 1 && messages[0].isUser === false && (
             <QuickSuggestions
               suggestions={quickSuggestions}
@@ -293,42 +697,40 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
             ref={scrollViewRef}
             style={styles.messagesContainer}
             contentContainerStyle={styles.messagesContent}
+            showsVerticalScrollIndicator={true}
           >
-            {messages.map((message) => (
-              <View key={message.id}>
-                <ChatMessage
-                  message={message.text}
-                  isUser={message.isUser}
-                  timestamp={message.timestamp}
-                />
-                {message.recommendations && message.recommendations.length > 0 && (
-                  <View style={styles.recommendationsContainer}>
-                    {message.recommendations.map((rec) => (
-                      <RecommendationCard
-                        key={rec.id}
-                        id={rec.id}
-                        name={rec.name}
-                        type={rec.type}
-                        location={rec.location}
-                        price={rec.price}
-                        rating={rec.rating}
-                        description={rec.description}
-                        onPress={() => router.push(`/item-details?id=${rec.id}&type=${rec.type}`)}
-                        onAddToTrip={() => console.log('Add to trip', rec.id)}
-                        onBook={() => router.push(`/booking?itemId=${rec.id}&type=${rec.type}`)}
-                      />
-                    ))}
-                  </View>
-                )}
-                {message.isUser === false && message.recommendations && (
-                  <QuickActions actions={quickActions} />
-                )}
+            {messages.length === 0 ? (
+              <View style={styles.emptyState}>
+                <Ionicons name="chatbubbles-outline" size={64} color={COLORS.textSecondary} />
+                <Text style={styles.emptyStateText}>Chưa có tin nhắn nào</Text>
+                <Text style={styles.emptyStateSubtext}>Bắt đầu cuộc trò chuyện với AI bằng cách gửi tin nhắn</Text>
               </View>
-            ))}
+            ) : (
+              messages.map((message) => (
+                <View key={message.id} style={styles.messageWrapper}>
+                  <ChatMessage
+                    message={message.text}
+                    isUser={message.isUser}
+                    timestamp={message.timestamp}
+                  />
+                  {message.recommendations && message.recommendations.length > 0 && (
+                    <RecommendationsList
+                      recommendations={message.recommendations}
+                      onPress={(rec) => router.push(`/item-details?id=${rec.id}&type=${rec.type}`)}
+                      onAddToTrip={(rec) => handleAddToTrip(rec)}
+                      onBook={(rec) => handleBook(rec)}
+                    />
+                  )}
+                  {message.isUser === false && message.recommendations && message.recommendations.length > 0 && (
+                    <QuickActions actions={quickActions} />
+                  )}
+                </View>
+              ))
+            )}
             {isTyping && (
               <View style={styles.typingContainer}>
                 <ActivityIndicator size="small" color={COLORS.primary} />
-                <Text style={styles.typingText}>AI đang suy nghĩ...</Text>
+                <Text style={styles.typingText}>AI đang tìm kiếm và xử lý yêu cầu của bạn...</Text>
               </View>
             )}
           </ScrollView>
@@ -344,17 +746,39 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
               multiline
               maxLength={500}
               onSubmitEditing={handleSendMessage}
+              editable={!isTyping}
+              returnKeyType="send"
             />
             <TouchableOpacity
-              style={[styles.sendButton, !inputText.trim() && styles.sendButtonDisabled]}
-              onPress={handleSendMessage}
-              disabled={!inputText.trim()}
+              style={[styles.sendButton, (!inputText.trim() || isTyping) && styles.sendButtonDisabled]}
+              onPress={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                console.log('🟢 Send button clicked!');
+                console.log('🟢 inputText:', inputText);
+                console.log('🟢 isTyping:', isTyping);
+                console.log('🟢 inputText.trim():', inputText.trim());
+                if (!inputText.trim()) {
+                  console.warn('⚠️ Button clicked but input is empty');
+                  return;
+                }
+                if (isTyping) {
+                  console.warn('⚠️ Button clicked but already typing');
+                  return;
+                }
+                handleSendMessage();
+              }}
+              disabled={!inputText.trim() || isTyping}
             >
-              <Ionicons
-                name="send"
-                size={20}
-                color={inputText.trim() ? COLORS.white : COLORS.textSecondary}
-              />
+              {isTyping ? (
+                <ActivityIndicator size="small" color={COLORS.white} />
+              ) : (
+                <Ionicons
+                  name="send"
+                  size={20}
+                  color={inputText.trim() ? COLORS.white : COLORS.textSecondary}
+                />
+              )}
             </TouchableOpacity>
           </View>
         </View>
@@ -419,11 +843,9 @@ const styles = StyleSheet.create({
   },
   messagesContent: {
     paddingVertical: 16,
-  },
-  recommendationsContainer: {
     paddingHorizontal: 16,
-    marginTop: 8,
-    marginBottom: 16,
+    flexGrow: 1,
+    minHeight: '100%',
   },
   typingContainer: {
     flexDirection: 'row',
@@ -469,6 +891,59 @@ const styles = StyleSheet.create({
   },
   sendButtonDisabled: {
     backgroundColor: COLORS.surfaceLight,
+  },
+  messageWrapper: {
+    marginBottom: 8,
+  },
+  emptyState: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 64,
+    paddingHorizontal: 32,
+  },
+  emptyStateText: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: COLORS.text,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  emptyStateSubtext: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+  },
+  loginBanner: {
+    backgroundColor: COLORS.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.surfaceLight,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  loginBannerContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    maxWidth: 1400,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  loginBannerText: {
+    flex: 1,
+    fontSize: 13,
+    color: COLORS.textSecondary,
+  },
+  loginButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: COLORS.primary,
+    borderRadius: 8,
+  },
+  loginButtonText: {
+    color: COLORS.white,
+    fontSize: 13,
+    fontWeight: '600',
   },
 });
 

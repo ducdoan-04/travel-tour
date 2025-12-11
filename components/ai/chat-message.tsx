@@ -1,4 +1,4 @@
-import { COLORS } from '@/constants/theme';
+import { COLORS, SPACING, RADIUS, SHADOWS } from '@/constants/theme';
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
@@ -27,8 +27,8 @@ export default function ChatMessage({ message, isUser, timestamp }: ChatMessageP
 
 const styles = StyleSheet.create({
   container: {
-    marginVertical: 8,
-    paddingHorizontal: 16,
+    marginVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
   },
   userContainer: {
     alignItems: 'flex-end',
@@ -38,31 +38,37 @@ const styles = StyleSheet.create({
   },
   messageBubble: {
     maxWidth: '75%',
-    padding: 12,
-    borderRadius: 16,
+    padding: SPACING.md,
+    borderRadius: RADIUS.lg,
+    ...SHADOWS.sm,
   },
   userBubble: {
     backgroundColor: COLORS.primary,
-    borderBottomRightRadius: 4,
+    borderBottomRightRadius: RADIUS.xs,
   },
   aiBubble: {
-    backgroundColor: COLORS.surfaceLight,
-    borderBottomLeftRadius: 4,
+    backgroundColor: COLORS.surface,
+    borderBottomLeftRadius: RADIUS.xs,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   messageText: {
     fontSize: 15,
-    lineHeight: 20,
+    lineHeight: 22,
+    letterSpacing: 0.2,
   },
   userText: {
     color: COLORS.white,
+    fontWeight: '400',
   },
   aiText: {
     color: COLORS.text,
+    fontWeight: '400',
   },
   timestamp: {
     fontSize: 11,
-    marginTop: 4,
-    opacity: 0.6,
+    marginTop: SPACING.xs,
+    opacity: 0.7,
   },
   userTimestamp: {
     color: COLORS.white,

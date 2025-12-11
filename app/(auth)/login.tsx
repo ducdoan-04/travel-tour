@@ -87,7 +87,14 @@ export default function Login() {
 
   // Check if user is already signed in và tạo user trong Convex nếu chưa có
   useEffect(() => {
-    if (isLoaded && isSignedIn && user) {
+    if (isLoaded && isSignedIn && user && user.id) {
+      console.log('✅ Login - User authenticated:', {
+        userId: user.id,
+        email: user.emailAddresses?.[0]?.emailAddress,
+        isLoaded,
+        isSignedIn,
+      });
+      
       setUser(user);
       setIsGoogleLoading(false); // Reset Google loading when authenticated
       setIsFormLoading(false); // Reset form loading when authenticated
@@ -114,21 +121,29 @@ export default function Login() {
           const avatar = user.imageUrl || "";
           
           if (clerkId && email) {
+            console.log('🔄 Login - Creating Convex user...');
             await createUserInConvex({
               clerkId,
               email,
               name: name || undefined,
               avatar: avatar || undefined,
             });
+            console.log('✅ Login - Convex user created/synced');
           }
         } catch (error) {
           // Ignore errors - có thể user đã tồn tại
-          console.log("User đã tồn tại trong Convex hoặc có lỗi:", error);
+          console.log("⚠️ Login - User đã tồn tại trong Convex hoặc có lỗi:", error);
         }
       };
       
-      syncUserToConvex();
-      router.replace("/(tabs)");
+      // Sync user to Convex first, then redirect
+      syncUserToConvex().then(() => {
+        // Wait a bit to ensure Clerk has fully hydrated user object
+        setTimeout(() => {
+          console.log('🔄 Login - Redirecting to tabs...');
+          router.replace("/(tabs)");
+        }, 500); // Wait 500ms for Clerk to fully hydrate
+      });
     }
   }, [isLoaded, isSignedIn, user, router, setUser, createUserInConvex]);
 

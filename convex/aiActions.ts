@@ -3,7 +3,7 @@
 import { v } from "convex/values";
 import { action } from "./_generated/server";
 import { api } from "./_generated/api";
-import { sendMessageToAI, generateItinerary } from "../services/aiService";
+import { sendMessageToAI, generateItinerary, parseUserQuery } from "../services/aiService";
 
 // Send message to AI (action with Node.js support)
 export const sendMessage = action({
@@ -13,19 +13,38 @@ export const sendMessage = action({
     userId: v.id("users"),
   },
   handler: async (ctx, args) => {
+    console.log('sendMessage action called with:', { conversationId: args.conversationId, userId: args.userId, messageLength: args.message.length });
+    
     // Get conversation
     const conversation = await ctx.runQuery(api.ai.getConversation, {
       conversationId: args.conversationId,
     });
 
     if (!conversation) {
+      console.error('Conversation not found:', args.conversationId);
       throw new Error("Conversation not found");
     }
 
-    // Get user preferences
+    console.log('Conversation found:', conversation._id);
+
+    // Get user preferences and past trips
     const user = await ctx.runQuery(api.users.getUserById, {
       userId: args.userId,
     });
+
+    if (!user) {
+      console.error('User not found:', args.userId);
+      throw new Error("User not found");
+    }
+
+    console.log('User found:', user._id);
+
+    // Get user's past trips for context
+    const userTrips = await ctx.runQuery(api.trips.getUserTrips, {
+      userId: args.userId,
+    });
+
+    console.log('User trips count:', userTrips?.length || 0);
 
     // Add user message
     const userMessage = {
@@ -50,21 +69,33 @@ export const sendMessage = action({
       content: msg.text,
     }));
 
-    const aiResponse = await sendMessageToAI(aiMessages, {
+    // Build context from user data
+    const userContext = {
       budget: user?.preferences?.budget,
-      interests: user?.preferences?.interests,
-      currency: user?.preferences?.currency,
-    });
-
-    // Add AI response message
-    const aiMessage = {
-      id: `msg-${Date.now()}-ai`,
-      text: aiResponse.message,
-      isUser: false,
-      timestamp: Date.now(),
+      interests: user?.preferences?.interests || [],
+      currency: user?.preferences?.currency || 'VND',
+      pastTrips: userTrips?.slice(0, 5).map((trip: any) => ({
+        destination: trip.destination,
+        status: trip.status,
+        startDate: trip.startDate,
+        endDate: trip.endDate,
+      })) || [],
     };
 
-    const finalMessages = [...updatedMessages, aiMessage];
+    console.log('Calling AI service with', aiMessages.length, 'messages');
+    
+    let aiResponse;
+    try {
+      aiResponse = await sendMessageToAI(aiMessages, userContext);
+      console.log('AI response received, message length:', aiResponse.message.length);
+    } catch (error: any) {
+      console.error('Error calling AI service:', error);
+      // Return fallback response
+      aiResponse = {
+        message: 'Xin lỗi, tôi gặp sự cố kỹ thuật. Vui lòng thử lại sau.',
+        recommendations: [],
+      };
+    }
 
     // Create recommendations if any
     const recommendationIds: any[] = [];
@@ -86,6 +117,19 @@ export const sendMessage = action({
       }
     }
 
+    // Add AI response message with recommendation IDs in metadata
+    const aiMessage = {
+      id: `msg-${Date.now()}-ai`,
+      text: aiResponse.message,
+      isUser: false,
+      timestamp: Date.now(),
+      metadata: {
+        recommendationIds: recommendationIds,
+      },
+    };
+
+    const finalMessages = [...updatedMessages, aiMessage];
+
     // Update conversation with AI response and recommendations
     await ctx.runMutation(api.ai.patchConversation, {
       conversationId: args.conversationId,
@@ -96,6 +140,56 @@ export const sendMessage = action({
 
     return {
       message: aiMessage,
+      recommendations: aiResponse.recommendations || [],
+    };
+  },
+});
+
+// Send message to AI without saving (for non-logged-in users)
+export const sendMessageWithoutAuth = action({
+  args: {
+    message: v.string(),
+    conversationHistory: v.optional(v.array(v.object({
+      role: v.union(v.literal("user"), v.literal("assistant")),
+      content: v.string(),
+    }))),
+  },
+  handler: async (ctx, args) => {
+    console.log('sendMessageWithoutAuth called with message length:', args.message.length);
+    
+    // Convert conversation history to AI format
+    const aiMessages = (args.conversationHistory || []).map((msg) => ({
+      role: msg.role,
+      content: msg.content,
+    }));
+    
+    // Add current message
+    aiMessages.push({
+      role: "user" as const,
+      content: args.message,
+    });
+
+    // Call AI service without user context
+    let aiResponse;
+    try {
+      aiResponse = await sendMessageToAI(aiMessages, undefined);
+      console.log('AI response received, message length:', aiResponse.message.length);
+    } catch (error: any) {
+      console.error('Error calling AI service:', error);
+      // Return fallback response
+      aiResponse = {
+        message: 'Xin lỗi, tôi gặp sự cố kỹ thuật. Vui lòng thử lại sau.',
+        recommendations: [],
+      };
+    }
+
+    return {
+      message: {
+        id: `msg-${Date.now()}-ai`,
+        text: aiResponse.message,
+        isUser: false,
+        timestamp: Date.now(),
+      },
       recommendations: aiResponse.recommendations || [],
     };
   },

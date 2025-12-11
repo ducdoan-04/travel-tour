@@ -1,10 +1,12 @@
-import { COLORS } from '@/constants/theme';
+import { COLORS, SPACING, RADIUS, SHADOWS } from '@/constants/theme';
 import { useTripStore } from '@/store/useTripStore';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, Alert } from 'react-native';
+import { useMutation, useQuery } from 'convex/react';
+import { api } from '@/convex/_generated/api';
 
 interface PlanningMobileProps {
   user: User | null | undefined;
@@ -29,8 +31,48 @@ interface DayPlan {
 }
 
 export default function PlanningMobile({ user, convexUser }: PlanningMobileProps) {
-  const { currentTrip } = useTripStore();
+  const { currentTrip, setTrips, setCurrentTrip, updateTrip } = useTripStore();
+  
+  // Convex mutations
+  const createTripMutation = useMutation(api.trips.createTrip);
+  const updateItineraryMutation = useMutation(api.trips.updateItinerary);
+  
+  // Load trips từ Convex
+  const trips = useQuery(
+    api.trips.getUserTrips,
+    convexUser?._id ? { userId: convexUser._id } : "skip"
+  );
+
+  // Update trips trong store khi có data mới
+  useEffect(() => {
+    if (trips) {
+      setTrips(trips);
+      if (!currentTrip && trips.length > 0) {
+        setCurrentTrip(trips[0]);
+      } else if (currentTrip && !trips.find(t => t._id === currentTrip._id)) {
+        setCurrentTrip(trips.length > 0 ? trips[0] : null);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trips]);
+
+  // Subscribe to currentTrip changes (real-time)
+  const currentTripData = useQuery(
+    api.trips.getTrip,
+    currentTrip?._id ? { tripId: currentTrip._id } : "skip"
+  );
+
+  // Update currentTrip trong store khi có update real-time
+  useEffect(() => {
+    if (currentTripData && currentTrip && currentTripData._id === currentTrip._id) {
+      updateTrip(currentTrip._id, currentTripData);
+      setCurrentTrip(currentTripData);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTripData]);
+
   const [showCreateTrip, setShowCreateTrip] = useState(false);
+  const [isCreatingTrip, setIsCreatingTrip] = useState(false);
   const [newTrip, setNewTrip] = useState({
     title: '',
     destination: '',
@@ -41,6 +83,7 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
 
   const [selectedDay, setSelectedDay] = useState<number>(1);
   const [showAddActivity, setShowAddActivity] = useState(false);
+  const [isAddingActivity, setIsAddingActivity] = useState(false);
   const [newActivity, setNewActivity] = useState({
     name: '',
     type: 'attraction' as Activity['type'],
@@ -51,60 +94,37 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
     description: '',
   });
 
-  // Mock itinerary data
-  const mockItinerary: DayPlan[] = [
-    {
-      day: 1,
-      date: '2024-01-15',
-      activities: [
-        {
-          id: '1',
-          name: 'Check-in khách sạn',
-          type: 'hotel',
-          location: 'InterContinental Đà Nẵng',
-          time: '14:00',
-          duration: 60,
-          cost: 2500000,
-          description: 'Nhận phòng và nghỉ ngơi'
-        },
-        {
-          id: '2',
-          name: 'Tham quan Bà Nà Hills',
-          type: 'attraction',
-          location: 'Bà Nà Hills',
-          time: '16:00',
-          duration: 180,
-          cost: 800000,
-          description: 'Cầu Vàng và khu vui chơi'
-        }
-      ]
-    },
-    {
-      day: 2,
-      date: '2024-01-16',
-      activities: [
-        {
-          id: '3',
-          name: 'Bãi biển Mỹ Khê',
-          type: 'attraction',
-          location: 'Bãi biển Mỹ Khê',
-          time: '08:00',
-          duration: 240,
-          description: 'Tắm biển và thư giãn'
-        },
-        {
-          id: '4',
-          name: 'Ăn trưa hải sản',
-          type: 'restaurant',
-          location: 'Nhà hàng Hải Sản Mỹ Khê',
-          time: '12:00',
-          duration: 90,
-          cost: 500000,
-          description: 'Hải sản tươi ngon'
-        }
-      ]
+  // Tính toán itinerary từ currentTrip
+  const getItinerary = (): DayPlan[] => {
+    if (!currentTrip || !currentTrip.itinerary || currentTrip.itinerary.length === 0) {
+      if (!currentTrip?.startDate || !currentTrip?.endDate) {
+        return [];
+      }
+      
+      const start = new Date(currentTrip.startDate);
+      const end = new Date(currentTrip.endDate);
+      const days: DayPlan[] = [];
+      
+      let currentDate = new Date(start);
+      let dayNumber = 1;
+      
+      while (currentDate <= end) {
+        days.push({
+          day: dayNumber,
+          date: currentDate.toISOString().split('T')[0],
+          activities: [],
+        });
+        currentDate.setDate(currentDate.getDate() + 1);
+        dayNumber++;
+      }
+      
+      return days;
     }
-  ];
+    
+    return currentTrip.itinerary as DayPlan[];
+  };
+
+  const itinerary = getItinerary();
 
   const activityTypes = [
     { id: 'attraction', name: 'Điểm tham quan', icon: '🏛️' },
@@ -113,16 +133,151 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
     { id: 'transport', name: 'Di chuyển', icon: '🚗' },
   ];
 
-  const handleCreateTrip = () => {
-    // Logic tạo trip mới
-    setShowCreateTrip(false);
-    setNewTrip({ title: '', destination: '', startDate: '', endDate: '', budget: '' });
+  const handleCreateTrip = async () => {
+    if (!newTrip.title.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập tên chuyến đi');
+      return;
+    }
+    if (!newTrip.destination.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập điểm đến');
+      return;
+    }
+    if (!newTrip.startDate) {
+      Alert.alert('Lỗi', 'Vui lòng chọn ngày bắt đầu');
+      return;
+    }
+    if (!newTrip.endDate) {
+      Alert.alert('Lỗi', 'Vui lòng chọn ngày kết thúc');
+      return;
+    }
+    if (new Date(newTrip.startDate) > new Date(newTrip.endDate)) {
+      Alert.alert('Lỗi', 'Ngày kết thúc phải sau ngày bắt đầu');
+      return;
+    }
+    if (!newTrip.budget || parseFloat(newTrip.budget) <= 0) {
+      Alert.alert('Lỗi', 'Vui lòng nhập ngân sách hợp lệ');
+      return;
+    }
+    if (!convexUser?._id) {
+      Alert.alert('Lỗi', 'Không tìm thấy thông tin người dùng');
+      return;
+    }
+
+    try {
+      setIsCreatingTrip(true);
+      
+      const start = new Date(newTrip.startDate);
+      const end = new Date(newTrip.endDate);
+      const days: DayPlan[] = [];
+      
+      let currentDate = new Date(start);
+      let dayNumber = 1;
+      
+      while (currentDate <= end) {
+        days.push({
+          day: dayNumber,
+          date: currentDate.toISOString().split('T')[0],
+          activities: [],
+        });
+        currentDate.setDate(currentDate.getDate() + 1);
+        dayNumber++;
+      }
+
+      const tripId = await createTripMutation({
+        userId: convexUser._id,
+        title: newTrip.title.trim(),
+        destination: newTrip.destination.trim(),
+        startDate: newTrip.startDate,
+        endDate: newTrip.endDate,
+        budget: parseFloat(newTrip.budget),
+      });
+
+      setShowCreateTrip(false);
+      setNewTrip({ title: '', destination: '', startDate: '', endDate: '', budget: '' });
+      
+      Alert.alert('Thành công', 'Chuyến đi đã được tạo');
+    } catch (error) {
+      console.error('Error creating trip:', error);
+      Alert.alert('Lỗi', 'Không thể tạo chuyến đi. Vui lòng thử lại.');
+    } finally {
+      setIsCreatingTrip(false);
+    }
   };
 
-  const handleAddActivity = () => {
-    // Logic thêm activity
-    setShowAddActivity(false);
-    setNewActivity({ name: '', type: 'attraction', location: '', time: '', duration: '', cost: '', description: '' });
+  const handleAddActivity = async () => {
+    if (!currentTrip) {
+      Alert.alert('Lỗi', 'Vui lòng chọn chuyến đi trước');
+      return;
+    }
+
+    if (!newActivity.name.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập tên hoạt động');
+      return;
+    }
+    if (!newActivity.location.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập địa điểm');
+      return;
+    }
+    if (!newActivity.time.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập thời gian');
+      return;
+    }
+    if (!newActivity.duration || parseInt(newActivity.duration) <= 0) {
+      Alert.alert('Lỗi', 'Vui lòng nhập thời lượng hợp lệ');
+      return;
+    }
+
+    try {
+      setIsAddingActivity(true);
+
+      const currentItinerary = getItinerary();
+      const selectedDayData = currentItinerary.find(d => d.day === selectedDay);
+      if (!selectedDayData) {
+        Alert.alert('Lỗi', 'Không tìm thấy ngày được chọn');
+        return;
+      }
+
+      const newActivityData = {
+        id: `activity_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+        name: newActivity.name.trim(),
+        type: newActivity.type,
+        location: {
+          name: newActivity.location.trim(),
+          address: newActivity.location.trim(),
+          coordinates: {
+            lat: 0,
+            lng: 0,
+          },
+        },
+        time: newActivity.time.trim(),
+        duration: parseInt(newActivity.duration),
+        cost: newActivity.cost ? parseFloat(newActivity.cost) : undefined,
+        description: newActivity.description.trim() || undefined,
+      };
+
+      const updatedItinerary = currentItinerary.map(day => {
+        if (day.day === selectedDay) {
+          return {
+            ...day,
+            activities: [...day.activities, newActivityData],
+          };
+        }
+        return day;
+      });
+
+      await updateItineraryMutation({
+        tripId: currentTrip._id,
+        itinerary: updatedItinerary,
+      });
+
+      setShowAddActivity(false);
+      setNewActivity({ name: '', type: 'attraction', location: '', time: '', duration: '', cost: '', description: '' });
+    } catch (error) {
+      console.error('Error adding activity:', error);
+      Alert.alert('Lỗi', 'Không thể thêm hoạt động. Vui lòng thử lại.');
+    } finally {
+      setIsAddingActivity(false);
+    }
   };
 
   const getActivityIcon = (type: Activity['type']) => {
@@ -204,7 +359,7 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
 
           {/* Day Tabs */}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.dayTabs}>
-            {mockItinerary.map((day) => (
+            {itinerary.map((day) => (
               <TouchableOpacity
                 key={day.day}
                 style={[
@@ -244,7 +399,7 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
               </TouchableOpacity>
             </View>
 
-            {mockItinerary[selectedDay - 1]?.activities.map((activity) => (
+            {itinerary[selectedDay - 1]?.activities.map((activity) => (
               <View key={activity.id} style={styles.activityCard}>
                 <View style={styles.activityHeader}>
                   <View style={[styles.activityIcon, { backgroundColor: getActivityColor(activity.type) + '20' }]}>
@@ -252,7 +407,9 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
                   </View>
                   <View style={styles.activityInfo}>
                     <Text style={styles.activityName}>{activity.name}</Text>
-                    <Text style={styles.activityLocation}>{activity.location}</Text>
+                    <Text style={styles.activityLocation}>
+                      {typeof activity.location === 'string' ? activity.location : activity.location?.name || 'N/A'}
+                    </Text>
                     <Text style={styles.activityTime}>
                       {activity.time} • {activity.duration} phút
                     </Text>
@@ -267,11 +424,55 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
                   <Text style={styles.activityDescription}>{activity.description}</Text>
                 )}
                 <View style={styles.activityActions}>
-                  <TouchableOpacity style={styles.actionButton}>
+                  <TouchableOpacity 
+                    style={styles.actionButton}
+                    onPress={() => {
+                      Alert.alert('Thông báo', 'Tính năng sửa hoạt động đang được phát triển');
+                    }}
+                  >
                     <Ionicons name="create-outline" size={16} color={COLORS.primary} />
                     <Text style={styles.actionText}>Sửa</Text>
                   </TouchableOpacity>
-                  <TouchableOpacity style={styles.actionButton}>
+                  <TouchableOpacity 
+                    style={styles.actionButton}
+                    onPress={async () => {
+                      if (!currentTrip) return;
+                      
+                      Alert.alert(
+                        'Xác nhận',
+                        'Bạn có chắc chắn muốn xóa hoạt động này?',
+                        [
+                          { text: 'Hủy', style: 'cancel' },
+                          {
+                            text: 'Xóa',
+                            style: 'destructive',
+                            onPress: async () => {
+                              try {
+                                const currentItinerary = getItinerary();
+                                const updatedItinerary = currentItinerary.map(day => {
+                                  if (day.day === selectedDay) {
+                                    return {
+                                      ...day,
+                                      activities: day.activities.filter(a => a.id !== activity.id),
+                                    };
+                                  }
+                                  return day;
+                                });
+
+                                await updateItineraryMutation({
+                                  tripId: currentTrip._id,
+                                  itinerary: updatedItinerary,
+                                });
+                              } catch (error) {
+                                console.error('Error deleting activity:', error);
+                                Alert.alert('Lỗi', 'Không thể xóa hoạt động. Vui lòng thử lại.');
+                              }
+                            },
+                          },
+                        ]
+                      );
+                    }}
+                  >
                     <Ionicons name="trash-outline" size={16} color="#FF6B6B" />
                     <Text style={[styles.actionText, { color: '#FF6B6B' }]}>Xóa</Text>
                   </TouchableOpacity>
@@ -290,8 +491,10 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
               <Text style={styles.modalCancel}>Hủy</Text>
             </TouchableOpacity>
             <Text style={styles.modalTitle}>Tạo chuyến đi mới</Text>
-            <TouchableOpacity onPress={handleCreateTrip}>
-              <Text style={styles.modalSave}>Tạo</Text>
+            <TouchableOpacity onPress={handleCreateTrip} disabled={isCreatingTrip}>
+              <Text style={[styles.modalSave, isCreatingTrip && { opacity: 0.5 }]}>
+                {isCreatingTrip ? 'Đang tạo...' : 'Tạo'}
+              </Text>
             </TouchableOpacity>
           </View>
           
@@ -363,8 +566,10 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
               <Text style={styles.modalCancel}>Hủy</Text>
             </TouchableOpacity>
             <Text style={styles.modalTitle}>Thêm hoạt động</Text>
-            <TouchableOpacity onPress={handleAddActivity}>
-              <Text style={styles.modalSave}>Thêm</Text>
+            <TouchableOpacity onPress={handleAddActivity} disabled={isAddingActivity}>
+              <Text style={[styles.modalSave, isAddingActivity && { opacity: 0.5 }]}>
+                {isAddingActivity ? 'Đang thêm...' : 'Thêm'}
+              </Text>
             </TouchableOpacity>
           </View>
           
@@ -618,9 +823,12 @@ const styles = StyleSheet.create({
   },
   activityCard: {
     backgroundColor: COLORS.surface,
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 12,
+    padding: SPACING.md,
+    borderRadius: RADIUS.lg,
+    marginBottom: SPACING.md,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...SHADOWS.sm,
   },
   activityHeader: {
     flexDirection: 'row',

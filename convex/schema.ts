@@ -71,7 +71,7 @@ export default defineSchema({
 
   // Booking Schema - Quản lý đặt chỗ
   bookings: defineTable({
-    tripId: v.id("trips"),
+    tripId: v.optional(v.id("trips")), // Optional - có thể đặt chỗ không gắn với trip
     userId: v.id("users"),
     type: v.union(
       v.literal("hotel"),
