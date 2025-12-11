@@ -21,6 +21,7 @@ import type * as favorites from "../favorites.js";
 import type * as items from "../items.js";
 import type * as payments from "../payments.js";
 import type * as paymentsActions from "../paymentsActions.js";
+import type * as searchCache from "../searchCache.js";
 import type * as trips from "../trips.js";
 import type * as users from "../users.js";
 
@@ -41,6 +42,7 @@ declare const fullApi: ApiFromModules<{
   items: typeof items;
   payments: typeof payments;
   paymentsActions: typeof paymentsActions;
+  searchCache: typeof searchCache;
   trips: typeof trips;
   users: typeof users;
 }>;

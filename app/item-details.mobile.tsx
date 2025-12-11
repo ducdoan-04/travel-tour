@@ -24,9 +24,10 @@ import {
 interface ItemDetailsMobileProps {
   itemId: string;
   itemType: 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport';
+  location?: string;
 }
 
-export default function ItemDetailsMobile({ itemId, itemType }: ItemDetailsMobileProps) {
+export default function ItemDetailsMobile({ itemId, itemType, location: locationParam }: ItemDetailsMobileProps) {
   const router = useRouter();
   const { user } = useUser();
   const [item, setItem] = useState<any>(null);
@@ -61,7 +62,7 @@ export default function ItemDetailsMobile({ itemId, itemType }: ItemDetailsMobil
         const itemData = await getItemDetails({
           itemId,
           itemType,
-          location: 'Đà Nẵng', // Can be extracted from item data or params
+          location: locationParam || 'Đà Nẵng', // Use location from params or fallback
         });
 
         // Transform data to match UI format
@@ -108,10 +109,11 @@ export default function ItemDetailsMobile({ itemId, itemType }: ItemDetailsMobil
         setItem(transformedItem);
 
         // Fetch weather for location
-        if (transformedItem.location && transformedItem.location !== 'N/A') {
+        const weatherLocation = locationParam || transformedItem.location;
+        if (weatherLocation && weatherLocation !== 'N/A') {
           try {
             const weatherData = await getItemWeather({
-              location: transformedItem.location,
+              location: weatherLocation,
             });
             setWeather(weatherData);
           } catch (weatherError) {
@@ -141,7 +143,7 @@ export default function ItemDetailsMobile({ itemId, itemType }: ItemDetailsMobil
     if (itemId && itemType) {
       fetchData();
     }
-  }, [itemId, itemType, getItemDetails, getItemWeather]);
+  }, [itemId, itemType, locationParam, getItemDetails, getItemWeather]);
 
   // Loading state
   if (isLoading || !item) {

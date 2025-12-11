@@ -1,22 +1,22 @@
-import { COLORS, SPACING, RADIUS, SHADOWS } from '@/constants/theme';
+import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
+import { api } from '@/convex/_generated/api';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
+import { useAction } from 'convex/react';
 import { useRouter, useSegments } from 'expo-router';
 import React, { useState } from 'react';
-import { 
-  ScrollView, 
-  StyleSheet, 
-  Text, 
-  TextInput,
-  TouchableOpacity, 
-  View, 
-  Platform,
-  Image,
-  FlatList,
-  ActivityIndicator,
+import {
+    ActivityIndicator,
+    FlatList,
+    Image,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
 } from 'react-native';
-import { useAction } from 'convex/react';
-import { api } from '@/convex/_generated/api';
 
 interface ExploreWebProps {
   user: User | null | undefined;
@@ -26,7 +26,7 @@ interface ExploreWebProps {
 interface SearchResult {
   id: string;
   name: string;
-  type: 'destination' | 'hotel' | 'attraction' | 'restaurant';
+  type: 'destination' | 'hotel' | 'attraction' | 'restaurant' | 'flight' | 'transport';
   location: string;
   price?: number;
   rating: number;
@@ -49,12 +49,12 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
   const [isSearching, setIsSearching] = useState(false);
 
   const popularDestinations = [
-    { name: "Đà Nẵng", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=400&q=80&auto=format&fit=crop", type: "destination" },
-    { name: "Phú Quốc", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400&q=80&auto=format&fit=crop", type: "destination" },
-    { name: "Hạ Long", image: "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=400&q=80&auto=format&fit=crop", type: "destination" },
-    { name: "Hội An", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=400&q=80&auto=format&fit=crop", type: "destination" },
-    { name: "Sapa", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400&q=80&auto=format&fit=crop", type: "destination" },
-    { name: "Nha Trang", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=400&q=80&auto=format&fit=crop", type: "destination" },
+    { name: "Đà Nẵng", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=400&q=80&auto=format&fit=crop", type: "destination", categories: ["beach", "city"] },
+    { name: "Phú Quốc", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400&q=80&auto=format&fit=crop", type: "destination", categories: ["beach", "nature"] },
+    { name: "Hạ Long", image: "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=400&q=80&auto=format&fit=crop", type: "destination", categories: ["nature", "adventure"] },
+    { name: "Hội An", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=400&q=80&auto=format&fit=crop", type: "destination", categories: ["culture", "city"] },
+    { name: "Sapa", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400&q=80&auto=format&fit=crop", type: "destination", categories: ["nature", "adventure"] },
+    { name: "Nha Trang", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=400&q=80&auto=format&fit=crop", type: "destination", categories: ["beach", "city"] },
   ];
 
   const interestOptions = [
@@ -66,62 +66,46 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
     { id: 'city', name: 'Thành phố', icon: '🏙️' },
   ];
 
-  // Convex actions
-  const searchAttractions = useAction(api.api.searchAttractions);
-  const searchRestaurants = useAction(api.api.searchRestaurants);
+  // Convex actions - Use unified search
+  const unifiedSearchAction = useAction(api.api.unifiedSearch);
 
   const handleSearch = async () => {
-    if (!searchQuery.trim()) return;
+    // Logic: 
+    // 1. Nếu có text query → search với text
+    // 2. Nếu chỉ có filters (không có text) → search với filters (dùng default location)
+    // 3. Nếu không có cả hai → không search
+    const hasQuery = searchQuery.trim().length > 0;
+    const hasFilters = selectedFilters.interests.length > 0;
+    
+    if (!hasQuery && !hasFilters) {
+      // Không có gì để search
+      return;
+    }
     
     setIsSearching(true);
     try {
-      const allResults: SearchResult[] = [];
+      // Determine search query: ưu tiên user input, nếu không có thì dùng default
+      const searchQueryText = searchQuery.trim() || (hasFilters ? "Việt Nam" : "");
+      
+      console.log('Searching with:', {
+        query: searchQueryText,
+        filters: selectedFilters.interests,
+        hasQuery,
+        hasFilters
+      });
+      
+      const searchResult = await unifiedSearchAction({
+        query: searchQueryText,
+        filters: {
+          budget: selectedFilters.budget ? parseFloat(selectedFilters.budget) : undefined,
+          duration: selectedFilters.duration ? parseFloat(selectedFilters.duration) : undefined,
+          interests: selectedFilters.interests.length > 0 ? selectedFilters.interests : undefined,
+          destination: searchQueryText,
+        },
+      });
 
-      // Search attractions using Foursquare API
-      try {
-        const attractionsResult = await searchAttractions({
-          location: searchQuery,
-        });
-        const attractions = attractionsResult.results || [];
-        attractions.forEach((attraction: any) => {
-          allResults.push({
-            id: attraction.id,
-            name: attraction.name,
-            type: 'attraction',
-            location: attraction.location,
-            price: attraction.price || 0,
-            rating: attraction.rating || 0,
-            image: attraction.image || 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400',
-            description: attraction.description || '',
-          });
-        });
-      } catch (error) {
-        console.error('Error searching attractions:', error);
-      }
-
-      // Search restaurants using Foursquare API
-      try {
-        const restaurantsResult = await searchRestaurants({
-          location: searchQuery,
-        });
-        const restaurants = restaurantsResult.results || [];
-        restaurants.forEach((restaurant: any) => {
-          allResults.push({
-            id: restaurant.id,
-            name: restaurant.name,
-            type: 'restaurant',
-            location: restaurant.location,
-            price: restaurant.price || 0,
-            rating: restaurant.rating || 0,
-            image: restaurant.image || 'https://images.unsplash.com/photo-1559339352-11d035aa65de?w=400',
-            description: restaurant.description || '',
-          });
-        });
-      } catch (error) {
-        console.error('Error searching restaurants:', error);
-      }
-
-      setSearchResults(allResults);
+      console.log('Search results:', searchResult.results?.length || 0);
+      setSearchResults(searchResult.results || []);
     } catch (error) {
       console.error('Error searching:', error);
       // Fallback to empty results
@@ -131,17 +115,80 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
     }
   };
 
-  const toggleInterest = (interestId: string) => {
+  const toggleInterest = async (interestId: string) => {
+    const newInterests = selectedFilters.interests.includes(interestId)
+      ? selectedFilters.interests.filter(id => id !== interestId)
+      : [...selectedFilters.interests, interestId];
+    
     setSelectedFilters(prev => ({
       ...prev,
-      interests: prev.interests.includes(interestId)
-        ? prev.interests.filter(id => id !== interestId)
-        : [...prev.interests, interestId]
+      interests: newInterests
     }));
+
+    // Auto-search when filter changes
+    // Logic: Nếu có query text → search với text + filter mới
+    //        Nếu không có query text nhưng có filter → search với filter (dùng default location)
+    const hasQuery = searchQuery.trim().length > 0;
+    const hasFilters = newInterests.length > 0;
+    
+    if (!hasQuery && !hasFilters) {
+      // Nếu bỏ hết filters và không có query → clear results
+      setSearchResults([]);
+      return;
+    }
+    
+    setIsSearching(true);
+    try {
+      // Use search query if available, otherwise use default location for filter-only search
+      const queryText = searchQuery.trim() || (hasFilters ? "Việt Nam" : "");
+      
+      console.log('Filter changed, searching with:', {
+        query: queryText,
+        filters: newInterests,
+        hasQuery,
+        hasFilters
+      });
+      
+      const searchResult = await unifiedSearchAction({
+        query: queryText,
+        filters: {
+          budget: selectedFilters.budget ? parseFloat(selectedFilters.budget) : undefined,
+          duration: selectedFilters.duration ? parseFloat(selectedFilters.duration) : undefined,
+          interests: newInterests.length > 0 ? newInterests : undefined,
+          destination: queryText || undefined,
+        },
+      });
+      
+      console.log('Filter search results:', searchResult.results?.length || 0);
+      setSearchResults(searchResult.results || []);
+    } catch (error) {
+      console.error('Error searching with filter:', error);
+      setSearchResults([]);
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  const handleItemClick = (item: SearchResult) => {
+    // Map type to itemType for navigation
+    const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
+      'hotel': 'hotel',
+      'flight': 'flight',
+      'attraction': 'attraction',
+      'restaurant': 'restaurant',
+      'destination': 'attraction', // Default destination to attraction
+    };
+    
+    const itemType = itemTypeMap[item.type] || 'attraction';
+    const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
+    router.push(`/item-details?itemId=${item.id}&itemType=${itemType}${locationParam}`);
   };
 
   const renderSearchResult = ({ item }: { item: SearchResult }) => (
-    <TouchableOpacity style={styles.resultCard}>
+    <TouchableOpacity 
+      style={styles.resultCard}
+      onPress={() => handleItemClick(item)}
+    >
       <Image source={{ uri: item.image }} style={styles.resultImage} resizeMode="cover" />
       <View style={styles.resultInfo}>
         <View style={styles.resultHeader}>
@@ -318,9 +365,34 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
                 <TouchableOpacity 
                   key={index} 
                   style={styles.destinationCard}
-                  onPress={() => {
+                  onPress={async () => {
                     setSearchQuery(destination.name);
-                    handleSearch();
+                    // Set filters based on destination categories
+                    if (destination.categories && destination.categories.length > 0) {
+                      setSelectedFilters(prev => ({
+                        ...prev,
+                        interests: destination.categories || []
+                      }));
+                    }
+                    // Search with destination name and its categories
+                    setIsSearching(true);
+                    try {
+                      const searchResult = await unifiedSearchAction({
+                        query: destination.name,
+                        filters: {
+                          budget: selectedFilters.budget ? parseFloat(selectedFilters.budget) : undefined,
+                          duration: selectedFilters.duration ? parseFloat(selectedFilters.duration) : undefined,
+                          interests: destination.categories || undefined,
+                          destination: destination.name,
+                        },
+                      });
+                      setSearchResults(searchResult.results || []);
+                    } catch (error) {
+                      console.error('Error searching:', error);
+                      setSearchResults([]);
+                    } finally {
+                      setIsSearching(false);
+                    }
                   }}
                 >
                   <Image source={{ uri: destination.image }} style={styles.destinationImage} resizeMode="cover" />
@@ -333,10 +405,15 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
         )}
 
         {/* Search Results */}
-        {searchQuery && (
+        {(searchQuery.trim() || selectedFilters.interests.length > 0) && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>
-              {isSearching ? 'Đang tìm kiếm...' : `Kết quả cho "${searchQuery}"`}
+              {isSearching ? 'Đang tìm kiếm...' : 
+                searchQuery.trim() 
+                  ? (selectedFilters.interests.length > 0 
+                      ? `Kết quả cho "${searchQuery}" (${selectedFilters.interests.map(id => interestOptions.find(i => i.id === id)?.name).filter(Boolean).join(', ')})`
+                      : `Kết quả cho "${searchQuery}"`)
+                  : `Kết quả theo danh mục: ${selectedFilters.interests.map(id => interestOptions.find(i => i.id === id)?.name).filter(Boolean).join(', ')}`}
             </Text>
             {isSearching ? (
               <View style={styles.loadingContainer}>

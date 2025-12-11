@@ -5,14 +5,21 @@ import ItemDetailsMobile from './item-details.mobile';
 import ItemDetailsWeb from './item-details.web';
 
 export default function ItemDetailsScreen() {
-  const params = useLocalSearchParams<{ id?: string; type?: string }>();
+  const params = useLocalSearchParams<{ 
+    id?: string; 
+    type?: string; 
+    itemId?: string; 
+    itemType?: string;
+    location?: string;
+  }>();
   
-  // Validate và normalize params
-  const itemId = params.id?.trim() || '';
-  const itemType = (params.type?.trim() || 'hotel') as 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport';
+  // Validate và normalize params - support both id/itemId and type/itemType
+  const itemId = (params.itemId || params.id || '').trim();
+  const itemType = ((params.itemType || params.type || 'hotel').trim()) as 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport';
+  const location = params.location?.trim() || undefined;
 
   // Debug: Log params
-  console.log('ItemDetails params:', { itemId, itemType, params });
+  console.log('ItemDetails params:', { itemId, itemType, location, params });
 
   // Nếu không có itemId hợp lệ, không render component
   if (!itemId) {
@@ -22,9 +29,9 @@ export default function ItemDetailsScreen() {
 
   // Render UI khác nhau cho Web và Mobile
   if (Platform.OS === 'web') {
-    return <ItemDetailsWeb itemId={itemId} itemType={itemType} />;
+    return <ItemDetailsWeb itemId={itemId} itemType={itemType} location={location} />;
   }
 
-  return <ItemDetailsMobile itemId={itemId} itemType={itemType} />;
+  return <ItemDetailsMobile itemId={itemId} itemType={itemType} location={location} />;
 }
 
