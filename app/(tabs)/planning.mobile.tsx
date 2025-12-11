@@ -8,19 +8,20 @@ import { Id } from '@/convex/_generated/dataModel';
 import { useTripStore } from '@/store/useTripStore';
 import { User, useUser } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { useMutation, useQuery } from 'convex/react';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
     Modal,
+    Platform,
     ScrollView,
-    Share,
     StyleSheet,
     Text,
     TextInput,
     TouchableOpacity,
-    View,
+    View
 } from 'react-native';
 
 interface PlanningMobileProps {
@@ -165,6 +166,13 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
   const [isSharing, setIsSharing] = useState(false);
   const [showEditTrip, setShowEditTrip] = useState(false);
   const [isEditingTrip, setIsEditingTrip] = useState(false);
+  
+  // Date/Time picker states
+  const [showStartDatePicker, setShowStartDatePicker] = useState(false);
+  const [showEndDatePicker, setShowEndDatePicker] = useState(false);
+  const [showEditStartDatePicker, setShowEditStartDatePicker] = useState(false);
+  const [showEditEndDatePicker, setShowEditEndDatePicker] = useState(false);
+  const [showTimePicker, setShowTimePicker] = useState(false);
   const [editTrip, setEditTrip] = useState({
     title: '',
     destination: '',
@@ -444,13 +452,17 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
     try {
       setIsAddingActivity(true);
 
+      // Lấy itinerary hiện tại
       const currentItinerary = getItinerary();
+      
+      // Tìm day được chọn
       const selectedDayData = currentItinerary.find(d => d.day === selectedDay);
       if (!selectedDayData) {
         Alert.alert('Lỗi', 'Không tìm thấy ngày được chọn');
         return;
       }
 
+      // Tạo activity mới
       const newActivityData = {
         id: `activity_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
         name: newActivity.name.trim(),
@@ -459,7 +471,7 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
           name: newActivity.location.trim(),
           address: newActivity.location.trim(),
           coordinates: {
-            lat: 0,
+            lat: 0, // TODO: Get from geocoding
             lng: 0,
           },
         },
@@ -469,6 +481,7 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
         description: newActivity.description.trim() || undefined,
       };
 
+      // Thêm activity vào day
       const updatedItinerary = currentItinerary.map(day => {
         if (day.day === selectedDay) {
           return {
@@ -479,11 +492,13 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
         return day;
       });
 
+      // Update itinerary trong Convex
       await updateItineraryMutation({
         tripId: currentTrip._id as Id<'trips'>,
         itinerary: updatedItinerary,
       });
 
+      // Reset form
       setShowAddActivity(false);
       setNewActivity({ name: '', type: 'attraction', location: '', time: '', duration: '', cost: '', description: '' });
       // Keep selectedDay so user can add more activities to the same day
@@ -512,6 +527,8 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
       default: return COLORS.primary;
     }
   };
+
+  const today = new Date().toISOString().split('T')[0];
 
   const handleEditTrip = async () => {
     if (!currentTrip) {
@@ -643,22 +660,36 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
 
     console.log('📋 Showing delete confirmation for trip:', trip.title, trip._id);
 
-    Alert.alert(
-      'Xóa chuyến đi',
-      `Bạn có chắc chắn muốn xóa "${trip.title}"? Hành động này không thể hoàn tác.`,
-      [
-        { 
-          text: 'Hủy', 
-          style: 'cancel',
-          onPress: () => console.log('❌ Delete cancelled by user')
-        },
-        {
-          text: 'Xóa',
-          style: 'destructive',
-          onPress: () => performDelete(trip),
-        },
-      ]
-    );
+    // Trên web, sử dụng window.confirm để đảm bảo hoạt động đúng
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const confirmed = window.confirm(
+        `Bạn có chắc chắn muốn xóa "${trip.title}"? Hành động này không thể hoàn tác.`
+      );
+      if (confirmed) {
+        console.log('✅ User confirmed deletion');
+        await performDelete(trip);
+      } else {
+        console.log('❌ Delete cancelled by user');
+      }
+    } else {
+      // Trên mobile, sử dụng Alert.alert
+      Alert.alert(
+        'Xóa chuyến đi',
+        `Bạn có chắc chắn muốn xóa "${trip.title}"? Hành động này không thể hoàn tác.`,
+        [
+          { 
+            text: 'Hủy', 
+            style: 'cancel',
+            onPress: () => console.log('❌ Delete cancelled by user')
+          },
+          {
+            text: 'Xóa',
+            style: 'destructive',
+            onPress: () => performDelete(trip),
+          },
+        ]
+      );
+    }
   };
 
   const handleShareTrip = async () => {
@@ -673,23 +704,25 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
 
     try {
       setIsSharing(true);
-      const shareLink = `https://your-app.com/trip/${currentTrip._id}`;
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://your-app.com';
+      const shareLink = `${origin}/trip/${currentTrip._id}`;
       
       await shareTripMutation({ 
         tripId: currentTrip._id as Id<'trips'>,
         shareLink: shareLink
       });
       
-      // Use native Share API
-      try {
-        const tripTitle = currentTrip?.title || 'Chuyến đi';
-        await Share.share({
-          message: `Chia sẻ chuyến đi: ${tripTitle}\n${shareLink}`,
-          url: shareLink,
-        });
-      } catch (shareError) {
-        // Fallback: show alert with link
-        Alert.alert('Chia sẻ', `Link: ${shareLink}`);
+      // Copy to clipboard
+      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+        try {
+          await navigator.clipboard.writeText(shareLink);
+          Alert.alert('Thành công', 'Đã sao chép link chia sẻ vào clipboard!');
+        } catch (clipboardError) {
+          console.error('Error copying to clipboard:', clipboardError);
+          Alert.alert('Thành công', `Link chia sẻ: ${shareLink}\n\n(Vui lòng sao chép link này)`);
+        }
+      } else {
+        Alert.alert('Thành công', `Link chia sẻ: ${shareLink}`);
       }
     } catch (error: any) {
       console.error('❌ Error sharing trip:', error);
@@ -703,12 +736,22 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
     <View style={styles.container}>
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.title}>Lập kế hoạch</Text>
+        <View style={styles.headerLeft}>
+          <View style={styles.headerIconContainer}>
+            <Ionicons name="calendar" size={28} color={COLORS.primary} />
+          </View>
+          <View>
+            <Text style={styles.title}>Lập kế hoạch</Text>
+            <Text style={styles.subtitle}>
+              {trips && trips.length > 0 ? `${trips.length} chuyến đi` : 'Quản lý lịch trình của bạn'}
+            </Text>
+          </View>
+        </View>
         <TouchableOpacity 
           style={styles.createButton}
           onPress={() => setShowCreateTrip(true)}
         >
-          <Ionicons name="add" size={20} color={COLORS.white} />
+          <Ionicons name="add-circle" size={22} color={COLORS.white} />
           <Text style={styles.createButtonText}>Tạo chuyến đi</Text>
         </TouchableOpacity>
       </View>
@@ -731,7 +774,12 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
       ) : !currentTrip ? (
         // Trip list - show when no trip is selected
         <View style={styles.tripsListContainer}>
-          <Text style={styles.tripsListTitle}>Chọn chuyến đi để xem chi tiết</Text>
+          <View style={styles.tripsListHeader}>
+            <View>
+              <Text style={styles.tripsListTitle}>Chuyến đi của bạn</Text>
+              <Text style={styles.tripsListSubtitle}>Chọn một chuyến đi để xem và chỉnh sửa chi tiết</Text>
+            </View>
+          </View>
           <ScrollView showsVerticalScrollIndicator={false}>
             {trips.map((trip) => (
               <TouchableOpacity
@@ -746,9 +794,17 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
                 }}
                 activeOpacity={0.7}
               >
-                <View style={styles.tripCardContent}>
-                  <View style={styles.tripCardHeaderRow}>
-                    <Text style={styles.tripCardTitle}>{trip.title}</Text>
+                <View style={styles.tripCardHeader}>
+                  <View style={styles.tripCardIconContainer}>
+                    <Ionicons name="airplane" size={24} color={COLORS.primary} />
+                  </View>
+                  <View style={styles.tripCardHeaderRight}>
+                    <View style={[styles.tripCardStatus, { backgroundColor: trip.status === 'planning' ? COLORS.warning + '15' : trip.status === 'confirmed' ? COLORS.primary + '15' : COLORS.textSecondary + '15' }]}>
+                      <View style={[styles.tripCardStatusDot, { backgroundColor: trip.status === 'planning' ? COLORS.warning : trip.status === 'confirmed' ? COLORS.primary : COLORS.textSecondary }]} />
+                      <Text style={[styles.tripCardStatusText, { color: trip.status === 'planning' ? COLORS.warning : trip.status === 'confirmed' ? COLORS.primary : COLORS.textSecondary }]}>
+                        {trip.status === 'planning' ? 'Đang lên kế hoạch' : trip.status === 'confirmed' ? 'Đã xác nhận' : trip.status}
+                      </Text>
+                    </View>
                     <TouchableOpacity
                       data-delete-button="true"
                       onPress={(e) => {
@@ -771,22 +827,30 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
                       disabled={isDeleting}
                       activeOpacity={0.7}
                     >
-                      <Ionicons name="trash-outline" size={20} color={isDeleting ? COLORS.textSecondary : "#FF6B6B"} />
+                      <Ionicons name="trash-outline" size={18} color={isDeleting ? COLORS.textSecondary : "#FF6B6B"} />
                     </TouchableOpacity>
                   </View>
-                  <Text style={styles.tripCardDestination}>{trip.destination}</Text>
-                  <Text style={styles.tripCardDate}>
-                    {new Date(trip.startDate).toLocaleDateString('vi-VN')} - {new Date(trip.endDate).toLocaleDateString('vi-VN')}
-                  </Text>
-                  <View style={styles.tripCardFooter}>
-                    <Text style={styles.tripCardBudget}>
-                      {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(trip.budget)}
+                </View>
+                <View style={styles.tripCardContent}>
+                  <Text style={styles.tripCardTitle}>{trip.title}</Text>
+                  <View style={styles.tripCardDestinationRow}>
+                    <Ionicons name="location" size={16} color={COLORS.textSecondary} />
+                    <Text style={styles.tripCardDestination}>{trip.destination}</Text>
+                  </View>
+                  <View style={styles.tripCardDateRow}>
+                    <Ionicons name="calendar-outline" size={16} color={COLORS.textSecondary} />
+                    <Text style={styles.tripCardDate}>
+                      {new Date(trip.startDate).toLocaleDateString('vi-VN', { day: 'numeric', month: 'short' })} - {new Date(trip.endDate).toLocaleDateString('vi-VN', { day: 'numeric', month: 'short', year: 'numeric' })}
                     </Text>
-                    <View style={[styles.tripCardStatus, { backgroundColor: trip.status === 'planning' ? COLORS.warning + '20' : trip.status === 'confirmed' ? COLORS.primary + '20' : COLORS.textSecondary + '20' }]}>
-                      <Text style={[styles.tripCardStatusText, { color: trip.status === 'planning' ? COLORS.warning : trip.status === 'confirmed' ? COLORS.primary : COLORS.textSecondary }]}>
-                        {trip.status === 'planning' ? 'Đang lên kế hoạch' : trip.status === 'confirmed' ? 'Đã xác nhận' : trip.status}
+                  </View>
+                  <View style={styles.tripCardFooter}>
+                    <View>
+                      <Text style={styles.tripCardBudgetLabel}>Ngân sách</Text>
+                      <Text style={styles.tripCardBudget}>
+                        {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(trip.budget)}
                       </Text>
                     </View>
+                    <Ionicons name="chevron-forward" size={20} color={COLORS.textSecondary} />
                   </View>
                 </View>
               </TouchableOpacity>
@@ -796,7 +860,11 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
       ) : (
         // Trip details view
         <View style={styles.tripDetailsContainer}>
-          <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
+          <ScrollView 
+            style={styles.content} 
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.contentContainer}
+          >
             {/* Back to list button */}
             <TouchableOpacity
               style={styles.backToListButton}
@@ -851,36 +919,112 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
                 <DayTimeline 
                   days={timelineDays}
                   onActivityDelete={async (activityId: string) => {
-                    if (!currentTrip) return;
+                    if (!currentTrip) {
+                      console.warn('⚠️ Cannot delete activity: no current trip');
+                      return;
+                    }
                     
-                    Alert.alert(
-                      'Xác nhận',
-                      'Bạn có chắc chắn muốn xóa hoạt động này?',
-                      [
-                        { text: 'Hủy', style: 'cancel' },
-                        {
-                          text: 'Xóa',
-                          style: 'destructive',
-                          onPress: async () => {
-                            try {
-                              const currentItinerary = getItinerary();
-                              const updatedItinerary = currentItinerary.map(day => ({
-                                ...day,
-                                activities: day.activities.filter(a => a.id !== activityId),
-                              }));
+                    console.log('🗑️ Delete activity requested:', activityId);
+                    
+                    // Tìm activity để hiển thị tên trong confirmation
+                    const currentItinerary = getItinerary();
+                    let activityName = 'hoạt động này';
+                    for (const day of currentItinerary) {
+                      const activity = day.activities.find(a => a.id === activityId);
+                      if (activity) {
+                        activityName = activity.name;
+                        break;
+                      }
+                    }
+                    
+                    // Trên web, sử dụng window.confirm để đảm bảo hoạt động đúng
+                    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                      const confirmed = window.confirm(
+                        `Bạn có chắc chắn muốn xóa "${activityName}"?`
+                      );
+                      if (!confirmed) {
+                        console.log('❌ Activity delete cancelled');
+                        return;
+                      }
+                      
+                      try {
+                        console.log('🔄 Starting activity deletion...');
+                        console.log('🔄 Activity ID:', activityId);
+                        console.log('🔄 Trip ID:', currentTrip._id);
+                        
+                        const updatedItinerary = currentItinerary.map(day => ({
+                          ...day,
+                          activities: day.activities.filter(a => a.id !== activityId),
+                        }));
 
-                              await updateItineraryMutation({
-                                tripId: currentTrip._id,
-                                itinerary: updatedItinerary,
-                              });
-                            } catch (error) {
-                              console.error('Error deleting activity:', error);
-                              Alert.alert('Lỗi', 'Không thể xóa hoạt động. Vui lòng thử lại.');
-                            }
+                        console.log('🔄 Calling updateItineraryMutation...');
+                        await updateItineraryMutation({
+                          tripId: currentTrip._id as Id<'trips'>,
+                          itinerary: updatedItinerary,
+                        });
+                        
+                        console.log('✅ Activity deleted successfully!');
+                        window.alert('Thành công! Hoạt động đã được xóa khỏi lịch trình.');
+                        // Itinerary sẽ được update tự động qua real-time subscription
+                      } catch (error: any) {
+                        console.error('❌ Error deleting activity:', error);
+                        console.error('❌ Error details:', {
+                          message: error?.message,
+                          stack: error?.stack,
+                          activityId,
+                          tripId: currentTrip._id,
+                        });
+                        window.alert('Lỗi: ' + (error?.message || 'Không thể xóa hoạt động. Vui lòng thử lại.'));
+                      }
+                    } else {
+                      // Trên mobile, sử dụng Alert.alert
+                      Alert.alert(
+                        'Xóa hoạt động',
+                        `Bạn có chắc chắn muốn xóa "${activityName}"?`,
+                        [
+                          { 
+                            text: 'Hủy', 
+                            style: 'cancel',
+                            onPress: () => console.log('❌ Activity delete cancelled')
                           },
-                        },
-                      ]
-                    );
+                          {
+                            text: 'Xóa',
+                            style: 'destructive',
+                            onPress: async () => {
+                              try {
+                                console.log('🔄 Starting activity deletion...');
+                                console.log('🔄 Activity ID:', activityId);
+                                console.log('🔄 Trip ID:', currentTrip._id);
+                                
+                                const updatedItinerary = currentItinerary.map(day => ({
+                                  ...day,
+                                  activities: day.activities.filter(a => a.id !== activityId),
+                                }));
+
+                                console.log('🔄 Calling updateItineraryMutation...');
+                                await updateItineraryMutation({
+                                  tripId: currentTrip._id as Id<'trips'>,
+                                  itinerary: updatedItinerary,
+                                });
+                                
+                                console.log('✅ Activity deleted successfully!');
+                                Alert.alert('Thành công', 'Hoạt động đã được xóa khỏi lịch trình');
+                                // Itinerary sẽ được update tự động qua real-time subscription
+                              } catch (error: any) {
+                                console.error('❌ Error deleting activity:', error);
+                                console.error('❌ Error details:', {
+                                  message: error?.message,
+                                  stack: error?.stack,
+                                  activityId,
+                                  tripId: currentTrip._id,
+                                });
+                                Alert.alert('Lỗi', error?.message || 'Không thể xóa hoạt động. Vui lòng thử lại.');
+                              }
+                            },
+                          },
+                        ]
+                      );
+                    }
                   }}
                   onActivityEdit={(activity) => {
                     // Set form data for editing
@@ -930,289 +1074,706 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
       )}
 
       {/* Create Trip Modal */}
-      <Modal visible={showCreateTrip} animationType="slide" presentationStyle="pageSheet">
-        <View style={styles.modalContainer}>
-          <View style={styles.modalHeader}>
-            <TouchableOpacity onPress={() => setShowCreateTrip(false)}>
-              <Text style={styles.modalCancel}>Hủy</Text>
-            </TouchableOpacity>
-            <Text style={styles.modalTitle}>Tạo chuyến đi mới</Text>
-            <TouchableOpacity onPress={handleCreateTrip} disabled={isCreatingTrip}>
-              <Text style={[styles.modalSave, isCreatingTrip && { opacity: 0.5 }]}>
-                {isCreatingTrip ? 'Đang tạo...' : 'Tạo'}
-              </Text>
-            </TouchableOpacity>
+      <Modal visible={showCreateTrip} animationType="slide" transparent={Platform.OS === 'web'} presentationStyle={Platform.OS === 'web' ? undefined : "pageSheet"}>
+        {Platform.OS === 'web' ? (
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalContainer}>
+              <View style={styles.modalHeader}>
+                <TouchableOpacity onPress={() => setShowCreateTrip(false)}>
+                  <Text style={styles.modalCancel}>Hủy</Text>
+                </TouchableOpacity>
+                <Text style={styles.modalTitle}>Tạo chuyến đi mới</Text>
+                <TouchableOpacity onPress={handleCreateTrip} disabled={isCreatingTrip}>
+                  <Text style={[styles.modalSave, isCreatingTrip && { opacity: 0.5 }]}>
+                    {isCreatingTrip ? 'Đang tạo...' : 'Tạo'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              
+              <ScrollView style={styles.modalContent}>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Tên chuyến đi</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Ví dụ: Du lịch Đà Nẵng"
+                    placeholderTextColor={COLORS.textSecondary}
+                    value={newTrip.title}
+                    onChangeText={(text) => setNewTrip(prev => ({ ...prev, title: text }))}
+                  />
+                </View>
+                
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Điểm đến</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Ví dụ: Đà Nẵng"
+                    placeholderTextColor={COLORS.textSecondary}
+                    value={newTrip.destination}
+                    onChangeText={(text) => setNewTrip(prev => ({ ...prev, destination: text }))}
+                  />
+                </View>
+                
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Ngày bắt đầu</Text>
+                  <input
+                    type="date"
+                    style={styles.dateInput as any}
+                    value={newTrip.startDate}
+                    min={new Date().toISOString().split('T')[0]}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setNewTrip(prev => ({ ...prev, startDate: value }));
+                      if (value && newTrip.endDate && value > newTrip.endDate) {
+                        setNewTrip(prev => ({ ...prev, endDate: '' }));
+                      }
+                    }}
+                  />
+                </View>
+                
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Ngày kết thúc</Text>
+                  <input
+                    type="date"
+                    style={styles.dateInput as any}
+                    value={newTrip.endDate}
+                    min={newTrip.startDate || new Date().toISOString().split('T')[0]}
+                    onChange={(e) => setNewTrip(prev => ({ ...prev, endDate: e.target.value }))}
+                  />
+                </View>
+                
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Ngân sách (VND)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Ví dụ: 5000000"
+                    placeholderTextColor={COLORS.textSecondary}
+                    value={newTrip.budget}
+                    onChangeText={(text) => setNewTrip(prev => ({ ...prev, budget: text }))}
+                    keyboardType="numeric"
+                  />
+                </View>
+              </ScrollView>
+            </View>
           </View>
-          
-          <ScrollView style={styles.modalContent}>
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Tên chuyến đi</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ví dụ: Du lịch Đà Nẵng"
-                placeholderTextColor={COLORS.textSecondary}
-                value={newTrip.title}
-                onChangeText={(text) => setNewTrip(prev => ({ ...prev, title: text }))}
-              />
+        ) : (
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <TouchableOpacity onPress={() => setShowCreateTrip(false)}>
+                <Text style={styles.modalCancel}>Hủy</Text>
+              </TouchableOpacity>
+              <Text style={styles.modalTitle}>Tạo chuyến đi mới</Text>
+              <TouchableOpacity onPress={handleCreateTrip} disabled={isCreatingTrip}>
+                <Text style={[styles.modalSave, isCreatingTrip && { opacity: 0.5 }]}>
+                  {isCreatingTrip ? 'Đang tạo...' : 'Tạo'}
+                </Text>
+              </TouchableOpacity>
             </View>
             
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Điểm đến</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ví dụ: Đà Nẵng"
-                placeholderTextColor={COLORS.textSecondary}
-                value={newTrip.destination}
-                onChangeText={(text) => setNewTrip(prev => ({ ...prev, destination: text }))}
-              />
-            </View>
-            
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Ngày bắt đầu</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="DD/MM/YYYY"
-                placeholderTextColor={COLORS.textSecondary}
-                value={newTrip.startDate}
-                onChangeText={(text) => setNewTrip(prev => ({ ...prev, startDate: text }))}
-              />
-            </View>
-            
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Ngày kết thúc</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="DD/MM/YYYY"
-                placeholderTextColor={COLORS.textSecondary}
-                value={newTrip.endDate}
-                onChangeText={(text) => setNewTrip(prev => ({ ...prev, endDate: text }))}
-              />
-            </View>
-            
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Ngân sách (VND)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ví dụ: 5000000"
-                placeholderTextColor={COLORS.textSecondary}
-                value={newTrip.budget}
-                onChangeText={(text) => setNewTrip(prev => ({ ...prev, budget: text }))}
-                keyboardType="numeric"
-              />
-            </View>
-          </ScrollView>
-        </View>
+            <ScrollView style={styles.modalContent}>
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Tên chuyến đi</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: Du lịch Đà Nẵng"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={newTrip.title}
+                  onChangeText={(text) => setNewTrip(prev => ({ ...prev, title: text }))}
+                />
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Điểm đến</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: Đà Nẵng"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={newTrip.destination}
+                  onChangeText={(text) => setNewTrip(prev => ({ ...prev, destination: text }))}
+                />
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Ngày bắt đầu</Text>
+                <TouchableOpacity
+                  style={styles.input}
+                  onPress={() => setShowStartDatePicker(true)}
+                >
+                  <Text style={[styles.datePickerText, !newTrip.startDate && { color: COLORS.textSecondary }]}>
+                    {newTrip.startDate 
+                      ? new Date(newTrip.startDate + 'T00:00:00').toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                      : 'DD/MM/YYYY'}
+                  </Text>
+                  <Ionicons name="calendar-outline" size={20} color={COLORS.textSecondary} />
+                </TouchableOpacity>
+                {showStartDatePicker && (
+                  <DateTimePicker
+                    value={newTrip.startDate ? new Date(newTrip.startDate + 'T00:00:00') : new Date()}
+                    mode="date"
+                    display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                    minimumDate={new Date()}
+                    onChange={(event, selectedDate) => {
+                      setShowStartDatePicker(Platform.OS === 'ios');
+                      if (selectedDate) {
+                        const dateStr = selectedDate.toISOString().split('T')[0];
+                        setNewTrip(prev => ({ ...prev, startDate: dateStr }));
+                        if (newTrip.endDate && dateStr > newTrip.endDate) {
+                          setNewTrip(prev => ({ ...prev, endDate: '' }));
+                        }
+                      }
+                    }}
+                  />
+                )}
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Ngày kết thúc</Text>
+                <TouchableOpacity
+                  style={styles.input}
+                  onPress={() => setShowEndDatePicker(true)}
+                >
+                  <Text style={[styles.datePickerText, !newTrip.endDate && { color: COLORS.textSecondary }]}>
+                    {newTrip.endDate 
+                      ? new Date(newTrip.endDate + 'T00:00:00').toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                      : 'DD/MM/YYYY'}
+                  </Text>
+                  <Ionicons name="calendar-outline" size={20} color={COLORS.textSecondary} />
+                </TouchableOpacity>
+                {showEndDatePicker && (
+                  <DateTimePicker
+                    value={newTrip.endDate ? new Date(newTrip.endDate + 'T00:00:00') : (newTrip.startDate ? new Date(newTrip.startDate + 'T00:00:00') : new Date())}
+                    mode="date"
+                    display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                    minimumDate={newTrip.startDate ? new Date(newTrip.startDate + 'T00:00:00') : new Date()}
+                    onChange={(event, selectedDate) => {
+                      setShowEndDatePicker(Platform.OS === 'ios');
+                      if (selectedDate) {
+                        setNewTrip(prev => ({ ...prev, endDate: selectedDate.toISOString().split('T')[0] }));
+                      }
+                    }}
+                  />
+                )}
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Ngân sách (VND)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: 5000000"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={newTrip.budget}
+                  onChangeText={(text) => setNewTrip(prev => ({ ...prev, budget: text }))}
+                  keyboardType="numeric"
+                />
+              </View>
+            </ScrollView>
+          </View>
+        )}
       </Modal>
 
       {/* Add Activity Modal */}
-      <Modal visible={showAddActivity} animationType="slide" presentationStyle="pageSheet">
-        <View style={styles.modalContainer}>
-          <View style={styles.modalHeader}>
-            <TouchableOpacity onPress={() => setShowAddActivity(false)}>
-              <Text style={styles.modalCancel}>Hủy</Text>
-            </TouchableOpacity>
-            <Text style={styles.modalTitle}>Thêm hoạt động</Text>
-            <TouchableOpacity onPress={handleAddActivity} disabled={isAddingActivity}>
-              <Text style={[styles.modalSave, isAddingActivity && { opacity: 0.5 }]}>
-                {isAddingActivity ? 'Đang thêm...' : 'Thêm'}
-              </Text>
-            </TouchableOpacity>
-          </View>
-          
-          <ScrollView style={styles.modalContent}>
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Chọn ngày</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.daySelector}>
-                {itinerary.map((day) => (
-                  <TouchableOpacity
-                    key={day.day}
-                    style={[
-                      styles.daySelectorOption,
-                      selectedDay === day.day && styles.daySelectorOptionActive
-                    ]}
-                    onPress={() => setSelectedDay(day.day)}
-                  >
-                    <Text style={[
-                      styles.daySelectorText,
-                      selectedDay === day.day && styles.daySelectorTextActive
-                    ]}>
-                      Ngày {day.day}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+      <Modal visible={showAddActivity} animationType="slide" transparent={Platform.OS === 'web'} presentationStyle={Platform.OS === 'web' ? undefined : "pageSheet"}>
+        {Platform.OS === 'web' ? (
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalContainer}>
+              <View style={styles.modalHeader}>
+                <TouchableOpacity onPress={() => setShowAddActivity(false)}>
+                  <Text style={styles.modalCancel}>Hủy</Text>
+                </TouchableOpacity>
+                <Text style={styles.modalTitle}>Thêm hoạt động</Text>
+                <TouchableOpacity onPress={handleAddActivity} disabled={isAddingActivity}>
+                  <Text style={[styles.modalSave, isAddingActivity && { opacity: 0.5 }]}>
+                    {isAddingActivity ? 'Đang thêm...' : 'Thêm'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              
+              <ScrollView style={styles.modalContent}>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Chọn ngày</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.daySelector}>
+                    {itinerary.map((day) => (
+                      <TouchableOpacity
+                        key={day.day}
+                        style={[
+                          styles.daySelectorOption,
+                          selectedDay === day.day && styles.daySelectorOptionActive
+                        ]}
+                        onPress={() => setSelectedDay(day.day)}
+                      >
+                        <Text style={[
+                          styles.daySelectorText,
+                          selectedDay === day.day && styles.daySelectorTextActive
+                        ]}>
+                          Ngày {day.day}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                </View>
+
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Tên hoạt động</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Ví dụ: Tham quan Bà Nà Hills"
+                    placeholderTextColor={COLORS.textSecondary}
+                    value={newActivity.name}
+                    onChangeText={(text) => setNewActivity(prev => ({ ...prev, name: text }))}
+                  />
+                </View>
+                
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Loại hoạt động</Text>
+                  <View style={styles.typeSelector}>
+                    {activityTypes.map((type) => (
+                      <TouchableOpacity
+                        key={type.id}
+                        style={[
+                          styles.typeOption,
+                          newActivity.type === type.id && styles.typeOptionActive
+                        ]}
+                        onPress={() => setNewActivity(prev => ({ ...prev, type: type.id as Activity['type'] }))}
+                      >
+                        <Text style={styles.typeEmoji}>{type.icon}</Text>
+                        <Text style={[
+                          styles.typeText,
+                          newActivity.type === type.id && styles.typeTextActive
+                        ]}>
+                          {type.name}
+                        </Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                </View>
+                
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Địa điểm</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Ví dụ: Bà Nà Hills"
+                    placeholderTextColor={COLORS.textSecondary}
+                    value={newActivity.location}
+                    onChangeText={(text) => setNewActivity(prev => ({ ...prev, location: text }))}
+                  />
+                </View>
+                
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Thời gian</Text>
+                  {Platform.OS === 'web' ? (
+                    <input
+                      type="time"
+                      style={styles.timeInput as any}
+                      value={newActivity.time}
+                      onChange={(e) => setNewActivity(prev => ({ ...prev, time: e.target.value }))}
+                    />
+                  ) : (
+                    <>
+                      <TouchableOpacity
+                        style={styles.input}
+                        onPress={() => setShowTimePicker(true)}
+                      >
+                        <Text style={[styles.datePickerText, !newActivity.time && { color: COLORS.textSecondary }]}>
+                          {newActivity.time || 'HH:MM'}
+                        </Text>
+                        <Ionicons name="time-outline" size={20} color={COLORS.textSecondary} />
+                      </TouchableOpacity>
+                      {showTimePicker && (
+                        <DateTimePicker
+                          value={newActivity.time 
+                            ? (() => {
+                                const [hours, minutes] = newActivity.time.split(':');
+                                const date = new Date();
+                                date.setHours(parseInt(hours) || 0, parseInt(minutes) || 0, 0, 0);
+                                return date;
+                              })()
+                            : new Date()}
+                          mode="time"
+                          display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                          is24Hour={true}
+                          onChange={(event, selectedTime) => {
+                            setShowTimePicker(Platform.OS === 'ios');
+                            if (selectedTime) {
+                              const hours = selectedTime.getHours().toString().padStart(2, '0');
+                              const minutes = selectedTime.getMinutes().toString().padStart(2, '0');
+                              setNewActivity(prev => ({ ...prev, time: `${hours}:${minutes}` }));
+                            }
+                          }}
+                        />
+                      )}
+                    </>
+                  )}
+                </View>
+                
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Thời lượng (phút)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Ví dụ: 120"
+                    placeholderTextColor={COLORS.textSecondary}
+                    value={newActivity.duration}
+                    onChangeText={(text) => setNewActivity(prev => ({ ...prev, duration: text }))}
+                    keyboardType="numeric"
+                  />
+                </View>
+                
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Chi phí (VND)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Ví dụ: 800000"
+                    placeholderTextColor={COLORS.textSecondary}
+                    value={newActivity.cost}
+                    onChangeText={(text) => setNewActivity(prev => ({ ...prev, cost: text }))}
+                    keyboardType="numeric"
+                  />
+                </View>
+                
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Mô tả</Text>
+                  <TextInput
+                    style={[styles.input, styles.textArea]}
+                    placeholder="Mô tả chi tiết về hoạt động..."
+                    placeholderTextColor={COLORS.textSecondary}
+                    value={newActivity.description}
+                    onChangeText={(text) => setNewActivity(prev => ({ ...prev, description: text }))}
+                    multiline
+                    numberOfLines={3}
+                  />
+                </View>
               </ScrollView>
             </View>
-
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Tên hoạt động</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ví dụ: Tham quan Bà Nà Hills"
-                placeholderTextColor={COLORS.textSecondary}
-                value={newActivity.name}
-                onChangeText={(text) => setNewActivity(prev => ({ ...prev, name: text }))}
-              />
+          </View>
+        ) : (
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <TouchableOpacity onPress={() => setShowAddActivity(false)}>
+                <Text style={styles.modalCancel}>Hủy</Text>
+              </TouchableOpacity>
+              <Text style={styles.modalTitle}>Thêm hoạt động</Text>
+              <TouchableOpacity onPress={handleAddActivity} disabled={isAddingActivity}>
+                <Text style={[styles.modalSave, isAddingActivity && { opacity: 0.5 }]}>
+                  {isAddingActivity ? 'Đang thêm...' : 'Thêm'}
+                </Text>
+              </TouchableOpacity>
             </View>
             
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Loại hoạt động</Text>
-              <View style={styles.typeSelector}>
-                {activityTypes.map((type) => (
-                  <TouchableOpacity
-                    key={type.id}
-                    style={[
-                      styles.typeOption,
-                      newActivity.type === type.id && styles.typeOptionActive
-                    ]}
-                    onPress={() => setNewActivity(prev => ({ ...prev, type: type.id as Activity['type'] }))}
-                  >
-                    <Text style={styles.typeEmoji}>{type.icon}</Text>
-                    <Text style={[
-                      styles.typeText,
-                      newActivity.type === type.id && styles.typeTextActive
-                    ]}>
-                      {type.name}
-                    </Text>
-                  </TouchableOpacity>
-                ))}
+            <ScrollView style={styles.modalContent}>
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Chọn ngày</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.daySelector}>
+                  {itinerary.map((day) => (
+                    <TouchableOpacity
+                      key={day.day}
+                      style={[
+                        styles.daySelectorOption,
+                        selectedDay === day.day && styles.daySelectorOptionActive
+                      ]}
+                      onPress={() => setSelectedDay(day.day)}
+                    >
+                      <Text style={[
+                        styles.daySelectorText,
+                        selectedDay === day.day && styles.daySelectorTextActive
+                      ]}>
+                        Ngày {day.day}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
               </View>
-            </View>
-            
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Địa điểm</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ví dụ: Bà Nà Hills"
-                placeholderTextColor={COLORS.textSecondary}
-                value={newActivity.location}
-                onChangeText={(text) => setNewActivity(prev => ({ ...prev, location: text }))}
-              />
-            </View>
-            
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Thời gian</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ví dụ: 14:00"
-                placeholderTextColor={COLORS.textSecondary}
-                value={newActivity.time}
-                onChangeText={(text) => setNewActivity(prev => ({ ...prev, time: text }))}
-              />
-            </View>
-            
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Thời lượng (phút)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ví dụ: 120"
-                placeholderTextColor={COLORS.textSecondary}
-                value={newActivity.duration}
-                onChangeText={(text) => setNewActivity(prev => ({ ...prev, duration: text }))}
-                keyboardType="numeric"
-              />
-            </View>
-            
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Chi phí (VND)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ví dụ: 800000"
-                placeholderTextColor={COLORS.textSecondary}
-                value={newActivity.cost}
-                onChangeText={(text) => setNewActivity(prev => ({ ...prev, cost: text }))}
-                keyboardType="numeric"
-              />
-            </View>
-            
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Mô tả</Text>
-              <TextInput
-                style={[styles.input, styles.textArea]}
-                placeholder="Mô tả chi tiết về hoạt động..."
-                placeholderTextColor={COLORS.textSecondary}
-                value={newActivity.description}
-                onChangeText={(text) => setNewActivity(prev => ({ ...prev, description: text }))}
-                multiline
-                numberOfLines={3}
-              />
-            </View>
-          </ScrollView>
-        </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Tên hoạt động</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: Tham quan Bà Nà Hills"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={newActivity.name}
+                  onChangeText={(text) => setNewActivity(prev => ({ ...prev, name: text }))}
+                />
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Loại hoạt động</Text>
+                <View style={styles.typeSelector}>
+                  {activityTypes.map((type) => (
+                    <TouchableOpacity
+                      key={type.id}
+                      style={[
+                        styles.typeOption,
+                        newActivity.type === type.id && styles.typeOptionActive
+                      ]}
+                      onPress={() => setNewActivity(prev => ({ ...prev, type: type.id as Activity['type'] }))}
+                    >
+                      <Text style={styles.typeEmoji}>{type.icon}</Text>
+                      <Text style={[
+                        styles.typeText,
+                        newActivity.type === type.id && styles.typeTextActive
+                      ]}>
+                        {type.name}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Địa điểm</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: Bà Nà Hills"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={newActivity.location}
+                  onChangeText={(text) => setNewActivity(prev => ({ ...prev, location: text }))}
+                />
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Thời gian</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: 14:00"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={newActivity.time}
+                  onChangeText={(text) => setNewActivity(prev => ({ ...prev, time: text }))}
+                />
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Thời lượng (phút)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: 120"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={newActivity.duration}
+                  onChangeText={(text) => setNewActivity(prev => ({ ...prev, duration: text }))}
+                  keyboardType="numeric"
+                />
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Chi phí (VND)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: 800000"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={newActivity.cost}
+                  onChangeText={(text) => setNewActivity(prev => ({ ...prev, cost: text }))}
+                  keyboardType="numeric"
+                />
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Mô tả</Text>
+                <TextInput
+                  style={[styles.input, styles.textArea]}
+                  placeholder="Mô tả chi tiết về hoạt động..."
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={newActivity.description}
+                  onChangeText={(text) => setNewActivity(prev => ({ ...prev, description: text }))}
+                  multiline
+                  numberOfLines={3}
+                />
+              </View>
+            </ScrollView>
+          </View>
+        )}
       </Modal>
 
       {/* Edit Trip Modal */}
-      <Modal visible={showEditTrip} animationType="slide" presentationStyle="pageSheet">
-        <View style={styles.modalContainer}>
-          <View style={styles.modalHeader}>
-            <TouchableOpacity onPress={() => setShowEditTrip(false)}>
-              <Text style={styles.modalCancel}>Hủy</Text>
-            </TouchableOpacity>
-            <Text style={styles.modalTitle}>Chỉnh sửa chuyến đi</Text>
-            <TouchableOpacity onPress={handleEditTrip} disabled={isEditingTrip}>
-              <Text style={[styles.modalSave, isEditingTrip && { opacity: 0.5 }]}>
-                {isEditingTrip ? 'Đang lưu...' : 'Lưu'}
-              </Text>
-            </TouchableOpacity>
+      <Modal visible={showEditTrip} animationType="slide" transparent={Platform.OS === 'web'} presentationStyle={Platform.OS === 'web' ? undefined : "pageSheet"}>
+        {Platform.OS === 'web' ? (
+          <View style={styles.modalOverlay}>
+            <View style={styles.modalContainer}>
+              <View style={styles.modalHeader}>
+                <TouchableOpacity onPress={() => setShowEditTrip(false)}>
+                  <Text style={styles.modalCancel}>Hủy</Text>
+                </TouchableOpacity>
+                <Text style={styles.modalTitle}>Chỉnh sửa chuyến đi</Text>
+                <TouchableOpacity onPress={handleEditTrip} disabled={isEditingTrip}>
+                  <Text style={[styles.modalSave, isEditingTrip && { opacity: 0.5 }]}>
+                    {isEditingTrip ? 'Đang lưu...' : 'Lưu'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              
+              <ScrollView style={styles.modalContent}>
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Tên chuyến đi</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Ví dụ: Du lịch Đà Nẵng"
+                    placeholderTextColor={COLORS.textSecondary}
+                    value={editTrip.title}
+                    onChangeText={(text) => setEditTrip(prev => ({ ...prev, title: text }))}
+                  />
+                </View>
+                
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Điểm đến</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Ví dụ: Đà Nẵng"
+                    placeholderTextColor={COLORS.textSecondary}
+                    value={editTrip.destination}
+                    onChangeText={(text) => setEditTrip(prev => ({ ...prev, destination: text }))}
+                  />
+                </View>
+                
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Ngày bắt đầu</Text>
+                  <input
+                    type="date"
+                    style={styles.dateInput as any}
+                    value={editTrip.startDate}
+                    min={new Date().toISOString().split('T')[0]}
+                    onChange={(e) => {
+                      const value = e.target.value;
+                      setEditTrip(prev => ({ ...prev, startDate: value }));
+                      if (value && editTrip.endDate && value > editTrip.endDate) {
+                        setEditTrip(prev => ({ ...prev, endDate: '' }));
+                      }
+                    }}
+                  />
+                </View>
+                
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Ngày kết thúc</Text>
+                  <input
+                    type="date"
+                    style={styles.dateInput as any}
+                    value={editTrip.endDate}
+                    min={editTrip.startDate || new Date().toISOString().split('T')[0]}
+                    onChange={(e) => setEditTrip(prev => ({ ...prev, endDate: e.target.value }))}
+                  />
+                </View>
+                
+                <View style={styles.inputGroup}>
+                  <Text style={styles.inputLabel}>Ngân sách (VND)</Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Ví dụ: 5000000"
+                    placeholderTextColor={COLORS.textSecondary}
+                    value={editTrip.budget}
+                    onChangeText={(text) => setEditTrip(prev => ({ ...prev, budget: text }))}
+                    keyboardType="numeric"
+                  />
+                </View>
+              </ScrollView>
+            </View>
           </View>
-          
-          <ScrollView style={styles.modalContent}>
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Tên chuyến đi</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ví dụ: Du lịch Đà Nẵng"
-                placeholderTextColor={COLORS.textSecondary}
-                value={editTrip.title}
-                onChangeText={(text) => setEditTrip(prev => ({ ...prev, title: text }))}
-              />
+        ) : (
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <TouchableOpacity onPress={() => setShowEditTrip(false)}>
+                <Text style={styles.modalCancel}>Hủy</Text>
+              </TouchableOpacity>
+              <Text style={styles.modalTitle}>Chỉnh sửa chuyến đi</Text>
+              <TouchableOpacity onPress={handleEditTrip} disabled={isEditingTrip}>
+                <Text style={[styles.modalSave, isEditingTrip && { opacity: 0.5 }]}>
+                  {isEditingTrip ? 'Đang lưu...' : 'Lưu'}
+                </Text>
+              </TouchableOpacity>
             </View>
             
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Điểm đến</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ví dụ: Đà Nẵng"
-                placeholderTextColor={COLORS.textSecondary}
-                value={editTrip.destination}
-                onChangeText={(text) => setEditTrip(prev => ({ ...prev, destination: text }))}
-              />
-            </View>
-            
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Ngày bắt đầu</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="DD/MM/YYYY"
-                placeholderTextColor={COLORS.textSecondary}
-                value={editTrip.startDate}
-                onChangeText={(text) => setEditTrip(prev => ({ ...prev, startDate: text }))}
-              />
-            </View>
-            
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Ngày kết thúc</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="DD/MM/YYYY"
-                placeholderTextColor={COLORS.textSecondary}
-                value={editTrip.endDate}
-                onChangeText={(text) => setEditTrip(prev => ({ ...prev, endDate: text }))}
-              />
-            </View>
-            
-            <View style={styles.inputGroup}>
-              <Text style={styles.inputLabel}>Ngân sách (VND)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Ví dụ: 5000000"
-                placeholderTextColor={COLORS.textSecondary}
-                value={editTrip.budget}
-                onChangeText={(text) => setEditTrip(prev => ({ ...prev, budget: text }))}
-                keyboardType="numeric"
-              />
-            </View>
-          </ScrollView>
-        </View>
+            <ScrollView style={styles.modalContent}>
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Tên chuyến đi</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: Du lịch Đà Nẵng"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={editTrip.title}
+                  onChangeText={(text) => setEditTrip(prev => ({ ...prev, title: text }))}
+                />
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Điểm đến</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: Đà Nẵng"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={editTrip.destination}
+                  onChangeText={(text) => setEditTrip(prev => ({ ...prev, destination: text }))}
+                />
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Ngày bắt đầu</Text>
+                <TouchableOpacity
+                  style={styles.input}
+                  onPress={() => setShowEditStartDatePicker(true)}
+                >
+                  <Text style={[styles.datePickerText, !editTrip.startDate && { color: COLORS.textSecondary }]}>
+                    {editTrip.startDate 
+                      ? new Date(editTrip.startDate + 'T00:00:00').toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                      : 'DD/MM/YYYY'}
+                  </Text>
+                  <Ionicons name="calendar-outline" size={20} color={COLORS.textSecondary} />
+                </TouchableOpacity>
+                {showEditStartDatePicker && (
+                  <DateTimePicker
+                    value={editTrip.startDate ? new Date(editTrip.startDate + 'T00:00:00') : new Date()}
+                    mode="date"
+                    display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                    minimumDate={new Date()}
+                    onChange={(event, selectedDate) => {
+                      setShowEditStartDatePicker(Platform.OS === 'ios');
+                      if (selectedDate) {
+                        const dateStr = selectedDate.toISOString().split('T')[0];
+                        setEditTrip(prev => ({ ...prev, startDate: dateStr }));
+                        if (editTrip.endDate && dateStr > editTrip.endDate) {
+                          setEditTrip(prev => ({ ...prev, endDate: '' }));
+                        }
+                      }
+                    }}
+                  />
+                )}
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Ngày kết thúc</Text>
+                <TouchableOpacity
+                  style={styles.input}
+                  onPress={() => setShowEditEndDatePicker(true)}
+                >
+                  <Text style={[styles.datePickerText, !editTrip.endDate && { color: COLORS.textSecondary }]}>
+                    {editTrip.endDate 
+                      ? new Date(editTrip.endDate + 'T00:00:00').toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' })
+                      : 'DD/MM/YYYY'}
+                  </Text>
+                  <Ionicons name="calendar-outline" size={20} color={COLORS.textSecondary} />
+                </TouchableOpacity>
+                {showEditEndDatePicker && (
+                  <DateTimePicker
+                    value={editTrip.endDate ? new Date(editTrip.endDate + 'T00:00:00') : (editTrip.startDate ? new Date(editTrip.startDate + 'T00:00:00') : new Date())}
+                    mode="date"
+                    display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+                    minimumDate={editTrip.startDate ? new Date(editTrip.startDate + 'T00:00:00') : new Date()}
+                    onChange={(event, selectedDate) => {
+                      setShowEditEndDatePicker(Platform.OS === 'ios');
+                      if (selectedDate) {
+                        setEditTrip(prev => ({ ...prev, endDate: selectedDate.toISOString().split('T')[0] }));
+                      }
+                    }}
+                  />
+                )}
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Ngân sách (VND)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: 5000000"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={editTrip.budget}
+                  onChangeText={(text) => setEditTrip(prev => ({ ...prev, budget: text }))}
+                  keyboardType="numeric"
+                />
+              </View>
+            </ScrollView>
+          </View>
+        )}
       </Modal>
     </View>
   );
@@ -1227,28 +1788,63 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 60,
-    paddingBottom: 20,
+    paddingHorizontal: Platform.OS === 'web' ? 40 : 20,
+    paddingTop: Platform.OS === 'web' ? 40 : 60,
+    paddingBottom: Platform.OS === 'web' ? 32 : 20,
+    marginBottom: Platform.OS === 'web' ? 32 : 0,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    flex: 1,
+  },
+  headerIconContainer: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: COLORS.primary + '15',
+    justifyContent: 'center',
+    alignItems: 'center',
   },
   title: {
-    fontSize: 24,
+    fontSize: Platform.OS === 'web' ? 32 : 24,
     fontWeight: 'bold',
     color: COLORS.text,
+  },
+  subtitle: {
+    fontSize: Platform.OS === 'web' ? 15 : 14,
+    color: COLORS.textSecondary,
+    marginTop: Platform.OS === 'web' ? 0 : 4,
   },
   createButton: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 8,
-    gap: 6,
+    paddingHorizontal: Platform.OS === 'web' ? SPACING.lg : 12,
+    paddingVertical: Platform.OS === 'web' ? SPACING.md : 8,
+    borderRadius: Platform.OS === 'web' ? RADIUS.md : 8,
+    gap: Platform.OS === 'web' ? SPACING.sm : 6,
+    ...Platform.OS === 'web' ? SHADOWS.sm : {},
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s ease',
+        ':hover': {
+          backgroundColor: COLORS.primaryDark,
+          transform: 'translateY(-1px)',
+          ...SHADOWS.md,
+        },
+        ':active': {
+          transform: 'translateY(0)',
+        },
+      },
+    }),
   },
   createButtonText: {
     color: COLORS.white,
     fontWeight: '600',
-    fontSize: 14,
+    fontSize: Platform.OS === 'web' ? 15 : 14,
   },
   emptyState: {
     flex: 1,
@@ -1281,6 +1877,10 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
+  },
+  contentContainer: {
+    paddingHorizontal: Platform.OS === 'web' ? 0 : SPACING.md,
+    paddingBottom: SPACING.xl,
   },
   tripInfoContainer: {
     marginBottom: SPACING.lg,
@@ -1435,26 +2035,91 @@ const styles = StyleSheet.create({
     color: COLORS.primary,
     fontWeight: '500',
   },
-  modalContainer: {
+  modalOverlay: {
     flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    ...Platform.select({
+      web: {
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+      },
+    }),
+  },
+  modalContainer: {
     backgroundColor: COLORS.background,
+    borderRadius: Platform.OS === 'web' ? 16 : 0,
+    width: Platform.OS === 'web' ? '90%' : '100%',
+    maxWidth: Platform.OS === 'web' ? 600 : undefined,
+    maxHeight: Platform.OS === 'web' ? '90%' : '100%',
+    flex: Platform.OS === 'web' ? 0 : 1,
+    ...Platform.select({
+      web: {
+        boxShadow: '0 8px 32px rgba(0, 0, 0, 0.2)',
+      },
+    }),
+  },
+  dateInput: {
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 10,
+    fontSize: 15,
+    color: COLORS.text,
+    borderWidth: 2,
+    borderColor: COLORS.surfaceLight,
+    borderStyle: 'solid',
+    width: '100%',
+    outline: 'none',
+    WebkitAppearance: 'none',
+    MozAppearance: 'none',
+    appearance: 'none',
+    minHeight: 48,
+    lineHeight: 20,
+  },
+  timeInput: {
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 10,
+    fontSize: 15,
+    color: COLORS.text,
+    borderWidth: 2,
+    borderColor: COLORS.surfaceLight,
+    borderStyle: 'solid',
+    width: '100%',
+    outline: 'none',
+    WebkitAppearance: 'none',
+    MozAppearance: 'none',
+    appearance: 'none',
+    minHeight: 48,
+    lineHeight: 20,
   },
   modalHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 60,
-    paddingBottom: 20,
+    paddingHorizontal: Platform.OS === 'web' ? 24 : 20,
+    paddingTop: Platform.OS === 'web' ? 24 : 60,
+    paddingBottom: Platform.OS === 'web' ? 20 : 20,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.surface,
+    borderBottomColor: Platform.OS === 'web' ? COLORS.surfaceLight : COLORS.surface,
   },
   modalCancel: {
     fontSize: 16,
     color: COLORS.textSecondary,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+      },
+    }),
   },
   modalTitle: {
-    fontSize: 18,
+    fontSize: Platform.OS === 'web' ? 20 : 18,
     fontWeight: 'bold',
     color: COLORS.text,
   },
@@ -1462,32 +2127,92 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: COLORS.primary,
     fontWeight: '600',
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+      },
+    }),
   },
   modalContent: {
     flex: 1,
-    paddingHorizontal: 20,
-    paddingTop: 20,
+    paddingHorizontal: Platform.OS === 'web' ? 24 : 20,
+    paddingTop: Platform.OS === 'web' ? 24 : 20,
+    paddingBottom: Platform.OS === 'web' ? 32 : 20,
   },
   inputGroup: {
-    marginBottom: 20,
+    marginBottom: Platform.OS === 'web' ? 24 : 20,
   },
   inputLabel: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'web' ? 15 : 16,
     fontWeight: '600',
     color: COLORS.text,
-    marginBottom: 8,
+    marginBottom: Platform.OS === 'web' ? 10 : 8,
   },
   input: {
     backgroundColor: COLORS.surface,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 8,
-    fontSize: 16,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.md,
+    borderRadius: RADIUS.md,
+    fontSize: 15,
     color: COLORS.text,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    ...Platform.select({
+      web: {
+        outline: 'none',
+        WebkitAppearance: 'none',
+        MozAppearance: 'none',
+        appearance: 'none',
+        transition: 'all 0.2s ease',
+        ':focus': {
+          borderColor: COLORS.primary,
+          boxShadow: `0 0 0 3px ${COLORS.primary}20`,
+        },
+      },
+    }),
   },
   textArea: {
     height: 80,
     textAlignVertical: 'top',
+  },
+  dateInput: {
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 10,
+    fontSize: 15,
+    color: COLORS.text,
+    borderWidth: 2,
+    borderColor: COLORS.surfaceLight,
+    borderStyle: 'solid',
+    width: '100%',
+    outline: 'none',
+    WebkitAppearance: 'none',
+    MozAppearance: 'none',
+    appearance: 'none',
+    minHeight: 48,
+    lineHeight: 20,
+  },
+  timeInput: {
+    backgroundColor: COLORS.surface,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderRadius: 10,
+    fontSize: 15,
+    color: COLORS.text,
+    borderWidth: 2,
+    borderColor: COLORS.surfaceLight,
+    borderStyle: 'solid',
+    width: '100%',
+    outline: 'none',
+    WebkitAppearance: 'none',
+    MozAppearance: 'none',
+    appearance: 'none',
+    minHeight: 48,
+    lineHeight: 20,
   },
   typeSelector: {
     flexDirection: 'row',
@@ -1563,16 +2288,17 @@ const styles = StyleSheet.create({
   },
   timelineContainer: {
     marginBottom: SPACING.xl,
+    paddingHorizontal: Platform.OS === 'web' ? 0 : SPACING.md,
   },
   timelineHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: SPACING.lg,
-    paddingHorizontal: SPACING.md,
+    paddingHorizontal: Platform.OS === 'web' ? 0 : SPACING.md,
   },
   timelineTitle: {
-    fontSize: 20,
+    fontSize: Platform.OS === 'web' ? 22 : 20,
     fontWeight: 'bold',
     color: COLORS.text,
   },
@@ -1584,6 +2310,16 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.sm,
     backgroundColor: COLORS.primary + '15',
     borderRadius: RADIUS.md,
+    minHeight: 40,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          backgroundColor: COLORS.primary + '25',
+        },
+      },
+    }),
   },
   addActivityHeaderText: {
     color: COLORS.primary,
@@ -1614,91 +2350,185 @@ const styles = StyleSheet.create({
   daySelectorTextActive: {
     color: COLORS.white,
   },
+  datePickerText: {
+    fontSize: 16,
+    color: COLORS.text,
+    flex: 1,
+  },
   tripsListContainer: {
     flex: 1,
-    paddingHorizontal: 20,
-    paddingTop: 20,
+    paddingHorizontal: Platform.OS === 'web' ? 0 : 20,
+    paddingTop: Platform.OS === 'web' ? 0 : 20,
+    marginTop: Platform.OS === 'web' ? SPACING.lg : 0,
+  },
+  tripsListHeader: {
+    marginBottom: Platform.OS === 'web' ? SPACING.xl : SPACING.lg,
   },
   tripsListTitle: {
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: Platform.OS === 'web' ? 28 : 24,
+    fontWeight: '800',
     color: COLORS.text,
-    marginBottom: 16,
+    marginBottom: SPACING.xs,
+    letterSpacing: Platform.OS === 'web' ? -0.5 : 0,
+  },
+  tripsListSubtitle: {
+    fontSize: Platform.OS === 'web' ? 15 : 14,
+    color: COLORS.textSecondary,
+    fontWeight: '500',
   },
   tripCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
+    borderRadius: RADIUS.xl,
+    padding: SPACING.xl,
+    marginBottom: Platform.OS === 'web' ? SPACING.xl : SPACING.md,
+    borderWidth: 2,
     borderColor: COLORS.border,
+    ...SHADOWS.md,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+        ':hover': {
+          borderColor: COLORS.primary,
+          transform: 'translateY(-6px) scale(1.01)',
+          ...SHADOWS.lg,
+          boxShadow: `0 16px 32px ${COLORS.primary}20`,
+        },
+      },
+    }),
   },
-  tripCardContent: {
-    flex: 1,
-  },
-  tripCardHeaderRow: {
+  tripCardHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
-    marginBottom: 8,
+    marginBottom: SPACING.lg,
+    paddingBottom: SPACING.md,
+    borderBottomWidth: 2,
+    borderBottomColor: COLORS.border,
   },
-  tripCardTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: COLORS.text,
-    flex: 1,
-    marginRight: 8,
+  tripCardIconContainer: {
+    width: 56,
+    height: 56,
+    borderRadius: RADIUS.xl,
+    backgroundColor: COLORS.primary + '15',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 2,
+    borderColor: COLORS.primary + '25',
+  },
+  tripCardHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+  },
+  tripCardStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADIUS.full,
+  },
+  tripCardStatusDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  tripCardStatusText: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.3,
   },
   deleteButton: {
-    padding: 4,
-    borderRadius: 4,
-    minWidth: 28,
-    minHeight: 28,
+    padding: SPACING.xs,
+    borderRadius: RADIUS.sm,
+    minWidth: 32,
+    minHeight: 32,
     justifyContent: 'center',
     alignItems: 'center',
   },
+  tripCardContent: {
+    gap: SPACING.md,
+  },
+  tripCardTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: COLORS.text,
+    marginBottom: SPACING.xs,
+    letterSpacing: -0.3,
+    lineHeight: 28,
+  },
+  tripCardDestinationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    marginBottom: SPACING.xs,
+  },
   tripCardDestination: {
-    fontSize: 14,
+    fontSize: 15,
     color: COLORS.textSecondary,
-    marginBottom: 4,
+    fontWeight: '600',
+  },
+  tripCardDateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    marginBottom: SPACING.md,
   },
   tripCardDate: {
-    fontSize: 13,
+    fontSize: 14,
     color: COLORS.textSecondary,
-    marginBottom: 12,
+    fontWeight: '500',
   },
   tripCardFooter: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    marginTop: SPACING.lg,
+    paddingTop: SPACING.md,
+    borderTopWidth: 2,
+    borderTopColor: COLORS.border,
+  },
+  tripCardBudgetLabel: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginBottom: SPACING.xs,
+    textTransform: 'uppercase',
+    letterSpacing: 1,
+    fontWeight: '700',
   },
   tripCardBudget: {
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 20,
+    fontWeight: '800',
     color: COLORS.primary,
-  },
-  tripCardStatus: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  tripCardStatusText: {
-    fontSize: 12,
-    fontWeight: '600',
+    letterSpacing: -0.3,
   },
   backToListButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginBottom: 20,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
+    gap: Platform.OS === 'web' ? SPACING.sm : 8,
+    marginBottom: Platform.OS === 'web' ? SPACING.xl : 20,
+    paddingVertical: Platform.OS === 'web' ? SPACING.md : 8,
+    paddingHorizontal: Platform.OS === 'web' ? SPACING.lg : 12,
     alignSelf: 'flex-start',
+    backgroundColor: Platform.OS === 'web' ? COLORS.surface : 'transparent',
+    borderRadius: Platform.OS === 'web' ? RADIUS.lg : 0,
+    borderWidth: Platform.OS === 'web' ? 1 : 0,
+    borderColor: Platform.OS === 'web' ? COLORS.border : 'transparent',
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.3s ease',
+        ':hover': {
+          borderColor: COLORS.primary,
+          backgroundColor: COLORS.primary + '05',
+          transform: 'translateX(-4px)',
+        },
+      },
+    }),
   },
   backToListText: {
-    fontSize: 16,
+    fontSize: Platform.OS === 'web' ? 15 : 16,
     fontWeight: '600',
     color: COLORS.primary,
   },

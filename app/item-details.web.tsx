@@ -1,25 +1,25 @@
-import { COLORS } from '@/constants/theme';
-import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useEffect, useState } from 'react';
-import {
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-  Platform,
-  ActivityIndicator,
-} from 'react-native';
-import { useUser } from '@clerk/clerk-expo';
-import { useAction, useQuery } from 'convex/react';
-import { api } from '@/convex/_generated/api';
-import ImageGallery from '@/components/item/image-gallery';
-import PriceBreakdown from '@/components/item/price-breakdown';
-import ReviewsSection from '@/components/item/reviews-section';
 import AmenitiesList from '@/components/item/amenities-list';
 import AvailabilityCalendar from '@/components/item/availability-calendar';
 import BookingCTA from '@/components/item/booking-cta';
+import ImageGallery from '@/components/item/image-gallery';
+import PriceBreakdown from '@/components/item/price-breakdown';
+import ReviewsSection from '@/components/item/reviews-section';
+import { COLORS } from '@/constants/theme';
+import { api } from '@/convex/_generated/api';
+import { useUser } from '@clerk/clerk-expo';
+import { Ionicons } from '@expo/vector-icons';
+import { useAction, useQuery } from 'convex/react';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import {
+    ActivityIndicator,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
+} from 'react-native';
 
 interface ItemDetailsWebProps {
   itemId: string;
@@ -44,11 +44,11 @@ export default function ItemDetailsWeb({ itemId, itemType }: ItemDetailsWebProps
   const getItemDetails = useAction(api.items.getItemDetails);
   const getItemWeather = useAction(api.items.getItemWeather);
 
-  // Query reviews
-  const reviews = useQuery(api.items.getItemReviews, {
-    itemId,
-    itemType,
-  });
+  // Query reviews - chỉ query khi có đủ tham số
+  const reviews = useQuery(
+    api.items.getItemReviews,
+    (itemId && itemType) ? { itemId, itemType } : 'skip'
+  );
 
   // Fetch item details and weather
   useEffect(() => {

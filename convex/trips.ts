@@ -148,30 +148,82 @@ export const deleteTrip = mutation({
     // Sử dụng index "by_trip" để tìm bookings hiệu quả hơn
     let relatedBookings = [];
     try {
+      // Thử dùng index trước
       relatedBookings = await ctx.db
         .query("bookings")
         .withIndex("by_trip", (q) => q.eq("tripId", args.tripId))
         .collect();
+      console.log(`Found ${relatedBookings.length} bookings via index for trip ${args.tripId}`);
     } catch (error) {
-      // Nếu index không hoạt động, fallback về filter
-      console.warn("Index query failed, using filter:", error);
-      const allBookings = await ctx.db
-        .query("bookings")
-        .collect();
-      relatedBookings = allBookings.filter(
-        (booking) => booking.tripId === args.tripId
-      );
+      // Nếu index không hoạt động, fallback về filter tất cả bookings
+      console.warn("Index query failed, using filter fallback:", error);
+      try {
+        const allBookings = await ctx.db
+          .query("bookings")
+          .collect();
+        relatedBookings = allBookings.filter(
+          (booking) => booking.tripId === args.tripId
+        );
+        console.log(`Found ${relatedBookings.length} bookings via filter for trip ${args.tripId}`);
+      } catch (filterError) {
+        console.error("Error filtering bookings:", filterError);
+        // Nếu cả filter cũng fail, thử query trực tiếp với điều kiện
+        relatedBookings = [];
+      }
     }
     
-    // Xóa từng booking
+    // Xóa từng booking và các payments liên quan
+    let deletedBookingsCount = 0;
+    let deletedPaymentsCount = 0;
+    
     for (const booking of relatedBookings) {
-      await ctx.db.delete(booking._id);
+      try {
+        // Xóa các payments liên quan đến booking này
+        let payments = [];
+        try {
+          payments = await ctx.db
+            .query("payments")
+            .withIndex("by_booking", (q) => q.eq("bookingId", booking._id))
+            .collect();
+        } catch (paymentIndexError) {
+          // Nếu index không hoạt động, query tất cả và filter
+          console.warn(`Payment index query failed for booking ${booking._id}, using filter:`, paymentIndexError);
+          const allPayments = await ctx.db
+            .query("payments")
+            .collect();
+          payments = allPayments.filter(p => p.bookingId === booking._id);
+        }
+        
+        // Xóa từng payment
+        for (const payment of payments) {
+          try {
+            await ctx.db.delete(payment._id);
+            deletedPaymentsCount++;
+          } catch (paymentDeleteError) {
+            console.error(`Error deleting payment ${payment._id}:`, paymentDeleteError);
+          }
+        }
+        
+        // Xóa booking
+        await ctx.db.delete(booking._id);
+        deletedBookingsCount++;
+      } catch (deleteError) {
+        console.error(`Error deleting booking ${booking._id}:`, deleteError);
+        // Tiếp tục xóa các booking khác dù có lỗi
+      }
     }
+    
+    console.log(`Deleted ${deletedBookingsCount} bookings and ${deletedPaymentsCount} payments for trip ${args.tripId}`);
     
     // Sau đó xóa trip
     await ctx.db.delete(args.tripId);
     
-    return { deleted: true, tripId: args.tripId, bookingsDeleted: relatedBookings.length };
+    return { 
+      deleted: true, 
+      tripId: args.tripId, 
+      bookingsDeleted: deletedBookingsCount,
+      paymentsDeleted: deletedPaymentsCount
+    };
   },
 });
 

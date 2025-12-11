@@ -1030,36 +1030,112 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
                     <DayTimeline 
                       days={timelineDays}
                       onActivityDelete={async (activityId: string) => {
-                        if (!currentTrip) return;
+                        if (!currentTrip) {
+                          console.warn('⚠️ Cannot delete activity: no current trip');
+                          return;
+                        }
                         
-                        Alert.alert(
-                          'Xác nhận',
-                          'Bạn có chắc chắn muốn xóa hoạt động này?',
-                          [
-                            { text: 'Hủy', style: 'cancel' },
-                            {
-                              text: 'Xóa',
-                              style: 'destructive',
-                              onPress: async () => {
-                                try {
-                                  const currentItinerary = getItinerary();
-                                  const updatedItinerary = currentItinerary.map(day => ({
-                                    ...day,
-                                    activities: day.activities.filter(a => a.id !== activityId),
-                                  }));
+                        console.log('🗑️ Delete activity requested:', activityId);
+                        
+                        // Tìm activity để hiển thị tên trong confirmation
+                        const currentItinerary = getItinerary();
+                        let activityName = 'hoạt động này';
+                        for (const day of currentItinerary) {
+                          const activity = day.activities.find(a => a.id === activityId);
+                          if (activity) {
+                            activityName = activity.name;
+                            break;
+                          }
+                        }
+                        
+                        // Trên web, sử dụng window.confirm để đảm bảo hoạt động đúng
+                        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+                          const confirmed = window.confirm(
+                            `Bạn có chắc chắn muốn xóa "${activityName}"?`
+                          );
+                          if (!confirmed) {
+                            console.log('❌ Activity delete cancelled');
+                            return;
+                          }
+                          
+                          try {
+                            console.log('🔄 Starting activity deletion...');
+                            console.log('🔄 Activity ID:', activityId);
+                            console.log('🔄 Trip ID:', currentTrip._id);
+                            
+                            const updatedItinerary = currentItinerary.map(day => ({
+                              ...day,
+                              activities: day.activities.filter(a => a.id !== activityId),
+                            }));
 
-                                  await updateItineraryMutation({
-                                    tripId: currentTrip._id as Id<'trips'>,
-                                    itinerary: updatedItinerary,
-                                  });
-                                } catch (error) {
-                                  console.error('Error deleting activity:', error);
-                                  Alert.alert('Lỗi', 'Không thể xóa hoạt động. Vui lòng thử lại.');
-                                }
+                            console.log('🔄 Calling updateItineraryMutation...');
+                            await updateItineraryMutation({
+                              tripId: currentTrip._id as Id<'trips'>,
+                              itinerary: updatedItinerary,
+                            });
+                            
+                            console.log('✅ Activity deleted successfully!');
+                            window.alert('Thành công! Hoạt động đã được xóa khỏi lịch trình.');
+                            // Itinerary sẽ được update tự động qua real-time subscription
+                          } catch (error: any) {
+                            console.error('❌ Error deleting activity:', error);
+                            console.error('❌ Error details:', {
+                              message: error?.message,
+                              stack: error?.stack,
+                              activityId,
+                              tripId: currentTrip._id,
+                            });
+                            window.alert('Lỗi: ' + (error?.message || 'Không thể xóa hoạt động. Vui lòng thử lại.'));
+                          }
+                        } else {
+                          // Trên mobile, sử dụng Alert.alert
+                          Alert.alert(
+                            'Xóa hoạt động',
+                            `Bạn có chắc chắn muốn xóa "${activityName}"?`,
+                            [
+                              { 
+                                text: 'Hủy', 
+                                style: 'cancel',
+                                onPress: () => console.log('❌ Activity delete cancelled')
                               },
-                            },
-                          ]
-                        );
+                              {
+                                text: 'Xóa',
+                                style: 'destructive',
+                                onPress: async () => {
+                                  try {
+                                    console.log('🔄 Starting activity deletion...');
+                                    console.log('🔄 Activity ID:', activityId);
+                                    console.log('🔄 Trip ID:', currentTrip._id);
+                                    
+                                    const updatedItinerary = currentItinerary.map(day => ({
+                                      ...day,
+                                      activities: day.activities.filter(a => a.id !== activityId),
+                                    }));
+
+                                    console.log('🔄 Calling updateItineraryMutation...');
+                                    await updateItineraryMutation({
+                                      tripId: currentTrip._id as Id<'trips'>,
+                                      itinerary: updatedItinerary,
+                                    });
+                                    
+                                    console.log('✅ Activity deleted successfully!');
+                                    Alert.alert('Thành công', 'Hoạt động đã được xóa khỏi lịch trình');
+                                    // Itinerary sẽ được update tự động qua real-time subscription
+                                  } catch (error: any) {
+                                    console.error('❌ Error deleting activity:', error);
+                                    console.error('❌ Error details:', {
+                                      message: error?.message,
+                                      stack: error?.stack,
+                                      activityId,
+                                      tripId: currentTrip._id,
+                                    });
+                                    Alert.alert('Lỗi', error?.message || 'Không thể xóa hoạt động. Vui lòng thử lại.');
+                                  }
+                                },
+                              },
+                            ]
+                          );
+                        }
                       }}
                       onActivityEdit={(activity) => {
                         // Set form data for editing
