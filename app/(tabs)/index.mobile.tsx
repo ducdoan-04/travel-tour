@@ -2,11 +2,12 @@ import { COLORS } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
-import { useAction } from 'convex/react';
-import { useRouter } from 'expo-router';
+import { useAction, useMutation, useQuery } from 'convex/react';
+import { useRouter, useSegments } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
+    Alert,
     Dimensions,
     Platform,
     SafeAreaView,
@@ -44,6 +45,24 @@ interface HomeMobileProps {
 
 export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps) {
   const router = useRouter();
+  const segments = useSegments();
+  const isFavoritesPage = segments.includes('favorites');
+
+  // Get favorites list and count
+  const favoritesList = useQuery(
+    api.favorites.getUserFavorites,
+    convexUser ? { userId: convexUser._id } : 'skip'
+  );
+  const favoritesCount = favoritesList?.length || 0;
+  
+  // Create a Set of favorited itemIds for quick lookup
+  const favoritedItemIds = new Set(
+    favoritesList?.map((f: any) => f.itemId) || []
+  );
+  
+  // Mutations for favorites
+  const addToFavorites = useMutation(api.favorites.addToFavorites);
+  const removeFavoriteByItemId = useMutation(api.favorites.removeFavoriteByItemId);
 
   const displayName = convexUser?.name || 
     user?.fullName || 
@@ -209,10 +228,28 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                 {displayName}
               </Text>
             </View>
-            <TouchableOpacity 
-              style={styles.profileButton}
-              onPress={() => router.push('/(tabs)/profile')}
-            >
+            <View style={styles.headerRight}>
+              <TouchableOpacity 
+                style={styles.favoritesButton}
+                onPress={() => router.push('/favorites')}
+              >
+                <Ionicons 
+                  name={isFavoritesPage ? "heart" : "heart-outline"} 
+                  size={24} 
+                  color={isFavoritesPage ? '#FF6B6B' : COLORS.text} 
+                />
+                {favoritesCount > 0 && (
+                  <View style={styles.favoritesBadge}>
+                    <Text style={styles.favoritesBadgeText}>
+                      {favoritesCount > 99 ? '99+' : favoritesCount}
+                    </Text>
+                  </View>
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity 
+                style={styles.profileButton}
+                onPress={() => router.push('/(tabs)/profile')}
+              >
               <View style={styles.avatarContainer}>
                 {convexUser?.avatar ? (
                   <View style={styles.avatarImage} />
@@ -223,6 +260,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                 )}
               </View>
             </TouchableOpacity>
+            </View>
           </View>
 
           {/* Search Bar */}
@@ -515,6 +553,61 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                         <View style={styles.dealBadge}>
                           <Text style={styles.dealBadgeText}>{destination.discount}% OFF</Text>
                         </View>
+                        <TouchableOpacity 
+                          style={styles.dealFavorite}
+                          onPress={async (e) => {
+                            e.stopPropagation();
+                            if (!convexUser) {
+                              Alert.alert('Lỗi', 'Vui lòng đăng nhập để thêm vào yêu thích');
+                              return;
+                            }
+                            
+                            try {
+                              // Create unique itemId from destination name
+                              const itemId = `destination_${destination.name.toLowerCase().replace(/\s+/g, '_')}`;
+                              const isFavorited = favoritedItemIds.has(itemId);
+                              
+                              if (isFavorited) {
+                                // Remove from favorites
+                                await removeFavoriteByItemId({
+                                  userId: convexUser._id,
+                                  itemId: itemId,
+                                });
+                                Alert.alert('Thành công', 'Đã xóa khỏi yêu thích');
+                              } else {
+                                // Add to favorites
+                                // Parse price (e.g., "2.5M" -> 2500000)
+                                const priceStr = destination.price.replace(/[^\d.]/g, '');
+                                const priceValue = parseFloat(priceStr) * (destination.price.includes('M') ? 1000000 : 1);
+                                
+                                // For mobile, destination.image is emoji, so we don't use it
+                                // Use undefined for image since it's optional
+                                
+                                await addToFavorites({
+                                  userId: convexUser._id,
+                                  itemId: itemId,
+                                  itemType: 'attraction',
+                                  name: destination.name,
+                                  location: destination.name,
+                                  price: priceValue,
+                                  rating: 4.5,
+                                  image: undefined, // Mobile uses emoji, not URL
+                                  description: `Điểm đến tuyệt vời tại ${destination.name}`,
+                                });
+                                Alert.alert('Thành công', 'Đã thêm vào yêu thích');
+                              }
+                            } catch (error: any) {
+                              console.error('Error toggling favorite:', error);
+                              Alert.alert('Lỗi', error.message || 'Không thể cập nhật yêu thích. Vui lòng thử lại.');
+                            }
+                          }}
+                        >
+                          <Ionicons 
+                            name={favoritedItemIds.has(`destination_${destination.name.toLowerCase().replace(/\s+/g, '_')}`) ? "heart" : "heart-outline"} 
+                            size={20} 
+                            color={favoritedItemIds.has(`destination_${destination.name.toLowerCase().replace(/\s+/g, '_')}`) ? "#FF6B6B" : COLORS.text} 
+                          />
+                        </TouchableOpacity>
                         <View style={[styles.dealImageContainer, { backgroundColor: `${COLORS.primary}15` }]}>
                           <Text style={styles.dealEmoji}>{destination.image}</Text>
                         </View>
@@ -608,6 +701,34 @@ const styles = StyleSheet.create({
   headerLeft: {
     flex: 1,
     marginRight: scale(12),
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(12),
+  },
+  favoritesButton: {
+    position: 'relative',
+    padding: scale(8),
+  },
+  favoritesBadge: {
+    position: 'absolute',
+    top: scale(4),
+    right: scale(4),
+    backgroundColor: '#FF6B6B',
+    borderRadius: scale(10),
+    minWidth: scale(18),
+    height: scale(18),
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: scale(4),
+    borderWidth: 2,
+    borderColor: COLORS.background,
+  },
+  favoritesBadgeText: {
+    fontSize: moderateScale(10),
+    fontWeight: '700',
+    color: COLORS.white,
   },
   greeting: {
     fontSize: moderateScale(14),
@@ -1079,6 +1200,23 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(12),
     fontWeight: '700',
     color: COLORS.white,
+  },
+  dealFavorite: {
+    position: 'absolute',
+    top: verticalScale(12),
+    left: scale(12),
+    width: scale(36),
+    height: scale(36),
+    borderRadius: scale(18),
+    backgroundColor: COLORS.surface,
+    justifyContent: 'center',
+    alignItems: 'center',
+    zIndex: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 4,
   },
   dealImageContainer: {
     width: '100%',

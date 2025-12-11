@@ -1,11 +1,11 @@
 import { COLORS } from '@/constants/theme';
-import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useState, useEffect } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useMutation, useQuery } from 'convex/react';
 import { api } from '@/convex/_generated/api';
+import { Ionicons } from '@expo/vector-icons';
+import { useMutation, useQuery } from 'convex/react';
 import { Id } from 'convex/values';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useState } from 'react';
+import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 interface BookingCTAProps {
   itemId: string;
@@ -40,7 +40,7 @@ export default function BookingCTA({
 }: BookingCTAProps) {
   const router = useRouter();
   const addToFavorites = useMutation(api.favorites.addToFavorites);
-  const removeFromFavorites = useMutation(api.favorites.removeFavoriteByItemId);
+  const removeFavoriteByItemId = useMutation(api.favorites.removeFavoriteByItemId);
   
   // Check if item is favorited
   const isFavorited = useQuery(
@@ -70,14 +70,23 @@ export default function BookingCTA({
     }
 
     try {
+      console.log('Toggle favorite:', {
+        favorite,
+        itemId,
+        userId,
+        itemType,
+      });
+
       if (favorite) {
         // Remove from favorites
-        await removeFromFavorites({ userId, itemId });
+        console.log('Removing from favorites...');
+        await removeFavoriteByItemId({ userId, itemId });
         setFavorite(false);
+        console.log('Removed successfully');
         Alert.alert('Thành công', 'Đã xóa khỏi yêu thích');
       } else {
         // Add to favorites
-        await addToFavorites({
+        const favoriteData = {
           userId,
           itemId,
           itemType,
@@ -87,13 +96,23 @@ export default function BookingCTA({
           rating: itemRating,
           image: itemImage,
           description: itemDescription,
-        });
+        };
+        
+        console.log('Adding to favorites with data:', favoriteData);
+        const result = await addToFavorites(favoriteData);
+        console.log('Add to favorites result:', result);
         setFavorite(true);
         Alert.alert('Thành công', 'Đã thêm vào yêu thích');
       }
       onFavoriteToggle?.();
     } catch (error: any) {
-      Alert.alert('Lỗi', error.message || 'Không thể cập nhật yêu thích. Vui lòng thử lại.');
+      console.error('Error toggling favorite:', error);
+      console.error('Error details:', {
+        message: error?.message,
+        stack: error?.stack,
+        name: error?.name,
+      });
+      Alert.alert('Lỗi', error?.message || 'Không thể cập nhật yêu thích. Vui lòng thử lại.');
     }
   };
 

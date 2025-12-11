@@ -1,14 +1,13 @@
-import { COLORS } from '@/constants/theme';
-import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View, SafeAreaView } from 'react-native';
-import { useMutation } from 'convex/react';
-import { api } from '@/convex/_generated/api';
-import { Id } from 'convex/values';
-import FavoriteItemCard from '@/components/favorites/favorite-item-card';
 import CategoryTabs from '@/components/favorites/category-tabs';
+import FavoriteItemCard from '@/components/favorites/favorite-item-card';
 import EmptyState from '@/components/trip/empty-state';
+import { COLORS } from '@/constants/theme';
+import { api } from '@/convex/_generated/api';
+import { Ionicons } from '@expo/vector-icons';
+import { useMutation } from 'convex/react';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Alert, SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 interface FavoriteItem {
   id: string;
@@ -35,18 +34,38 @@ export default function FavoritesMobile({ favorites: convexFavorites = [] }: Fav
 
   // Transform Convex favorites to UI format
   const favorites: FavoriteItem[] = useMemo(() => {
-    return convexFavorites.map((f: any) => ({
-      id: f._id,
-      name: f.name,
-      type: f.itemType,
-      location: f.location,
-      price: f.price,
-      rating: f.rating,
-      image: f.image,
-      description: f.description,
-      savedAt: new Date(f.createdAt).toISOString(),
-    }));
+    if (!convexFavorites || convexFavorites.length === 0) {
+      return [];
+    }
+    
+    return convexFavorites.map((f: any) => {
+      // Handle createdAt - it's a number (timestamp) in Convex
+      const createdAt = f.createdAt 
+        ? (typeof f.createdAt === 'number' ? new Date(f.createdAt) : new Date(f.createdAt))
+        : new Date();
+      
+      return {
+        id: f._id,
+        name: f.name || 'Unnamed',
+        type: f.itemType || 'attraction',
+        location: f.location || 'N/A',
+        price: f.price,
+        rating: f.rating,
+        image: f.image,
+        description: f.description,
+        savedAt: createdAt.toISOString(),
+      };
+    });
   }, [convexFavorites]);
+  
+  // Debug logging
+  useEffect(() => {
+    console.log('FavoritesMobile - Data:', {
+      convexFavoritesCount: convexFavorites?.length || 0,
+      transformedFavoritesCount: favorites.length,
+      favorites: favorites,
+    });
+  }, [convexFavorites, favorites]);
 
   // Filter by category
   const filteredFavorites = useMemo(() => {
@@ -78,7 +97,7 @@ export default function FavoritesMobile({ favorites: convexFavorites = [] }: Fav
           style: 'destructive',
           onPress: async () => {
             try {
-              await removeFromFavorites({ favoriteId: item.id as Id<'favorites'> });
+              await removeFromFavorites({ favoriteId: item.id as any });
             } catch (error: any) {
               Alert.alert('Lỗi', error.message || 'Không thể xóa khỏi yêu thích. Vui lòng thử lại.');
             }
