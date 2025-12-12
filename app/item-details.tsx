@@ -29,9 +29,9 @@ export default function ItemDetailsScreen() {
 
   // Render UI khác nhau cho Web và Mobile
   if (Platform.OS === 'web') {
-    return <ItemDetailsWeb itemId={itemId} itemType={itemType} location={location} />;
+    return <ItemDetailsWeb />;
   }
 
-  return <ItemDetailsMobile itemId={itemId} itemType={itemType} location={location} />;
+  return <ItemDetailsMobile />;
 }
 

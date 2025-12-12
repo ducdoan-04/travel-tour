@@ -905,6 +905,23 @@ async function serpApiMapsSearch(query: string, apiKey: string): Promise<any[]> 
   return [];
 }
 
+function upgradeGoogleHostedImageUrl(url: string): string {
+  if (typeof url !== "string") return url as any;
+  // Most Google-hosted thumbnails look like:
+  // https://lh5.googleusercontent.com/p/...=w408-h306-k-no
+  // Bump size to reduce blur when displayed large.
+  if (/googleusercontent\.com\/p\//i.test(url)) {
+    // Replace =w###-h###... with a larger size
+    const upgraded = url.replace(/=w\d+-h\d+[^&]*/i, "=w1600-h1000-k-no");
+    return upgraded;
+  }
+  // Some URLs use =s### pattern
+  if (/googleusercontent\.com/i.test(url) && /=s\d+/i.test(url)) {
+    return url.replace(/=s\d+/i, "=s1600");
+  }
+  return url;
+}
+
 // Helper function to get image from Wikipedia API
 async function getWikipediaImage(query: string, accessToken: string): Promise<string | null> {
   try {
@@ -1018,12 +1035,12 @@ export const getDestinationImage = action({
       const places = await serpApiMapsSearch(`${location} Vietnam`, SERPAPI_KEY);
       const thumb = places?.[0]?.thumbnail;
       if (thumb && typeof thumb === "string" && thumb.startsWith("http")) {
-        return { image: thumb };
+        return { image: upgradeGoogleHostedImageUrl(thumb) };
       }
 
       // Fallback to Google Images (still SerpAPI)
       const img = await getSerpApiImage(location, "Vietnam", SERPAPI_KEY);
-      if (img) return { image: img };
+      if (img) return { image: upgradeGoogleHostedImageUrl(img) };
     } else {
       console.log(`[getDestinationImage] ⚠️ SERPAPI_KEY missing, using fallback`);
     }
@@ -1638,9 +1655,9 @@ export const unifiedSearch = action({
           (typeof photo === "string" ? photo : null) ||
           place?.thumbnail ||
           null;
-        if (img && typeof img === "string" && img.startsWith("http")) return img;
+        if (img && typeof img === "string" && img.startsWith("http")) return upgradeGoogleHostedImageUrl(img);
         const fallback = await getSerpApiImage(title, location, SERPAPI_KEY);
-        if (fallback) return fallback;
+        if (fallback) return upgradeGoogleHostedImageUrl(fallback);
         const placeHash = title.split("").reduce((acc: number, c: string) => acc + c.charCodeAt(0), 0);
         return `https://source.unsplash.com/800x600/?vietnam-travel&sig=${placeHash}`;
       };

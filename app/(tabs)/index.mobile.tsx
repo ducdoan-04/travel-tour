@@ -1,5 +1,6 @@
 import { COLORS } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
+import { useItemStore } from '@/store/useItemStore';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useAction, useMutation, useQuery } from 'convex/react';
@@ -9,6 +10,7 @@ import {
     ActivityIndicator,
     Alert,
     Dimensions,
+    Image,
     Platform,
     SafeAreaView,
     ScrollView,
@@ -47,6 +49,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
   const router = useRouter();
   const segments = useSegments();
   const isFavoritesPage = segments.includes('favorites');
+  const { setSelectedItem } = useItemStore();
 
   // Get favorites list and count
   const favoritesList = useQuery(
@@ -329,17 +332,37 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                           };
                           const itemType = itemTypeMap[item.type] || 'attraction';
                           const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
-                          router.push(`/item-details?itemId=${item.id}&itemType=${itemType}${locationParam}`);
+                          setSelectedItem({
+                            id: String(item.id),
+                            name: item.name,
+                            type: itemType,
+                            location: item.location,
+                            price: item.price,
+                            rating: item.rating,
+                            reviews: item.reviews,
+                            image: item.image,
+                            description: item.description || '',
+                            metadata: item.metadata,
+                          });
+                          router.push(`/item-details?itemId=${encodeURIComponent(String(item.id))}&itemType=${encodeURIComponent(itemType)}${locationParam}`);
                         }}
                       >
                         <View style={styles.searchResultImage}>
-                          <Text style={styles.searchResultEmoji}>
-                            {item.type === 'attraction' ? '🏰' : 
-                             item.type === 'restaurant' ? '🦐' : 
-                             item.type === 'hotel' ? '🏨' : 
-                             item.type === 'flight' ? '✈️' : 
-                             '📍'}
-                          </Text>
+                          {typeof item.image === 'string' && item.image.startsWith('http') ? (
+                            <Image
+                              source={{ uri: item.image }}
+                              style={styles.searchResultPhoto}
+                              resizeMode="cover"
+                            />
+                          ) : (
+                            <Text style={styles.searchResultEmoji}>
+                              {item.type === 'attraction' ? '🏰' : 
+                               item.type === 'restaurant' ? '🦐' : 
+                               item.type === 'hotel' ? '🏨' : 
+                               item.type === 'flight' ? '✈️' : 
+                               '📍'}
+                            </Text>
+                          )}
                         </View>
                         <View style={styles.searchResultContent}>
                           <Text style={styles.searchResultName} numberOfLines={1}>
@@ -885,6 +908,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceLight,
     justifyContent: 'center',
     alignItems: 'center',
+    overflow: 'hidden',
+  },
+  searchResultPhoto: {
+    width: '100%',
+    height: '100%',
   },
   searchResultEmoji: {
     fontSize: moderateScale(28),

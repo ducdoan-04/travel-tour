@@ -6,10 +6,11 @@ import PriceBreakdown from '@/components/item/price-breakdown';
 import ReviewsSection from '@/components/item/reviews-section';
 import { COLORS } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
+import { useItemStore } from '@/store/useItemStore';
 import { useUser } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useAction, useQuery } from 'convex/react';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
@@ -21,14 +22,37 @@ import {
     View,
 } from 'react-native';
 
-interface ItemDetailsMobileProps {
-  itemId: string;
-  itemType: 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport';
-  location?: string;
+type ItemType = 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport';
+
+function firstParam(v?: string | string[]) {
+  return Array.isArray(v) ? v[0] : v;
 }
 
-export default function ItemDetailsMobile({ itemId, itemType, location: locationParam }: ItemDetailsMobileProps) {
+export default function ItemDetailsMobile() {
   const router = useRouter();
+  const params = useLocalSearchParams<{
+    id?: string;
+    type?: string;
+    itemId?: string;
+    itemType?: string;
+    location?: string;
+  }>();
+
+  const itemId = (firstParam(params.itemId) || firstParam(params.id) || '').trim();
+  const itemType = ((firstParam(params.itemType) || firstParam(params.type) || 'hotel').trim()) as ItemType;
+  const locationParam = firstParam(params.location)?.trim() || undefined;
+
+  if (!itemId) {
+    console.warn('ItemDetailsMobile: Missing itemId, skipping render', params);
+    return null;
+  }
+
+  const selectedItem = useItemStore((s) => s.selectedItem);
+  const canUseStore =
+    !!selectedItem &&
+    String(selectedItem.id) === String(itemId) &&
+    String(selectedItem.type) === String(itemType);
+
   const { user } = useUser();
   const [item, setItem] = useState<any>(null);
   const [weather, setWeather] = useState<any>(null);
@@ -48,7 +72,7 @@ export default function ItemDetailsMobile({ itemId, itemType, location: location
   // Query reviews - chỉ query khi có đủ tham số
   const reviews = useQuery(
     api.items.getItemReviews,
-    (itemId && itemType) ? { itemId, itemType } : 'skip'
+    (!canUseStore && itemId && itemType) ? { itemId, itemType } : 'skip'
   );
 
   // Fetch item details and weather
@@ -57,6 +81,27 @@ export default function ItemDetailsMobile({ itemId, itemType, location: location
       try {
         setIsLoading(true);
         setError(null);
+
+        // If we navigated from a search list, use store data to avoid extra API calls
+        if (canUseStore && selectedItem) {
+          const img = selectedItem.image;
+          setItem({
+            id: selectedItem.id,
+            name: selectedItem.name,
+            location: selectedItem.location || 'N/A',
+            address: selectedItem.location || 'N/A',
+            price: selectedItem.price || 0,
+            rating: selectedItem.rating || 0,
+            images: (typeof img === 'string' && img.startsWith('http')) ? [img] : [],
+            description: selectedItem.description || 'Không có mô tả.',
+            amenities: [],
+            checkIn: '14:00',
+            checkOut: '12:00',
+          });
+          setWeather(null);
+          setIsLoading(false);
+          return;
+        }
 
         // Fetch item details
         const itemData = await getItemDetails({

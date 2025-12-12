@@ -1,5 +1,6 @@
 import { COLORS } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
+import { useItemStore } from '@/store/useItemStore';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useAction } from 'convex/react';
@@ -9,6 +10,7 @@ import {
     ActivityIndicator,
     Dimensions,
     FlatList,
+    Image,
     SafeAreaView,
     ScrollView,
     StatusBar,
@@ -48,12 +50,14 @@ interface SearchResult {
   location: string;
   price?: number;
   rating: number;
+  reviews?: number;
   image: string;
   description: string;
 }
 
 export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) {
   const router = useRouter();
+  const { setSelectedItem } = useItemStore();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilters, setSelectedFilters] = useState({
     budget: '',
@@ -222,7 +226,20 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
     
     const itemType = itemTypeMap[item.type] || 'attraction';
     const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
-    router.push(`/item-details?itemId=${item.id}&itemType=${itemType}${locationParam}`);
+    // Save selected item to store to avoid extra API calls on details page
+    setSelectedItem({
+      id: String(item.id),
+      name: item.name,
+      type: itemType,
+      location: item.location,
+      price: item.price,
+      rating: item.rating,
+      reviews: (item as any).reviews,
+      image: item.image,
+      description: item.description,
+      metadata: (item as any).metadata,
+    });
+    router.push(`/item-details?itemId=${encodeURIComponent(String(item.id))}&itemType=${encodeURIComponent(itemType)}${locationParam}`);
   };
 
   const renderSearchResult = ({ item }: { item: SearchResult }) => (
@@ -231,7 +248,15 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
       onPress={() => handleItemClick(item)}
     >
       <View style={styles.resultImage}>
-        <Text style={styles.resultEmoji}>{item.image}</Text>
+        {typeof item.image === 'string' && item.image.startsWith('http') ? (
+          <Image
+            source={{ uri: item.image }}
+            style={styles.resultPhoto}
+            resizeMode="cover"
+          />
+        ) : (
+          <Text style={styles.resultEmoji}>{item.image}</Text>
+        )}
       </View>
       <View style={styles.resultInfo}>
         <Text style={styles.resultName}>{item.name}</Text>
@@ -240,7 +265,10 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
         <View style={styles.resultFooter}>
           <View style={styles.ratingContainer}>
             <Ionicons name="star" size={moderateScale(14)} color="#FFD700" />
-            <Text style={styles.rating}>{item.rating}</Text>
+            <Text style={styles.rating}>
+              {item.rating ? Number(item.rating).toFixed(1) : '0.0'}
+              {typeof item.reviews === 'number' && item.reviews > 0 ? ` (${item.reviews})` : ''}
+            </Text>
           </View>
           {item.price && (
             <Text style={styles.price}>
@@ -599,6 +627,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: scale(12),
+    overflow: 'hidden',
+  },
+  resultPhoto: {
+    width: '100%',
+    height: '100%',
   },
   resultEmoji: {
     fontSize: moderateScale(28),

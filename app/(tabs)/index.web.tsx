@@ -1,5 +1,6 @@
 import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
+import { useItemStore } from '@/store/useItemStore';
 import { useTripStore } from '@/store/useTripStore';
 import { User, useUser } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
@@ -34,6 +35,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
   const router = useRouter();
   const segments = useSegments();
   const { trips: storeTrips } = useTripStore();
+  const { setSelectedItem } = useItemStore();
   
   const currentRoute = segments[segments.length - 1] || 'index';
   const isFavoritesPage = segments.includes('favorites');
@@ -1443,7 +1445,19 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                               };
                               const itemType = itemTypeMap[item.type] || 'attraction';
                               const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
-                              router.push(`/item-details?itemId=${item.id}&itemType=${itemType}${locationParam}`);
+                              setSelectedItem({
+                                id: String(item.id),
+                                name: item.name,
+                                type: itemType,
+                                location: item.location,
+                                price: item.price,
+                                rating: item.rating,
+                                reviews: (item as any).reviews,
+                                image: item.image,
+                                description: item.description || '',
+                                metadata: (item as any).metadata,
+                              });
+                              router.push(`/item-details?itemId=${encodeURIComponent(String(item.id))}&itemType=${encodeURIComponent(itemType)}${locationParam}`);
                             }}
                           >
                             <View style={styles.searchResultImageContainer}>
@@ -1519,7 +1533,19 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                                     };
                                     const itemType = itemTypeMap[item.type] || 'attraction';
                                     const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
-                                    router.push(`/item-details?itemId=${item.id}&itemType=${itemType}${locationParam}`);
+                              setSelectedItem({
+                                id: String(item.id),
+                                name: item.name,
+                                type: itemType,
+                                location: item.location,
+                                price: item.price,
+                                rating: item.rating,
+                                reviews: (item as any).reviews,
+                                image: item.image,
+                                description: item.description || '',
+                                metadata: (item as any).metadata,
+                              });
+                              router.push(`/item-details?itemId=${encodeURIComponent(String(item.id))}&itemType=${encodeURIComponent(itemType)}${locationParam}`);
                                   }}
                                 >
                                   <Ionicons name="information-circle-outline" size={16} color={COLORS.primary} />

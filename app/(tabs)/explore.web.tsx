@@ -1,5 +1,6 @@
 import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
+import { useItemStore } from '@/store/useItemStore';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useAction, useMutation, useQuery } from 'convex/react';
@@ -40,6 +41,7 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
   const router = useRouter();
   const segments = useSegments();
   const currentRoute = segments[segments.length - 1] || 'index';
+  const { setSelectedItem } = useItemStore();
   
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilters, setSelectedFilters] = useState({
@@ -215,7 +217,20 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
     
     const itemType = itemTypeMap[item.type] || 'attraction';
     const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
-    router.push(`/item-details?itemId=${item.id}&itemType=${itemType}${locationParam}`);
+    // Save selected item to store to avoid extra API calls on details page
+    setSelectedItem({
+      id: String(item.id),
+      name: item.name,
+      type: itemType,
+      location: item.location,
+      price: item.price,
+      rating: item.rating,
+      reviews: (item as any).reviews,
+      image: item.image,
+      description: item.description,
+      metadata: (item as any).metadata,
+    });
+    router.push(`/item-details?itemId=${encodeURIComponent(String(item.id))}&itemType=${encodeURIComponent(itemType)}${locationParam}`);
   };
 
   // Handle favorite toggle
