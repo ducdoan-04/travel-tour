@@ -131,10 +131,13 @@ export default defineSchema({
       location: v.string(),
       price: v.number(),
       rating: v.number(),
+      reviews: v.optional(v.number()),
       image: v.string(),
       description: v.string(),
       category: v.optional(v.string()),
       tags: v.optional(v.array(v.string())),
+      // Store any additional provider-specific fields (SerpAPI, etc.)
+      metadata: v.optional(v.any()),
     })),
     expiresAt: v.number(),
     createdAt: v.number(),

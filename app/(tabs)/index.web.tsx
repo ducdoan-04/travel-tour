@@ -315,6 +315,10 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
   // Search state
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalResults, setTotalResults] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const itemsPerPage = 6; // 6 items per page
   
   // Popular destinations - will be loaded from API
   const [popularDestinations, setPopularDestinations] = useState([
@@ -823,17 +827,35 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                   try {
                     const searchQueryText = searchLocation.trim();
                     
-                    const searchResult = await unifiedSearchAction({
-                      query: searchQueryText,
-                      filters: {
-                        budget: undefined,
-                        duration: undefined,
-                        destination: searchQueryText,
-                      },
-                    });
-                    
-                    setSearchResults(searchResult.results || []);
-                    // Scroll to results
+                      const searchResult = await unifiedSearchAction({
+                        query: searchQueryText,
+                        filters: {
+                          budget: undefined,
+                          duration: undefined,
+                          destination: searchQueryText,
+                        },
+                        page: 1,
+                        limit: itemsPerPage,
+                      });
+
+                      const results = searchResult.results || [];
+                      const total = searchResult.total || results.length || 0;
+                      const hasMore = searchResult.hasMore || false;
+                      
+                      console.log('[Filter Search] Results:', {
+                        count: results.length,
+                        total: total,
+                        hasMore: hasMore,
+                        page: searchResult.page || 1,
+                        limit: searchResult.limit || itemsPerPage,
+                        firstItemImage: results[0]?.image,
+                      });
+                      
+                      setSearchResults(results);
+                      setTotalResults(total);
+                      setHasMore(hasMore);
+                      setCurrentPage(1);
+                      // Scroll to results
                     setTimeout(() => {
                       const resultsElement = document.getElementById('search-results');
                       if (resultsElement) {
@@ -1038,9 +1060,27 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                           duration: undefined,
                           destination: searchQueryText,
                         },
+                        page: 1,
+                        limit: itemsPerPage,
+                      });
+
+                      const results = searchResult.results || [];
+                      const total = searchResult.total || results.length || 0;
+                      const hasMore = searchResult.hasMore || false;
+                      
+                      console.log('[Filter Search] Results:', {
+                        count: results.length,
+                        total: total,
+                        hasMore: hasMore,
+                        page: searchResult.page || 1,
+                        limit: searchResult.limit || itemsPerPage,
+                        firstItemImage: results[0]?.image,
                       });
                       
-                      setSearchResults(searchResult.results || []);
+                      setSearchResults(results);
+                      setTotalResults(total);
+                      setHasMore(hasMore);
+                      setCurrentPage(1);
                       // Scroll to results
                       setTimeout(() => {
                         const resultsElement = document.getElementById('search-results');
@@ -1072,9 +1112,27 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                           duration: undefined,
                           destination: searchQueryText,
                         },
+                        page: 1,
+                        limit: itemsPerPage,
+                      });
+
+                      const results = searchResult.results || [];
+                      const total = searchResult.total || results.length || 0;
+                      const hasMore = searchResult.hasMore || false;
+                      
+                      console.log('[Filter Search] Results:', {
+                        count: results.length,
+                        total: total,
+                        hasMore: hasMore,
+                        page: searchResult.page || 1,
+                        limit: searchResult.limit || itemsPerPage,
+                        firstItemImage: results[0]?.image,
                       });
                       
-                      setSearchResults(searchResult.results || []);
+                      setSearchResults(results);
+                      setTotalResults(total);
+                      setHasMore(hasMore);
+                      setCurrentPage(1);
                       // Scroll to results
                       setTimeout(() => {
                         const resultsElement = document.getElementById('search-results');
@@ -1122,6 +1180,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                   } else {
                     // Search for specific location
                     setSearchQuery(filter);
+                    setCurrentPage(1); // Reset to page 1
                     setIsSearching(true);
                     try {
                       const searchResult = await unifiedSearchAction({
@@ -1129,11 +1188,30 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                         filters: {
                           destination: filter,
                         },
+                        page: 1,
+                        limit: itemsPerPage,
                       });
-                      setSearchResults(searchResult.results || []);
+                      const results = searchResult.results || [];
+                      const total = searchResult.total || results.length || 0;
+                      const hasMore = searchResult.hasMore || false;
+                      
+                      console.log('[Filter Search] Results:', {
+                        count: results.length,
+                        total: total,
+                        hasMore: hasMore,
+                        page: searchResult.page || 1,
+                        limit: searchResult.limit || itemsPerPage,
+                        firstItemImage: results[0]?.image,
+                      });
+                      
+                      setSearchResults(results);
+                      setTotalResults(total);
+                      setHasMore(hasMore);
                     } catch (error) {
                       console.error('Error searching:', error);
                       setSearchResults([]);
+                      setTotalResults(0);
+                      setHasMore(false);
                     } finally {
                       setIsSearching(false);
                     }
@@ -1279,7 +1357,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                 </Text>
                 {searchResults.length > 0 && (
                   <Text style={styles.searchResultsCount}>
-                    {searchResults.length} kết quả
+                    {totalResults > 0 ? totalResults : searchResults.length} kết quả
                   </Text>
                 )}
               </View>
@@ -1290,62 +1368,72 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                   <Text style={styles.loadingText}>Đang tìm kiếm...</Text>
                 </View>
               ) : searchResults.length > 0 ? (
-                <View style={styles.searchResultsGrid}>
-                  {searchResults.map((item: any, index: number) => (
-                    <TouchableOpacity
-                      key={item.id || index}
-                      style={styles.searchResultCard}
-                      onPress={() => {
-                        const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
-                          'hotel': 'hotel',
-                          'flight': 'flight',
-                          'attraction': 'attraction',
-                          'restaurant': 'restaurant',
-                          'destination': 'attraction',
+                <>
+                  <View style={styles.searchResultsGrid}>
+                    {searchResults.map((item: any, index: number) => {
+                      // Search Result Item Component
+                      const SearchResultItem = () => {
+                        const [imageError, setImageError] = useState(false);
+                        const isFavorited = favoritedItemIds.has(item.id);
+                        
+                        const handleToggleFavorite = async (e: any) => {
+                          e.stopPropagation();
+                          e.preventDefault?.();
+                          
+                          if (!convexUser) {
+                            Alert.alert('Lỗi', 'Vui lòng đăng nhập để thêm vào yêu thích');
+                            return;
+                          }
+                          
+                          const itemId = item.id;
+                          if (processingRef.current.has(itemId)) return;
+                          processingRef.current.add(itemId);
+                          
+                          try {
+                            if (isFavorited) {
+                              await removeFavoriteByItemId({
+                                userId: convexUser._id,
+                                itemId: itemId,
+                              });
+                              Alert.alert('Thành công', 'Đã xóa khỏi yêu thích');
+                            } else {
+                              const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
+                                'hotel': 'hotel',
+                                'flight': 'flight',
+                                'attraction': 'attraction',
+                                'restaurant': 'restaurant',
+                                'destination': 'attraction',
+                              };
+                              const itemType = itemTypeMap[item.type] || 'attraction';
+                              const imageUrl = item.image && typeof item.image === 'string' && item.image.startsWith('http') 
+                                ? item.image 
+                                : undefined;
+                              
+                              await addToFavorites({
+                                userId: convexUser._id,
+                                itemId: itemId,
+                                itemType: itemType,
+                                name: item.name,
+                                location: item.location,
+                                price: item.price,
+                                rating: item.rating || 0,
+                                image: imageUrl,
+                                description: item.description || '',
+                              });
+                              Alert.alert('Thành công', 'Đã thêm vào yêu thích');
+                            }
+                          } catch (error: any) {
+                            console.error('Error toggling favorite:', error);
+                            Alert.alert('Lỗi', error?.message || 'Không thể cập nhật yêu thích');
+                          } finally {
+                            processingRef.current.delete(itemId);
+                          }
                         };
-                        const itemType = itemTypeMap[item.type] || 'attraction';
-                        const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
-                        router.push(`/item-details?itemId=${item.id}&itemType=${itemType}${locationParam}`);
-                      }}
-                    >
-                      <Image 
-                        source={{ uri: item.image }} 
-                        style={styles.searchResultImage} 
-                        resizeMode="cover" 
-                      />
-                      <View style={styles.searchResultContent}>
-                        <View style={styles.searchResultHeader}>
-                          <Text style={styles.searchResultName} numberOfLines={1}>
-                            {item.name}
-                          </Text>
-                          {item.rating > 0 && (
-                            <View style={styles.searchResultRating}>
-                              <Ionicons name="star" size={14} color="#FFD700" />
-                              <Text style={styles.searchResultRatingText}>{item.rating}</Text>
-                            </View>
-                          )}
-                        </View>
-                        <View style={styles.searchResultLocationRow}>
-                          <Ionicons name="location-outline" size={12} color={COLORS.textSecondary} />
-                          <Text style={styles.searchResultLocation} numberOfLines={1}>
-                            {item.location}
-                          </Text>
-                        </View>
-                        {item.description && (
-                          <Text style={styles.searchResultDescription} numberOfLines={2}>
-                            {item.description}
-                          </Text>
-                        )}
-                        {item.price > 0 && (
-                          <Text style={styles.searchResultPrice}>
-                            {item.price.toLocaleString('vi-VN')} VND
-                          </Text>
-                        )}
-                        <View style={styles.searchResultActions}>
+                        
+                        return (
                           <TouchableOpacity
-                            style={styles.detailButton}
-                            onPress={(e) => {
-                              e.stopPropagation();
+                            style={styles.searchResultCard}
+                            onPress={() => {
                               const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
                                 'hotel': 'hotel',
                                 'flight': 'flight',
@@ -1358,25 +1446,194 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                               router.push(`/item-details?itemId=${item.id}&itemType=${itemType}${locationParam}`);
                             }}
                           >
-                            <Ionicons name="information-circle-outline" size={16} color={COLORS.primary} />
-                            <Text style={styles.detailButtonText}>Chi tiết</Text>
+                            <View style={styles.searchResultImageContainer}>
+                              {!imageError && item.image && typeof item.image === 'string' && item.image.startsWith('http') ? (
+                                <Image 
+                                  source={{ uri: item.image }} 
+                                  style={styles.searchResultImage} 
+                                  resizeMode="cover"
+                                  onError={() => {
+                                    console.log(`[SearchResult] Image failed to load: ${item.image?.substring(0, 100)}`);
+                                    setImageError(true);
+                                  }}
+                                />
+                              ) : (
+                                <View style={[styles.searchResultImage, styles.imagePlaceholder]}>
+                                  <Ionicons name="image-outline" size={40} color={COLORS.textSecondary} />
+                                </View>
+                              )}
+                              <TouchableOpacity
+                                style={styles.favoriteButton}
+                                onPress={handleToggleFavorite}
+                                onPressIn={(e) => {
+                                  e.stopPropagation?.();
+                                  e.preventDefault?.();
+                                }}
+                              >
+                                <Ionicons
+                                  name={isFavorited ? "heart" : "heart-outline"}
+                                  size={22}
+                                  color={isFavorited ? "#FF6B6B" : COLORS.text}
+                                />
+                              </TouchableOpacity>
+                            </View>
+                            <View style={styles.searchResultContent}>
+                              <View style={styles.searchResultHeader}>
+                                <Text style={styles.searchResultName} numberOfLines={1}>
+                                  {item.name}
+                                </Text>
+                                {item.rating > 0 && (
+                                  <View style={styles.searchResultRating}>
+                                    <Ionicons name="star" size={14} color="#FFD700" />
+                                    <Text style={styles.searchResultRatingText}>{item.rating.toFixed(1)}</Text>
+                                  </View>
+                                )}
+                              </View>
+                              <View style={styles.searchResultLocationRow}>
+                                <Ionicons name="location-outline" size={12} color={COLORS.textSecondary} />
+                                <Text style={styles.searchResultLocation} numberOfLines={1}>
+                                  {item.location}
+                                </Text>
+                              </View>
+                              {item.description && (
+                                <Text style={styles.searchResultDescription} numberOfLines={2}>
+                                  {item.description}
+                                </Text>
+                              )}
+                              {item.price > 0 && (
+                                <Text style={styles.searchResultPrice}>
+                                  {item.price.toLocaleString('vi-VN')} VND
+                                </Text>
+                              )}
+                              <View style={styles.searchResultActions}>
+                                <TouchableOpacity
+                                  style={styles.detailButton}
+                                  onPress={(e) => {
+                                    e.stopPropagation();
+                                    const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
+                                      'hotel': 'hotel',
+                                      'flight': 'flight',
+                                      'attraction': 'attraction',
+                                      'restaurant': 'restaurant',
+                                      'destination': 'attraction',
+                                    };
+                                    const itemType = itemTypeMap[item.type] || 'attraction';
+                                    const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
+                                    router.push(`/item-details?itemId=${item.id}&itemType=${itemType}${locationParam}`);
+                                  }}
+                                >
+                                  <Ionicons name="information-circle-outline" size={16} color={COLORS.primary} />
+                                  <Text style={styles.detailButtonText}>Chi tiết</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                  style={styles.addToItineraryButton}
+                                  onPress={(e) => {
+                                    e.stopPropagation();
+                                    // TODO: Implement add to itinerary functionality
+                                    alert(`Đã thêm "${item.name}" vào lịch trình của bạn!`);
+                                  }}
+                                >
+                                  <Ionicons name="calendar-outline" size={16} color={COLORS.white} />
+                                  <Text style={styles.addToItineraryButtonText}>Thêm lịch trình</Text>
+                                </TouchableOpacity>
+                              </View>
+                            </View>
                           </TouchableOpacity>
-                          <TouchableOpacity
-                            style={styles.addToItineraryButton}
-                            onPress={(e) => {
-                              e.stopPropagation();
-                              // TODO: Implement add to itinerary functionality
-                              alert(`Đã thêm "${item.name}" vào lịch trình của bạn!`);
-                            }}
-                          >
-                            <Ionicons name="calendar-outline" size={16} color={COLORS.white} />
-                            <Text style={styles.addToItineraryButtonText}>Thêm lịch trình</Text>
-                          </TouchableOpacity>
-                        </View>
-                      </View>
+                        );
+                      };
+                      
+                      return <SearchResultItem key={item.id || index} />;
+                    })}
+                  </View>
+                  {/* Pagination Controls */}
+                  {totalResults > itemsPerPage && (
+                    <View style={styles.paginationContainer}>
+                    <TouchableOpacity
+                      style={[
+                        styles.paginationButton,
+                        currentPage === 1 && styles.paginationButtonDisabled
+                      ]}
+                      onPress={async () => {
+                        if (currentPage === 1 || isSearching) return;
+                        const newPage = currentPage - 1;
+                        setCurrentPage(newPage);
+                        setIsSearching(true);
+                        try {
+                          const searchResult = await unifiedSearchAction({
+                            query: searchQuery.trim() || "Việt Nam",
+                            filters: {
+                              destination: searchQuery.trim() || undefined,
+                            },
+                            page: newPage,
+                            limit: itemsPerPage,
+                          });
+                          setSearchResults(searchResult.results || []);
+                          setTotalResults(searchResult.total || searchResult.results?.length || 0);
+                          setHasMore(searchResult.hasMore || false);
+                        } catch (error) {
+                          console.error('Error loading page:', error);
+                        } finally {
+                          setIsSearching(false);
+                        }
+                      }}
+                      disabled={currentPage === 1 || isSearching}
+                    >
+                      <Ionicons name="chevron-back" size={20} color={currentPage === 1 ? COLORS.textSecondary : COLORS.text} />
+                      <Text style={[
+                        styles.paginationButtonText,
+                        currentPage === 1 && styles.paginationButtonTextDisabled
+                      ]}>Trước</Text>
                     </TouchableOpacity>
-                  ))}
-                </View>
+                    
+                    <View style={styles.paginationInfo}>
+                      <Text style={styles.paginationText}>
+                        Trang {currentPage} / {Math.ceil(totalResults / itemsPerPage)}
+                      </Text>
+                    </View>
+                    
+                    <TouchableOpacity
+                      style={[
+                        styles.paginationButton,
+                        (!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage)) && styles.paginationButtonDisabled
+                      ]}
+                      onPress={async () => {
+                        if (!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage) || isSearching) return;
+                        const newPage = currentPage + 1;
+                        setCurrentPage(newPage);
+                        setIsSearching(true);
+                        try {
+                          const searchResult = await unifiedSearchAction({
+                            query: searchQuery.trim() || "Việt Nam",
+                            filters: {
+                              destination: searchQuery.trim() || undefined,
+                            },
+                            page: newPage,
+                            limit: itemsPerPage,
+                          });
+                          setSearchResults(searchResult.results || []);
+                          setTotalResults(searchResult.total || searchResult.results?.length || 0);
+                          setHasMore(searchResult.hasMore || false);
+                        } catch (error) {
+                          console.error('Error loading page:', error);
+                        } finally {
+                          setIsSearching(false);
+                        }
+                      }}
+                      disabled={!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage) || isSearching}
+                    >
+                      <Text style={[
+                        styles.paginationButtonText,
+                        (!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage)) && styles.paginationButtonTextDisabled
+                      ]}>Sau</Text>
+                      <Ionicons 
+                        name="chevron-forward" 
+                        size={20} 
+                        color={(!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage)) ? COLORS.textSecondary : COLORS.text} 
+                      />
+                    </TouchableOpacity>
+                  </View>
+                  )}
+                </>
               ) : (
                 <View style={styles.emptyContainer}>
                   <Ionicons name="search-outline" size={64} color={COLORS.textSecondary} />
@@ -2243,9 +2500,20 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: SPACING.lg,
     marginTop: SPACING.lg,
+    ...Platform.select({
+      web: {
+        display: 'grid',
+        gridTemplateColumns: 'repeat(3, 1fr)',
+        '@media (max-width: 1200px)': {
+          gridTemplateColumns: 'repeat(2, 1fr)',
+        },
+        '@media (max-width: 768px)': {
+          gridTemplateColumns: '1fr',
+        },
+      },
+    }),
   },
   searchResultCard: {
-    width: (width - SPACING.xl * 2 - SPACING.lg * 2) / 3,
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.xl,
     overflow: 'hidden',
@@ -2254,6 +2522,7 @@ const styles = StyleSheet.create({
     ...SHADOWS.md,
     ...Platform.select({
       web: {
+        width: '100%',
         cursor: 'pointer',
         transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
         ':hover': {
@@ -2264,83 +2533,142 @@ const styles = StyleSheet.create({
       },
     }),
   },
+  searchResultImageContainer: {
+    position: 'relative',
+    width: '100%',
+    height: 240,
+    backgroundColor: COLORS.surfaceLight,
+  },
   searchResultImage: {
     width: '100%',
-    height: 200,
+    height: 240,
+    backgroundColor: COLORS.surfaceLight,
+  },
+  imagePlaceholder: {
+    backgroundColor: COLORS.surfaceLight,
+    justifyContent: 'center',
+    alignItems: 'center',
+    width: '100%',
+    height: 240,
+  },
+  favoriteButton: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    ...SHADOWS.sm,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          backgroundColor: COLORS.white,
+          transform: 'scale(1.1)',
+        },
+      },
+    }),
   },
   searchResultContent: {
     padding: SPACING.lg,
+    minHeight: 220,
+    ...Platform.select({
+      web: {
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'space-between',
+      },
+    }),
   },
   searchResultHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     marginBottom: SPACING.sm,
+    gap: SPACING.sm,
   },
   searchResultName: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '700',
     color: COLORS.text,
     flex: 1,
-    marginRight: SPACING.sm,
+    lineHeight: 26,
   },
   searchResultRating: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: COLORS.surfaceLight,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
+    backgroundColor: '#FFF9E6',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#FFE066',
   },
   searchResultRatingText: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
-    color: COLORS.text,
+    color: '#B8860B',
   },
   searchResultLocationRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 6,
     marginBottom: SPACING.sm,
   },
   searchResultLocation: {
-    fontSize: 14,
+    fontSize: 15,
     color: COLORS.textSecondary,
-    flex: 1,
+    fontWeight: '500',
   },
   searchResultDescription: {
-    fontSize: 14,
+    fontSize: 15,
     color: COLORS.textSecondary,
-    lineHeight: 20,
-    marginBottom: SPACING.sm,
+    lineHeight: 22,
+    marginBottom: SPACING.md,
+    flex: 1,
   },
   searchResultPrice: {
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '700',
     color: COLORS.primary,
-    marginTop: SPACING.xs,
+    marginBottom: SPACING.md,
   },
   searchResultActions: {
     flexDirection: 'row',
-    gap: SPACING.sm,
-    marginTop: SPACING.md,
+    gap: SPACING.md,
+    marginTop: 'auto',
+    paddingTop: SPACING.md,
   },
   detailButton: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: SPACING.sm,
-    paddingHorizontal: SPACING.md,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    backgroundColor: COLORS.white,
+    borderWidth: 2,
     borderColor: COLORS.primary,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.lg,
     gap: SPACING.xs,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          backgroundColor: COLORS.primaryLight + '10',
+          borderColor: COLORS.primaryDark,
+        },
+      },
+    }),
   },
   detailButtonText: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '600',
     color: COLORS.primary,
   },
@@ -2349,20 +2677,88 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: SPACING.sm,
-    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.lg,
     backgroundColor: COLORS.primary,
-    borderRadius: RADIUS.md,
+    borderRadius: RADIUS.lg,
     gap: SPACING.xs,
+    ...SHADOWS.sm,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          backgroundColor: COLORS.primaryDark,
+          transform: 'translateY(-1px)',
+          ...SHADOWS.md,
+        },
+      },
+    }),
   },
   addToItineraryButtonText: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '600',
     color: COLORS.white,
   },
   filterEmoji: {
     fontSize: 16,
     marginRight: 4,
+  },
+  paginationContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: SPACING.xl * 2,
+    gap: SPACING.lg,
+  },
+  paginationButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    paddingHorizontal: SPACING.xl,
+    paddingVertical: SPACING.md,
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.lg,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          borderColor: COLORS.primary,
+          backgroundColor: COLORS.surfaceLight,
+        },
+      },
+    }),
+  },
+  paginationButtonDisabled: {
+    opacity: 0.5,
+    ...Platform.select({
+      web: {
+        cursor: 'not-allowed',
+        ':hover': {
+          borderColor: COLORS.border,
+          backgroundColor: COLORS.white,
+        },
+      },
+    }),
+  },
+  paginationButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  paginationButtonTextDisabled: {
+    color: COLORS.textSecondary,
+  },
+  paginationInfo: {
+    paddingHorizontal: SPACING.xl,
+  },
+  paginationText: {
+    fontSize: 15,
+    color: COLORS.text,
+    fontWeight: '600',
   },
 });
 

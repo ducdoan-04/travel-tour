@@ -119,14 +119,17 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
         },
       });
 
-      // Map results to include emoji for mobile
+      // Mobile: keep real image URLs from backend; fallback to emoji only if no usable URL
       const mappedResults = (searchResult.results || []).map((item: any) => ({
         ...item,
-        image: item.type === 'attraction' ? '🏰' : 
-               item.type === 'restaurant' ? '🦐' : 
-               item.type === 'hotel' ? '🏨' : 
-               item.type === 'flight' ? '✈️' : 
-               item.image || '📍',
+        image:
+          typeof item.image === 'string' && item.image.startsWith('http')
+            ? item.image
+            : item.type === 'attraction' ? '🏰' :
+              item.type === 'restaurant' ? '🦐' :
+              item.type === 'hotel' ? '🏨' :
+              item.type === 'flight' ? '✈️' :
+              item.image || '📍',
       }));
 
       console.log('Search results:', mappedResults.length);
@@ -184,14 +187,17 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
         },
       });
 
-      // Map results to include emoji for mobile
+      // Mobile: keep real image URLs from backend; fallback to emoji only if no usable URL
       const mappedResults = (searchResult.results || []).map((item: any) => ({
         ...item,
-        image: item.type === 'attraction' ? '🏰' : 
-               item.type === 'restaurant' ? '🦐' : 
-               item.type === 'hotel' ? '🏨' : 
-               item.type === 'flight' ? '✈️' : 
-               item.image || '📍',
+        image:
+          typeof item.image === 'string' && item.image.startsWith('http')
+            ? item.image
+            : item.type === 'attraction' ? '🏰' :
+              item.type === 'restaurant' ? '🦐' :
+              item.type === 'hotel' ? '🏨' :
+              item.type === 'flight' ? '✈️' :
+              item.image || '📍',
       }));
 
       console.log('Filter search results:', mappedResults.length);
@@ -365,14 +371,17 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
                     });
 
                     // Map results to include emoji for mobile
-                    const mappedResults = (searchResult.results || []).map((item: any) => ({
-                      ...item,
-                      image: item.type === 'attraction' ? '🏰' : 
-                             item.type === 'restaurant' ? '🦐' : 
-                             item.type === 'hotel' ? '🏨' : 
-                             item.type === 'flight' ? '✈️' : 
-                             item.image || '📍',
-                    }));
+                      const mappedResults = (searchResult.results || []).map((item: any) => ({
+                        ...item,
+                        image:
+                          typeof item.image === 'string' && item.image.startsWith('http')
+                            ? item.image
+                            : item.type === 'attraction' ? '🏰' :
+                              item.type === 'restaurant' ? '🦐' :
+                              item.type === 'hotel' ? '🏨' :
+                              item.type === 'flight' ? '✈️' :
+                              item.image || '📍',
+                      }));
 
                     setSearchResults(mappedResults);
                   } catch (error) {

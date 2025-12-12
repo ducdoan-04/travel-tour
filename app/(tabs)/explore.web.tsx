@@ -2,11 +2,12 @@ import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
 import { User } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
-import { useAction } from 'convex/react';
+import { useAction, useMutation, useQuery } from 'convex/react';
 import { useRouter, useSegments } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
+    Alert,
     FlatList,
     Image,
     Platform,
@@ -30,6 +31,7 @@ interface SearchResult {
   location: string;
   price?: number;
   rating: number;
+  reviews?: number;
   image: string;
   description: string;
 }
@@ -47,6 +49,28 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
   });
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [totalResults, setTotalResults] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const itemsPerPage = 6; // 6 items per page
+
+  // Get favorites list
+  const favoritesList = useQuery(
+    api.favorites.getUserFavorites,
+    convexUser ? { userId: convexUser._id } : 'skip'
+  );
+  
+  // Create a Set of favorited itemIds for quick lookup
+  const favoritedItemIds = useMemo(() => {
+    return new Set(favoritesList?.map((f: any) => f.itemId) || []);
+  }, [favoritesList]);
+
+  // Mutations for favorites
+  const addToFavorites = useMutation(api.favorites.addToFavorites);
+  const removeFavoriteByItemId = useMutation(api.favorites.removeFavoriteByItemId);
+  
+  // Track processing state to prevent multiple clicks
+  const processingRef = useRef<Set<string>>(new Set());
 
   const popularDestinations = [
     { name: "Đà Nẵng", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=400&q=80&auto=format&fit=crop", type: "destination", categories: ["beach", "city"] },
@@ -83,6 +107,7 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
     }
     
     setIsSearching(true);
+    setCurrentPage(1); // Reset to page 1 on new search
     try {
       // Determine search query: ưu tiên user input, nếu không có thì dùng default
       const searchQueryText = searchQuery.trim() || (hasFilters ? "Việt Nam" : "");
@@ -102,10 +127,14 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
           interests: selectedFilters.interests.length > 0 ? selectedFilters.interests : undefined,
           destination: searchQueryText,
         },
+        page: currentPage,
+        limit: itemsPerPage,
       });
 
       console.log('Search results:', searchResult.results?.length || 0);
       setSearchResults(searchResult.results || []);
+      setTotalResults(searchResult.total || searchResult.results?.length || 0);
+      setHasMore(searchResult.hasMore || false);
     } catch (error) {
       console.error('Error searching:', error);
       // Fallback to empty results
@@ -138,6 +167,7 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
     }
     
     setIsSearching(true);
+    setCurrentPage(1); // Reset to page 1 on filter change
     try {
       // Use search query if available, otherwise use default location for filter-only search
       const queryText = searchQuery.trim() || (hasFilters ? "Việt Nam" : "");
@@ -157,10 +187,14 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
           interests: newInterests.length > 0 ? newInterests : undefined,
           destination: queryText || undefined,
         },
+        page: currentPage,
+        limit: itemsPerPage,
       });
       
       console.log('Filter search results:', searchResult.results?.length || 0);
       setSearchResults(searchResult.results || []);
+      setTotalResults(searchResult.total || searchResult.results?.length || 0);
+      setHasMore(searchResult.hasMore || false);
     } catch (error) {
       console.error('Error searching with filter:', error);
       setSearchResults([]);
@@ -184,34 +218,184 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
     router.push(`/item-details?itemId=${item.id}&itemType=${itemType}${locationParam}`);
   };
 
-  const renderSearchResult = ({ item }: { item: SearchResult }) => (
-    <TouchableOpacity 
-      style={styles.resultCard}
-      onPress={() => handleItemClick(item)}
-    >
-      <Image source={{ uri: item.image }} style={styles.resultImage} resizeMode="cover" />
-      <View style={styles.resultInfo}>
-        <View style={styles.resultHeader}>
-          <View>
-            <Text style={styles.resultName}>{item.name}</Text>
-            <View style={styles.resultLocationRow}>
-              <Ionicons name="location-outline" size={14} color={COLORS.textSecondary} />
-              <Text style={styles.resultLocation}>{item.location}</Text>
+  // Handle favorite toggle
+  const handleToggleFavorite = async (item: SearchResult, e?: any) => {
+    if (e) {
+      e.stopPropagation?.();
+      e.preventDefault?.();
+    }
+
+    if (!convexUser) {
+      Alert.alert('Lỗi', 'Vui lòng đăng nhập để thêm vào yêu thích');
+      return;
+    }
+
+    const itemId = item.id;
+    
+    // Prevent multiple simultaneous clicks
+    if (processingRef.current.has(itemId)) {
+      return;
+    }
+    
+    processingRef.current.add(itemId);
+    
+    try {
+      const isFavorited = favoritedItemIds.has(itemId);
+      
+      if (isFavorited) {
+        // Remove from favorites
+        await removeFavoriteByItemId({
+          userId: convexUser._id,
+          itemId: itemId,
+        });
+        Alert.alert('Thành công', 'Đã xóa khỏi yêu thích');
+      } else {
+        // Add to favorites
+        // Map type to itemType
+        const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
+          'hotel': 'hotel',
+          'flight': 'flight',
+          'attraction': 'attraction',
+          'restaurant': 'restaurant',
+          'destination': 'attraction',
+        };
+        
+        const itemType = itemTypeMap[item.type] || 'attraction';
+        
+        // Ensure image is a valid URL
+        const imageUrl = item.image && typeof item.image === 'string' && item.image.startsWith('http') 
+          ? item.image 
+          : undefined;
+        
+        const favoriteData = {
+          userId: convexUser._id,
+          itemId: itemId,
+          itemType: itemType,
+          name: item.name,
+          location: item.location,
+          price: item.price,
+          rating: item.rating || 0,
+          image: imageUrl,
+          description: item.description || '',
+        };
+        
+        await addToFavorites(favoriteData);
+        Alert.alert('Thành công', 'Đã thêm vào yêu thích');
+      }
+    } catch (error: any) {
+      console.error('Error toggling favorite:', error);
+      Alert.alert('Lỗi', error?.message || 'Không thể cập nhật yêu thích. Vui lòng thử lại.');
+    } finally {
+      processingRef.current.delete(itemId);
+    }
+  };
+
+  // Handle pagination
+  const handlePageChange = async (newPage: number) => {
+    if (newPage < 1 || (newPage > currentPage && !hasMore)) return;
+    
+    setCurrentPage(newPage);
+    setIsSearching(true);
+    
+    try {
+      const hasQuery = searchQuery.trim().length > 0;
+      const hasFilters = selectedFilters.interests.length > 0;
+      const queryText = searchQuery.trim() || (hasFilters ? "Việt Nam" : "");
+      
+      const searchResult = await unifiedSearchAction({
+        query: queryText,
+        filters: {
+          budget: selectedFilters.budget ? parseFloat(selectedFilters.budget) : undefined,
+          duration: selectedFilters.duration ? parseFloat(selectedFilters.duration) : undefined,
+          interests: selectedFilters.interests.length > 0 ? selectedFilters.interests : undefined,
+          destination: queryText,
+        },
+        page: newPage,
+        limit: itemsPerPage,
+      });
+      
+      setSearchResults(searchResult.results || []);
+      setTotalResults(searchResult.total || searchResult.results?.length || 0);
+      setHasMore(searchResult.hasMore || false);
+    } catch (error) {
+      console.error('Error loading page:', error);
+    } finally {
+      setIsSearching(false);
+    }
+  };
+
+  // Search Result Item Component
+  const SearchResultItem = ({ item }: { item: SearchResult }) => {
+    const isFavorited = favoritedItemIds.has(item.id);
+    const [imageError, setImageError] = useState(false);
+    
+    return (
+      <TouchableOpacity 
+        style={styles.resultCard}
+        onPress={() => handleItemClick(item)}
+      >
+        <View style={styles.resultImageContainer}>
+          {!imageError && item.image && item.image.startsWith('http') ? (
+            <Image 
+              source={{ uri: item.image }} 
+              style={styles.resultImage} 
+              resizeMode="cover"
+              onError={() => setImageError(true)}
+            />
+          ) : (
+            <View style={[styles.resultImage, styles.imagePlaceholder]}>
+              <Ionicons name="image-outline" size={40} color={COLORS.textSecondary} />
             </View>
-          </View>
-          <View style={styles.ratingContainer}>
-            <Ionicons name="star" size={16} color="#FFD700" />
-            <Text style={styles.rating}>{item.rating}</Text>
-          </View>
+          )}
+          <TouchableOpacity
+            style={styles.favoriteButton}
+            onPress={(e) => handleToggleFavorite(item, e)}
+            onPressIn={(e) => {
+              e.stopPropagation?.();
+              e.preventDefault?.();
+            }}
+          >
+            <Ionicons
+              name={isFavorited ? "heart" : "heart-outline"}
+              size={22}
+              color={isFavorited ? "#FF6B6B" : COLORS.text}
+            />
+          </TouchableOpacity>
         </View>
-        <Text style={styles.resultDescription}>{item.description}</Text>
-        {item.price && (
-          <Text style={styles.price}>
-            {item.price.toLocaleString('vi-VN')} VND
+        <View style={styles.resultInfo}>
+          <View style={styles.resultHeader}>
+            <View style={styles.resultHeaderLeft}>
+              <Text style={styles.resultName}>{item.name}</Text>
+              <View style={styles.resultLocationRow}>
+                <Ionicons name="location-outline" size={14} color={COLORS.textSecondary} />
+                <Text style={styles.resultLocation}>{item.location}</Text>
+              </View>
+            </View>
+            {item.rating > 0 && (
+              <View style={styles.ratingContainer}>
+                <Ionicons name="star" size={16} color="#FFD700" />
+                <Text style={styles.rating}>{item.rating.toFixed(1)}</Text>
+                {typeof item.reviews === 'number' && item.reviews > 0 && (
+                  <Text style={styles.reviewsText}>({item.reviews})</Text>
+                )}
+              </View>
+            )}
+          </View>
+          <Text style={styles.resultDescription} numberOfLines={2}>
+            {item.description || 'Không có mô tả'}
           </Text>
-        )}
-      </View>
-    </TouchableOpacity>
+          {item.price && item.price > 0 && (
+            <Text style={styles.price}>
+              {item.price.toLocaleString('vi-VN')} VND
+            </Text>
+          )}
+        </View>
+      </TouchableOpacity>
+    );
+  };
+
+  const renderSearchResult = ({ item }: { item: SearchResult }) => (
+    <SearchResultItem item={item} />
   );
 
   return (
@@ -385,8 +569,13 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
                           interests: destination.categories || undefined,
                           destination: destination.name,
                         },
+                        page: 1,
+                        limit: itemsPerPage,
                       });
                       setSearchResults(searchResult.results || []);
+                      setTotalResults(searchResult.total || searchResult.results?.length || 0);
+                      setHasMore(searchResult.hasMore || false);
+                      setCurrentPage(1);
                     } catch (error) {
                       console.error('Error searching:', error);
                       setSearchResults([]);
@@ -421,18 +610,69 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
                 <Text style={styles.loadingText}>Đang tìm kiếm...</Text>
               </View>
             ) : (
-              <FlatList
-                data={searchResults}
-                renderItem={renderSearchResult}
-                keyExtractor={(item) => item.id}
-                scrollEnabled={false}
-                ListEmptyComponent={
-                  <View style={styles.emptyContainer}>
-                    <Ionicons name="search-outline" size={64} color={COLORS.textSecondary} />
-                    <Text style={styles.emptyText}>Không tìm thấy kết quả</Text>
+              <>
+                {searchResults.length > 0 && (
+                  <Text style={styles.resultsCount}>
+                    {totalResults} kết quả
+                  </Text>
+                )}
+                <FlatList
+                  data={searchResults}
+                  renderItem={renderSearchResult}
+                  keyExtractor={(item) => item.id}
+                  scrollEnabled={false}
+                  ListEmptyComponent={
+                    <View style={styles.emptyContainer}>
+                      <Ionicons name="search-outline" size={64} color={COLORS.textSecondary} />
+                      <Text style={styles.emptyText}>Không tìm thấy kết quả</Text>
+                    </View>
+                  }
+                />
+                {/* Pagination Controls */}
+                {searchResults.length > 0 && totalResults > itemsPerPage && (
+                  <View style={styles.paginationContainer}>
+                    <TouchableOpacity
+                      style={[
+                        styles.paginationButton,
+                        currentPage === 1 && styles.paginationButtonDisabled
+                      ]}
+                      onPress={() => handlePageChange(currentPage - 1)}
+                      disabled={currentPage === 1 || isSearching}
+                    >
+                      <Ionicons name="chevron-back" size={20} color={currentPage === 1 ? COLORS.textSecondary : COLORS.text} />
+                      <Text style={[
+                        styles.paginationButtonText,
+                        currentPage === 1 && styles.paginationButtonTextDisabled
+                      ]}>Trước</Text>
+                    </TouchableOpacity>
+                    
+                    <View style={styles.paginationInfo}>
+                      <Text style={styles.paginationText}>
+                        Trang {currentPage} / {Math.ceil(totalResults / itemsPerPage)}
+                      </Text>
+                    </View>
+                    
+                    <TouchableOpacity
+                      style={[
+                        styles.paginationButton,
+                        (!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage)) && styles.paginationButtonDisabled
+                      ]}
+                      onPress={() => handlePageChange(currentPage + 1)}
+                      disabled={!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage) || isSearching}
+                    >
+                      <Text style={[
+                        styles.paginationButtonText,
+                        (!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage)) && styles.paginationButtonTextDisabled
+                      ]}>Sau</Text>
+                      <Ionicons 
+                        name="chevron-forward" 
+                        size={20} 
+                        color={(!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage)) ? COLORS.textSecondary : COLORS.text} 
+                      />
+                    </TouchableOpacity>
                   </View>
-                }
-              />
+                )}
+              </>
             )}
           </View>
         )}
@@ -799,9 +1039,41 @@ const styles = StyleSheet.create({
       },
     }),
   },
+  resultImageContainer: {
+    position: 'relative',
+    width: 200,
+    height: 160,
+  },
   resultImage: {
     width: 200,
     height: 160,
+  },
+  imagePlaceholder: {
+    backgroundColor: COLORS.surfaceLight,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  favoriteButton: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    ...SHADOWS.sm,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          backgroundColor: COLORS.white,
+          transform: 'scale(1.1)',
+        },
+      },
+    }),
   },
   resultInfo: {
     flex: 1,
@@ -813,6 +1085,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'flex-start',
     marginBottom: 12,
+  },
+  resultHeaderLeft: {
+    flex: 1,
+    marginRight: 12,
   },
   resultName: {
     fontSize: 20,
@@ -843,6 +1119,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.text,
   },
+  reviewsText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
   resultDescription: {
     fontSize: 15,
     color: COLORS.textSecondary,
@@ -871,6 +1152,68 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 18,
     color: COLORS.textSecondary,
+    fontWeight: '600',
+  },
+  resultsCount: {
+    fontSize: 16,
+    color: COLORS.textSecondary,
+    marginBottom: 16,
+    fontWeight: '600',
+  },
+  paginationContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 32,
+    gap: 16,
+  },
+  paginationButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    backgroundColor: COLORS.white,
+    borderRadius: RADIUS.lg,
+    borderWidth: 2,
+    borderColor: COLORS.border,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          borderColor: COLORS.primary,
+          backgroundColor: COLORS.surfaceLight,
+        },
+      },
+    }),
+  },
+  paginationButtonDisabled: {
+    opacity: 0.5,
+    ...Platform.select({
+      web: {
+        cursor: 'not-allowed',
+        ':hover': {
+          borderColor: COLORS.border,
+          backgroundColor: COLORS.white,
+        },
+      },
+    }),
+  },
+  paginationButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  paginationButtonTextDisabled: {
+    color: COLORS.textSecondary,
+  },
+  paginationInfo: {
+    paddingHorizontal: 20,
+  },
+  paginationText: {
+    fontSize: 15,
+    color: COLORS.text,
     fontWeight: '600',
   },
 });

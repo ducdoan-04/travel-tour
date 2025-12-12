@@ -1,8 +1,8 @@
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 
-// Cache TTL: 1 hour (3600 seconds)
-const CACHE_TTL_SECONDS = 3600;
+// Cache TTL: 24 hours (86400 seconds) to reduce paid API calls
+const CACHE_TTL_SECONDS = 86400;
 
 // Generate cache key from query and filters
 function generateCacheKey(query: string, filters: any): string {
@@ -70,10 +70,12 @@ export const saveSearchCache = mutation({
       location: v.string(),
       price: v.number(),
       rating: v.number(),
+      reviews: v.optional(v.number()),
       image: v.string(),
       description: v.string(),
       category: v.optional(v.string()),
       tags: v.optional(v.array(v.string())),
+      metadata: v.optional(v.any()),
     })),
   },
   handler: async (ctx, args) => {
@@ -128,6 +130,20 @@ export const cleanExpiredCache = mutation({
       deletedCount++;
     }
 
+    return { deletedCount };
+  },
+});
+
+// Clear ALL cache entries (useful when switching providers or refreshing stale caches)
+export const clearAllSearchCache = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const entries = await ctx.db.query("searchCache").collect();
+    let deletedCount = 0;
+    for (const entry of entries) {
+      await ctx.db.delete(entry._id);
+      deletedCount++;
+    }
     return { deletedCount };
   },
 });

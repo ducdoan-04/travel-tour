@@ -117,24 +117,99 @@ export const searchHotels = action({
       
       // Transform Amadeus response to our format
       if (hotelsData.data && Array.isArray(hotelsData.data)) {
-        const transformedHotels = hotelsData.data.map((hotel: any, index: number) => ({
-          id: hotel.hotelId || `amadeus-${index}`,
-          name: hotel.name || hotel.hotelName || "Hotel",
-          location: hotel.address?.cityName || args.cityName || cityCode,
-          address: hotel.address?.lines?.[0] || hotel.address?.cityName || "",
-          price: 0, // Amadeus reference API doesn't provide prices
-          rating: 0, // Amadeus reference API doesn't provide ratings
-          image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=400",
-          description: hotel.description?.text || hotel.name || "Khách sạn",
-          category: hotel.category || "hotel",
-          tags: hotel.tags || [],
-          amenities: [], // Would need hotel details API for amenities
-          checkIn: "14:00",
-          checkOut: "12:00",
-          coordinates: hotel.geoCode ? {
-            lat: hotel.geoCode.latitude || 0,
-            lng: hotel.geoCode.longitude || 0,
-          } : undefined,
+        // Helper function to get image from Wikipedia for hotels
+        const WIKIPEDIA_ACCESS_TOKEN = process.env.WIKIPEDIA_ACCESS_TOKEN;
+        const cityName = args.cityName || cityCode;
+        
+        const transformedHotels = await Promise.all(hotelsData.data.map(async (hotel: any, index: number) => {
+          const hotelName = hotel.name || hotel.hotelName || "Hotel";
+          const hotelLocation = hotel.address?.cityName || cityName;
+          
+          // Try to get Wikipedia image for this specific hotel
+          let hotelImage = "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=400";
+          
+          if (WIKIPEDIA_ACCESS_TOKEN) {
+            try {
+              // Convert Vietnamese city names to English
+              const cityNameMap: Record<string, string> = {
+                'Đà Nẵng': 'Danang',
+                'Phú Quốc': 'Phu Quoc',
+                'Hạ Long': 'Ha Long',
+                'Hội An': 'Hoi An',
+                'Sapa': 'Sa Pa',
+                'Nha Trang': 'Nha Trang',
+              };
+              
+              const englishLocation = cityNameMap[hotelLocation] || hotelLocation;
+              
+              // Generate search variations for hotel
+              const searchVariations: string[] = [];
+              
+              // Try with hotel name variations
+              if (hotelName.includes('InterContinental')) {
+                searchVariations.push(
+                  `InterContinental ${englishLocation}`,
+                  `InterContinental ${englishLocation} Sun Peninsula Resort`,
+                  `InterContinental Danang Sun Peninsula Resort`,
+                  hotelName.replace('Đà Nẵng', 'Danang'),
+                  hotelName.replace('Đà Nẵng', 'Da Nang'),
+                );
+              }
+              if (hotelName.includes('Novotel')) {
+                searchVariations.push(
+                  `Novotel ${englishLocation}`,
+                  hotelName.replace('Đà Nẵng', 'Danang'),
+                  hotelName.replace('Đà Nẵng', 'Da Nang'),
+                );
+              }
+              if (hotelName.includes('Hyatt')) {
+                searchVariations.push(
+                  `Hyatt Regency ${englishLocation}`,
+                  hotelName.replace('Đà Nẵng', 'Danang'),
+                  hotelName.replace('Đà Nẵng', 'Da Nang'),
+                );
+              }
+              
+              // Generic variations
+              searchVariations.push(
+                `${hotelName} ${englishLocation}`,
+                `${hotelName}, ${englishLocation}`,
+                hotelName,
+              );
+              
+              // Try each variation
+              for (const searchTerm of searchVariations) {
+                const wikiImage = await getWikipediaImage(searchTerm, WIKIPEDIA_ACCESS_TOKEN);
+                if (wikiImage) {
+                  console.log(`[searchHotels] ✅ Found Wikipedia image for ${hotelName}: ${wikiImage.substring(0, 100)}`);
+                  hotelImage = wikiImage;
+                  break;
+                }
+              }
+            } catch (error) {
+              console.log(`[searchHotels] ⚠️ Wikipedia search failed for ${hotelName}, using fallback`);
+            }
+          }
+          
+          return {
+            id: hotel.hotelId || `amadeus-${index}`,
+            name: hotelName,
+            location: hotelLocation,
+            address: hotel.address?.lines?.[0] || hotel.address?.cityName || "",
+            price: 0, // Amadeus reference API doesn't provide prices
+            rating: 0, // Amadeus reference API doesn't provide ratings
+            image: hotelImage,
+            description: hotel.description?.text || hotel.name || "Khách sạn",
+            category: hotel.category || "hotel",
+            tags: hotel.tags || [],
+            amenities: [], // Would need hotel details API for amenities
+            checkIn: "14:00",
+            checkOut: "12:00",
+            coordinates: hotel.geoCode ? {
+              lat: hotel.geoCode.latitude || 0,
+              lng: hotel.geoCode.longitude || 0,
+            } : undefined,
+          };
         }));
         
         console.log(`Amadeus returned ${transformedHotels.length} hotels for ${cityCode}`);
@@ -283,7 +358,8 @@ async function searchFoursquarePlaces(
 async function searchGeoapifyPlaces(
   location: string,
   category: 'attraction' | 'restaurant',
-  apiKey: string
+  apiKey: string,
+  limit: number = 6 // Default to 6 items per region
 ) {
   console.log(`[Geoapify] Searching for: ${location} (${category})`);
   
@@ -320,14 +396,17 @@ async function searchGeoapifyPlaces(
       ? 'catering.restaurant' 
       : 'tourism.sights';
     
+    // Use the provided limit (default 5 per region)
+    const searchLimit = Math.min(limit, 20); // API max is 20, but we want 5 per region
+    
     // Try multiple formats in order of preference
     const formats = [
       // Format 1: Circle filter with categories (5km radius) - BEST for nearby search
-      `https://api.geoapify.com/v2/places?categories=${categories}&filter=circle:${lon},${lat},5000&limit=20&apiKey=${apiKey}`,
+      `https://api.geoapify.com/v2/places?categories=${categories}&filter=circle:${lon},${lat},5000&limit=${searchLimit}&apiKey=${apiKey}`,
       // Format 2: Place filter (search in entire city) - Good fallback
-      placeId ? `https://api.geoapify.com/v2/places?categories=${categories}&filter=place:${placeId}&limit=20&apiKey=${apiKey}` : null,
+      placeId ? `https://api.geoapify.com/v2/places?categories=${categories}&filter=place:${placeId}&limit=${searchLimit}&apiKey=${apiKey}` : null,
       // Format 3: Circle without categories (broader search)
-      `https://api.geoapify.com/v2/places?filter=circle:${lon},${lat},5000&limit=20&apiKey=${apiKey}`,
+      `https://api.geoapify.com/v2/places?filter=circle:${lon},${lat},5000&limit=${searchLimit}&apiKey=${apiKey}`,
     ].filter(Boolean) as string[];
     
     let response: Response | null = null;
@@ -398,11 +477,24 @@ async function searchGeoapifyPlaces(
             .replace(/^(Sân bay|Cảng|Chùa|Đền|Nhà thờ|Bảo tàng|Công viên|Bãi biển|Vịnh|Núi|Sông|Hồ|Đài|Tượng đài|Cung|Trung tâm|Khu|Khu vực)\s+/i, '')
             .trim();
           
-          const wikiImage = await getWikipediaImage(cleanName || placeName, WIKIPEDIA_ACCESS_TOKEN);
-          if (wikiImage) {
-            console.log(`[getPlaceImage] ✅ Using Wikipedia image for ${placeName}`);
-            return wikiImage;
+          // Try multiple variations of the place name
+          const searchVariations = [
+            cleanName || placeName, // Clean name
+            placeName, // Original name
+            `${cleanName || placeName}, ${location}`, // With location
+            `${placeName}, Vietnam`, // With country
+          ];
+          
+          // Try each variation
+          for (const searchTerm of searchVariations) {
+            const wikiImage = await getWikipediaImage(searchTerm, WIKIPEDIA_ACCESS_TOKEN);
+            if (wikiImage) {
+              console.log(`[getPlaceImage] ✅ Using Wikipedia image for ${placeName} (searched as: ${searchTerm})`);
+              return wikiImage;
+            }
           }
+          
+          console.log(`[getPlaceImage] ⚠️ Wikipedia failed for all variations of ${placeName}, using fallback`);
         } catch (error) {
           console.log(`[getPlaceImage] ⚠️ Wikipedia failed for ${placeName}, using fallback`);
         }
@@ -442,8 +534,8 @@ async function searchGeoapifyPlaces(
         : 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop';
     }
     
-    // Transform Geoapify response to our format
-    const results = await Promise.all(filteredFeatures.slice(0, 10).map(async (feature: any) => {
+    // Transform Geoapify response to our format - limit to exactly 6 items per region
+    const results = await Promise.all(filteredFeatures.slice(0, limit).map(async (feature: any) => {
       const properties = feature.properties;
       const placeName = properties.name || 'Unnamed Place';
       
@@ -496,7 +588,8 @@ async function searchGeoapifyPlaces(
 // Helper function to search OpenStreetMap places using Nominatim API (fallback)
 async function searchOpenStreetMapPlaces(
   location: string,
-  category: 'attraction' | 'restaurant'
+  category: 'attraction' | 'restaurant',
+  limit: number = 6 // Default to 6 items per region
 ) {
   console.log(`[OpenStreetMap] Searching for: ${location} (${category})`);
 
@@ -528,64 +621,128 @@ async function searchOpenStreetMapPlaces(
       return [];
     }
     
-    // Helper function to get image - Try Wikipedia first for attractions, fallback to curated images
+    // Helper function to get image - Try Wikipedia first for attractions and hotels, fallback to curated images
     async function getPlaceImage(placeName: string, category: string, location: string): Promise<string> {
       const WIKIPEDIA_ACCESS_TOKEN = process.env.WIKIPEDIA_ACCESS_TOKEN;
       
-      // Try Wikipedia for attractions (not restaurants - they usually don't have Wikipedia pages)
-      if (category === 'attraction' && WIKIPEDIA_ACCESS_TOKEN) {
+      // Try Wikipedia for attractions and hotels (restaurants usually don't have Wikipedia pages)
+      if ((category === 'attraction' || category === 'hotel') && WIKIPEDIA_ACCESS_TOKEN) {
         try {
           // Clean place name for Wikipedia search - remove common Vietnamese prefixes
           const cleanName = placeName
-            .replace(/^(Sân bay|Cảng|Chùa|Đền|Nhà thờ|Bảo tàng|Công viên|Bãi biển|Vịnh|Núi|Sông|Hồ|Đài|Tượng đài|Cung|Trung tâm|Khu|Khu vực)\s+/i, '')
+            .replace(/^(Sân bay|Cảng|Chùa|Đền|Nhà thờ|Bảo tàng|Công viên|Bãi biển|Vịnh|Núi|Sông|Hồ|Đài|Tượng đài|Cung|Trung tâm|Khu|Khu vực|Khách sạn|Nhà hàng|Resort|Hotel)\s+/i, '')
             .trim();
           
-          const wikiImage = await getWikipediaImage(cleanName || placeName, WIKIPEDIA_ACCESS_TOKEN);
-          if (wikiImage) {
-            console.log(`[getPlaceImage] ✅ Using Wikipedia image for ${placeName}`);
-            return wikiImage;
-        }
-      } catch (error) {
+          // Convert Vietnamese city names to English for better Wikipedia search
+          const cityNameMap: Record<string, string> = {
+            'Đà Nẵng': 'Danang',
+            'Phú Quốc': 'Phu Quoc',
+            'Hạ Long': 'Ha Long',
+            'Hội An': 'Hoi An',
+            'Sapa': 'Sa Pa',
+            'Nha Trang': 'Nha Trang',
+          };
+          
+          const englishLocation = cityNameMap[location] || location;
+          
+          // Generate search variations
+          const searchVariations: string[] = [];
+          
+          // For hotels, try English hotel name variations
+          if (category === 'hotel') {
+            // Try with "InterContinental" -> "InterContinental Danang"
+            if (placeName.includes('InterContinental')) {
+              searchVariations.push(
+                `InterContinental ${englishLocation}`,
+                `InterContinental ${englishLocation} Sun Peninsula Resort`,
+                `InterContinental Danang Sun Peninsula Resort`,
+                placeName.replace('Đà Nẵng', 'Danang'),
+                placeName.replace('Đà Nẵng', 'Da Nang'),
+              );
+            }
+            // Try with "Novotel" -> "Novotel Danang"
+            if (placeName.includes('Novotel')) {
+              searchVariations.push(
+                `Novotel ${englishLocation}`,
+                placeName.replace('Đà Nẵng', 'Danang'),
+                placeName.replace('Đà Nẵng', 'Da Nang'),
+              );
+            }
+            // Try with "Hyatt" -> "Hyatt Regency Danang"
+            if (placeName.includes('Hyatt')) {
+              searchVariations.push(
+                `Hyatt Regency ${englishLocation}`,
+                placeName.replace('Đà Nẵng', 'Danang'),
+                placeName.replace('Đà Nẵng', 'Da Nang'),
+              );
+            }
+            // Generic hotel name with location
+            searchVariations.push(
+              `${cleanName || placeName} ${englishLocation}`,
+              `${placeName} ${englishLocation}`,
+            );
+          }
+          
+          // Common variations for all categories
+          searchVariations.push(
+            cleanName || placeName, // Clean name
+            placeName, // Original name
+            `${cleanName || placeName}, ${location}`, // With location (Vietnamese)
+            `${cleanName || placeName}, ${englishLocation}`, // With location (English)
+            `${placeName}, Vietnam`, // With country
+            `${cleanName || placeName} ${englishLocation}`, // Name + English location
+          );
+          
+          // Remove duplicates
+          const uniqueVariations = [...new Set(searchVariations)];
+          
+          console.log(`[getPlaceImage] Trying ${uniqueVariations.length} Wikipedia variations for ${placeName}:`, uniqueVariations);
+          
+          // Try each variation
+          for (const searchTerm of uniqueVariations) {
+            const wikiImage = await getWikipediaImage(searchTerm, WIKIPEDIA_ACCESS_TOKEN);
+            if (wikiImage) {
+              console.log(`[getPlaceImage] ✅ Using Wikipedia image for ${placeName} (searched as: ${searchTerm})`);
+              return wikiImage;
+            }
+          }
+          
+          console.log(`[getPlaceImage] ⚠️ Wikipedia failed for all variations of ${placeName}, using fallback`);
+        } catch (error) {
           console.log(`[getPlaceImage] ⚠️ Wikipedia failed for ${placeName}, using fallback`);
         }
       }
       
-      // Fallback to curated images
-      const vietnamLocationImages: Record<string, string> = {
-        'Đà Nẵng': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
-        'Phú Quốc': 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop',
-        'Hạ Long': 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=800&q=80&auto=format&fit=crop',
-        'Hội An': 'https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=800&q=80&auto=format&fit=crop',
-        'Sapa': 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop',
-        'Nha Trang': 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop',
-      };
+      // Fallback: Generate unique image URL based on place name hash to avoid shared images
+      // This ensures each place gets a different fallback image even if Wikipedia fails
+      const placeHash = placeName.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+      const imageIndex = placeHash % 10; // Use modulo to cycle through different images
       
-      const famousAttractions: Record<string, string> = {
-        'Bà Nà Hills': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
-        'Cầu Vàng': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
-        'Chùa Linh Ứng': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
-        'Bãi biển Mỹ Khê': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
-        'Phố cổ Hội An': 'https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=800&q=80&auto=format&fit=crop',
-        'Vịnh Hạ Long': 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=800&q=80&auto=format&fit=crop',
-        'Vinpearl': 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop',
-        'Núi Fansipan': 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop',
-      };
-        
-      if (famousAttractions[placeName]) {
-        return famousAttractions[placeName];
-      }
+      // Use Unsplash with different search terms based on place name to get unique images
+      const searchTerms = [
+        'vietnam-tourism',
+        'vietnam-landscape',
+        'vietnam-culture',
+        'vietnam-nature',
+        'vietnam-heritage',
+        'vietnam-travel',
+        'vietnam-scenery',
+        'vietnam-attraction',
+        'vietnam-destination',
+        'vietnam-beauty',
+      ];
       
-      if (vietnamLocationImages[location]) {
-        return vietnamLocationImages[location];
-      }
+      const searchTerm = searchTerms[imageIndex];
+      const fallbackImage = category === 'restaurant' 
+        ? `https://images.unsplash.com/photo-1559339352-11d035aa65de?w=800&q=80&auto=format&fit=crop&sig=${placeHash}`
+        : `https://source.unsplash.com/800x600/?${encodeURIComponent(searchTerm)}&sig=${placeHash}`;
       
-      return category === 'restaurant' 
-        ? 'https://images.unsplash.com/photo-1559339352-11d035aa65de?w=800&q=80&auto=format&fit=crop'
-        : 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop';
+      console.log(`[getPlaceImage] Using unique fallback image for ${placeName} (hash: ${placeHash})`);
+      return fallbackImage;
     }
     
-    // Transform OSM response to our format
-    const results = await Promise.all(data.slice(0, 10).map(async (place: any) => {
+    // Transform OSM response to our format - limit to exactly 6 items per region
+    const results = await Promise.all(data.slice(0, limit).map(async (place: any) => {
       const placeName = place.display_name || place.name || 'Unnamed Place';
       const image = await getPlaceImage(placeName, category, location);
       
@@ -613,6 +770,139 @@ async function searchOpenStreetMapPlaces(
     console.error('[OpenStreetMap] ❌ Request failed:', error.message);
     throw error;
   }
+}
+
+// Helper function to get place details from SerpAPI (Google Maps)
+async function getSerpApiPlaceDetails(placeName: string, location: string, apiKey: string): Promise<any | null> {
+  try {
+    // Encode place name and location for search (add Vietnam context if missing)
+    const baseQuery = `${placeName}${location ? `, ${location}` : ""}`.trim();
+    const searchQuery =
+      /vietnam|việt\s*nam/i.test(baseQuery) ? baseQuery : `${baseQuery}, Vietnam`;
+    const encodedQuery = encodeURIComponent(searchQuery);
+    
+    // SerpAPI Google Maps search endpoint
+    const serpApiUrl = `https://serpapi.com/search.json?engine=google_maps&q=${encodedQuery}&api_key=${apiKey}`;
+    
+    console.log(`[SerpAPI] Searching for: "${searchQuery}"`);
+    
+    const response = await fetch(serpApiUrl, {
+      headers: {
+        "Accept": "application/json",
+        "User-Agent": "TravelTourApp/1.0",
+      },
+    });
+    
+    if (!response.ok) {
+      console.log(`[SerpAPI] ⚠️ API error: ${response.status}`);
+      return null;
+    }
+    
+    const data = await response.json();
+    
+    // Check for place_results
+    if (data.place_results) {
+      const place = data.place_results;
+      console.log(`[SerpAPI] ✅ Found place: ${place.title || placeName}`);
+      
+      return {
+        title: place.title,
+        address: place.address,
+        rating: place.rating,
+        reviews: place.reviews,
+        photos: place.photos || [],
+        thumbnail: place.thumbnail,
+        website: place.website,
+        phone: place.phone,
+        hours: place.hours,
+        description: place.description,
+        coordinates: place.gps_coordinates,
+        type: place.type,
+        price: place.price,
+        menu: place.menu,
+      };
+    }
+    
+    // Check for local_results
+    if (data.local_results && data.local_results.length > 0) {
+      const place = data.local_results[0];
+      console.log(`[SerpAPI] ✅ Found in local_results: ${place.title || placeName}`);
+      
+      return {
+        title: place.title,
+        address: place.address,
+        rating: place.rating,
+        reviews: place.reviews,
+        photos: place.photos || [],
+        thumbnail: place.thumbnail,
+        website: place.website,
+        phone: place.phone,
+        hours: place.hours,
+        description: place.description,
+        coordinates: place.gps_coordinates,
+        type: place.type,
+        price: place.price,
+      };
+    }
+    
+    console.log(`[SerpAPI] ⚠️ No place results found for "${searchQuery}"`);
+    return null;
+  } catch (error: any) {
+    console.error(`[SerpAPI] ❌ Error fetching place details:`, error.message);
+    return null;
+  }
+}
+
+// Helper function to get an image from SerpAPI (Google Images) as a fallback
+async function getSerpApiImage(placeName: string, location: string, apiKey: string): Promise<string | null> {
+  try {
+    const baseQuery = `${placeName}${location ? ` ${location}` : ""}`.trim();
+    const searchQuery =
+      /vietnam|việt\s*nam/i.test(baseQuery) ? baseQuery : `${baseQuery} Vietnam`;
+    const encodedQuery = encodeURIComponent(searchQuery);
+    const serpApiUrl = `https://serpapi.com/search.json?engine=google_images&q=${encodedQuery}&api_key=${apiKey}`;
+
+    const response = await fetch(serpApiUrl, {
+      headers: {
+        "Accept": "application/json",
+        "User-Agent": "TravelTourApp/1.0",
+      },
+    });
+
+    if (!response.ok) {
+      return null;
+    }
+
+    const data = await response.json();
+    const first = data?.images_results?.[0];
+    return first?.original || first?.thumbnail || null;
+  } catch {
+    return null;
+  }
+}
+
+// SerpAPI Google Maps search (returns local_results list)
+async function serpApiMapsSearch(query: string, apiKey: string): Promise<any[]> {
+  const encodedQuery = encodeURIComponent(query);
+  const serpApiUrl = `https://serpapi.com/search.json?engine=google_maps&q=${encodedQuery}&api_key=${apiKey}`;
+
+  const response = await fetch(serpApiUrl, {
+    headers: {
+      "Accept": "application/json",
+      "User-Agent": "TravelTourApp/1.0",
+    },
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text().catch(() => "Unknown error");
+    console.log(`[SerpAPI] ⚠️ Maps search error: ${response.status} - ${errorText.substring(0, 200)}`);
+    return [];
+  }
+
+  const data = await response.json();
+  if (data?.local_results && Array.isArray(data.local_results)) return data.local_results;
+  if (data?.place_results) return [data.place_results];
+  return [];
 }
 
 // Helper function to get image from Wikipedia API
@@ -722,20 +1012,20 @@ export const getDestinationImage = action({
   handler: async (ctx, args) => {
     const location = args.location;
     console.log(`[getDestinationImage] Getting image for: ${location}`);
-    
-    const WIKIPEDIA_ACCESS_TOKEN = process.env.WIKIPEDIA_ACCESS_TOKEN || 'eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJhdWQiOiJkNzMzMmU0YWQwZGFmZDE4NDk3MjZhNTMwNDdkMzA2MSIsImp0aSI6ImY1YzU1ZjA4ZDdlZTc1YWUwY2MwOWQ1YjY3OGFjM2JhZjkzMTgzMmU0NmZlNGVlZGI5MTYxZGVmZmJlMzFjMDM3ODAzOGE4Y2VlYjExMjA5IiwiaWF0IjoxNzY1NDk3NjIyLjA2Mzg2NCwibmJmIjoxNzY1NDk3NjIyLjA2Mzg2NywiZXhwIjozMzMyMjQwNjQyMi4wNjExNywic3ViIjoiODExNjUwMTgiLCJpc3MiOiJodHRwczovL21ldGEud2lraW1lZGlhLm9yZyIsInJhdGVsaW1pdCI6eyJyZXF1ZXN0c19wZXJfdW5pdCI6NTAwMCwidW5pdCI6IkhPVVIifSwic2NvcGVzIjpbImJhc2ljIl19.rIAtsYkL0NhNr1DK_Kx1drj_U6sM-eiu_nSnEQMk-S3cZYU-SLoK1SWhnoz2jIH12qYUZAu2-Aaw-yFVi3qTgkjp-eFFNqDP15roCi5uTfncUiNo4Twr_Tg3sTSahD-IoIP0Figuo36iDJOpwncsKD583QDDi7L4rKsKKr8rH2yqv1euikQVxMgyCjJRDB3ZTA2ukbecrvbwMnaktysBltIraSaxUQjASKG9YwIOtR7b5fc92Rf-LN5VYkoFwMGwU-k1XqZOyHmW1bHgHM-DExToz1X0_lCPmEYaQPzKGMvdZwPwPtZFonupIQNBVDm51fGvRh5m8k_w0oR4Xkza5EOWkXMIfefuo_5TJIFCmq4l1a34ZNSIsmKaKQX4Qo5Y3DBnZXjNip5uQ3cj0SedQncoJaOAMoFH7_-w3x8L_IJsfTpReUFPGH-HF4Dw6OpTO_dGA_mgEbor7km7HJ6rDqWmRuHOB2DmVeflAXmyqE7QmgX6sgCIIbIwL9bwpmFRaqwAaBNSExDHWHzRygRCybCy56OwaZ8G44PTAhO2Z9S5cQ11YwpkIRbk7cvfdNJuG_EPl2B7xsrgVmuRsriK89SJiBTLI5Dhu76LEeIOme_fOR11DUjIQRADQHLKqXMUd3DUl1ueUglyb2cPwL-ZesBbV0ul6e-IBQj6gnJmoeo';
-    
-    if (WIKIPEDIA_ACCESS_TOKEN) {
-      console.log(`[getDestinationImage] Trying Wikipedia API for ${location}...`);
-      const wikiImage = await getWikipediaImage(location, WIKIPEDIA_ACCESS_TOKEN);
-      if (wikiImage) {
-        console.log(`[getDestinationImage] ✅ Using Wikipedia image for ${location}: ${wikiImage.substring(0, 100)}`);
-        return { image: wikiImage };
-      } else {
-        console.log(`[getDestinationImage] ⚠️ Wikipedia returned no image for ${location}, using fallback`);
+    const SERPAPI_KEY = process.env.SERPAPI_KEY;
+    if (SERPAPI_KEY) {
+      // Try Maps thumbnail first (cheap: 1 call)
+      const places = await serpApiMapsSearch(`${location} Vietnam`, SERPAPI_KEY);
+      const thumb = places?.[0]?.thumbnail;
+      if (thumb && typeof thumb === "string" && thumb.startsWith("http")) {
+        return { image: thumb };
       }
+
+      // Fallback to Google Images (still SerpAPI)
+      const img = await getSerpApiImage(location, "Vietnam", SERPAPI_KEY);
+      if (img) return { image: img };
     } else {
-      console.log(`[getDestinationImage] ⚠️ No Wikipedia access token, using fallback`);
+      console.log(`[getDestinationImage] ⚠️ SERPAPI_KEY missing, using fallback`);
     }
     
     // Fallback to curated Unsplash images
@@ -759,26 +1049,38 @@ export const searchAttractions = action({
   args: {
     location: v.string(),
     category: v.optional(v.string()),
+    page: v.optional(v.number()), // Pagination: page number (1-based)
+    limit: v.optional(v.number()), // Pagination: items per page (default 6 per region)
   },
   handler: async (ctx, args) => {
     const GEOAPIFY_API_KEY = process.env.GEOAPIFY_API_KEY || 'eb78ec7a127445c0a25ea8b5e856442a';
+    const limit = args.limit || 6; // Default to 6 items per region
+    const page = args.page || 1; // Default to page 1
     
-    console.log(`[searchAttractions] Location: ${args.location}`);
+    console.log(`[searchAttractions] Location: ${args.location}, Page: ${page}, Limit: ${limit}`);
     console.log(`[searchAttractions] API Key exists: ${!!GEOAPIFY_API_KEY}`);
     
     // Try Geoapify first (has better data)
     if (GEOAPIFY_API_KEY) {
       try {
         console.log(`[searchAttractions] Trying Geoapify...`);
-        const geoapifyResults = await searchGeoapifyPlaces(args.location, 'attraction', GEOAPIFY_API_KEY);
+        const geoapifyResults = await searchGeoapifyPlaces(args.location, 'attraction', GEOAPIFY_API_KEY, limit);
         
         console.log(`[searchAttractions] Geoapify returned ${geoapifyResults.length} results`);
         
         if (geoapifyResults.length > 0) {
-          console.log(`[searchAttractions] ✅ Using Geoapify results`);
+          // Apply pagination
+          const startIndex = (page - 1) * limit;
+          const endIndex = startIndex + limit;
+          const paginatedResults = geoapifyResults.slice(startIndex, endIndex);
+          
+          console.log(`[searchAttractions] ✅ Using Geoapify results (page ${page}, showing ${paginatedResults.length} items)`);
           return {
-            results: geoapifyResults,
+            results: paginatedResults,
             total: geoapifyResults.length,
+            page: page,
+            limit: limit,
+            hasMore: endIndex < geoapifyResults.length,
           };
         } else {
           console.log(`[searchAttractions] ⚠️ Geoapify returned 0 results, trying OpenStreetMap`);
@@ -794,19 +1096,39 @@ export const searchAttractions = action({
     // Fallback to OpenStreetMap
     try {
       console.log(`[searchAttractions] Searching OpenStreetMap for: ${args.location} (attraction)`);
-      const osmResults = await searchOpenStreetMapPlaces(args.location, 'attraction');
+      const osmResults = await searchOpenStreetMapPlaces(args.location, 'attraction', limit);
+      
+      // Apply pagination
+      const startIndex = (page - 1) * limit;
+      const endIndex = startIndex + limit;
+      const paginatedResults = osmResults.slice(startIndex, endIndex);
       
       return {
-        results: osmResults,
+        results: paginatedResults,
         total: osmResults.length,
+        page: page,
+        limit: limit,
+        hasMore: endIndex < osmResults.length,
       };
     } catch (osmError: any) {
       console.error("OpenStreetMap failed, using mock data:", osmError.message);
       // Final fallback to mock data
       try {
-        return await ctx.runAction(api.api.getMockAttractions, {
+        const mockResults = await ctx.runAction(api.api.getMockAttractions, {
           city: args.location,
         });
+        // Apply pagination to mock data
+        const startIndex = (page - 1) * limit;
+        const endIndex = startIndex + limit;
+        const paginatedResults = mockResults.slice(startIndex, endIndex);
+        
+        return {
+          results: paginatedResults,
+          total: mockResults.length,
+          page: page,
+          limit: limit,
+          hasMore: endIndex < mockResults.length,
+        };
       } catch (fallbackError) {
         throw new Error("Failed to fetch attraction data");
       }
@@ -818,26 +1140,38 @@ export const searchAttractions = action({
 export const searchRestaurants = action({
   args: {
     location: v.string(),
+    page: v.optional(v.number()), // Pagination: page number (1-based)
+    limit: v.optional(v.number()), // Pagination: items per page (default 6 per region)
   },
   handler: async (ctx, args) => {
     const GEOAPIFY_API_KEY = process.env.GEOAPIFY_API_KEY || 'eb78ec7a127445c0a25ea8b5e856442a';
+    const limit = args.limit || 6; // Default to 6 items per region
+    const page = args.page || 1; // Default to page 1
     
-    console.log(`[searchRestaurants] Location: ${args.location}`);
+    console.log(`[searchRestaurants] Location: ${args.location}, Page: ${page}, Limit: ${limit}`);
     console.log(`[searchRestaurants] API Key exists: ${!!GEOAPIFY_API_KEY}`);
     
     // Try Geoapify first (has better data)
     if (GEOAPIFY_API_KEY) {
       try {
         console.log(`[searchRestaurants] Trying Geoapify...`);
-        const geoapifyResults = await searchGeoapifyPlaces(args.location, 'restaurant', GEOAPIFY_API_KEY);
+        const geoapifyResults = await searchGeoapifyPlaces(args.location, 'restaurant', GEOAPIFY_API_KEY, limit);
         
         console.log(`[searchRestaurants] Geoapify returned ${geoapifyResults.length} results`);
         
         if (geoapifyResults.length > 0) {
-          console.log(`[searchRestaurants] ✅ Using Geoapify results`);
+          // Apply pagination
+          const startIndex = (page - 1) * limit;
+          const endIndex = startIndex + limit;
+          const paginatedResults = geoapifyResults.slice(startIndex, endIndex);
+          
+          console.log(`[searchRestaurants] ✅ Using Geoapify results (page ${page}, showing ${paginatedResults.length} items)`);
           return {
-            results: geoapifyResults,
+            results: paginatedResults,
             total: geoapifyResults.length,
+            page: page,
+            limit: limit,
+            hasMore: endIndex < geoapifyResults.length,
           };
         } else {
           console.log(`[searchRestaurants] ⚠️ Geoapify returned 0 results, trying OpenStreetMap`);
@@ -853,19 +1187,39 @@ export const searchRestaurants = action({
     // Fallback to OpenStreetMap
     try {
       console.log(`[searchRestaurants] Searching OpenStreetMap for: ${args.location} (restaurant)`);
-      const osmResults = await searchOpenStreetMapPlaces(args.location, 'restaurant');
+      const osmResults = await searchOpenStreetMapPlaces(args.location, 'restaurant', limit);
+      
+      // Apply pagination
+      const startIndex = (page - 1) * limit;
+      const endIndex = startIndex + limit;
+      const paginatedResults = osmResults.slice(startIndex, endIndex);
       
       return {
-        results: osmResults,
+        results: paginatedResults,
         total: osmResults.length,
+        page: page,
+        limit: limit,
+        hasMore: endIndex < osmResults.length,
       };
     } catch (osmError: any) {
       console.error("OpenStreetMap failed, using mock data:", osmError.message);
       // Final fallback to mock data
       try {
-        return await ctx.runAction(api.api.getMockRestaurants, {
+        const mockResults = await ctx.runAction(api.api.getMockRestaurants, {
           city: args.location,
         });
+        // Apply pagination to mock data
+        const startIndex = (page - 1) * limit;
+        const endIndex = startIndex + limit;
+        const paginatedResults = mockResults.slice(startIndex, endIndex);
+        
+        return {
+          results: paginatedResults,
+          total: mockResults.length,
+          page: page,
+          limit: limit,
+          hasMore: endIndex < mockResults.length,
+        };
       } catch (fallbackError) {
         throw new Error("Failed to fetch restaurant data");
       }
@@ -906,6 +1260,8 @@ export const getMockHotels = action({
     city: v.string(),
   },
   handler: async (ctx, args) => {
+    const WIKIPEDIA_ACCESS_TOKEN = process.env.WIKIPEDIA_ACCESS_TOKEN;
+    
     const mockHotels = [
       {
         id: "1",
@@ -913,7 +1269,7 @@ export const getMockHotels = action({
         location: "Đà Nẵng",
         price: 2500000,
         rating: 4.5,
-        image: "https://example.com/hotel1.jpg",
+        image: "", // Will be set from Wikipedia
         description: "Khách sạn 5 sao với view biển tuyệt đẹp",
         category: "beach",
         tags: ["beach", "luxury"],
@@ -927,7 +1283,7 @@ export const getMockHotels = action({
         location: "Đà Nẵng",
         price: 1800000,
         rating: 4.3,
-        image: "https://example.com/hotel2.jpg",
+        image: "", // Will be set from Wikipedia
         description: "Khách sạn 4 sao gần trung tâm thành phố",
         category: "city",
         tags: ["city", "urban"],
@@ -941,7 +1297,7 @@ export const getMockHotels = action({
         location: "Đà Nẵng",
         price: 3200000,
         rating: 4.7,
-        image: "https://example.com/hotel3.jpg",
+        image: "", // Will be set from Wikipedia
         description: "Khách sạn 5 sao sang trọng với dịch vụ cao cấp",
         category: "luxury",
         tags: ["city", "luxury"],
@@ -951,9 +1307,59 @@ export const getMockHotels = action({
       },
     ];
 
-    return mockHotels.filter(hotel => 
+    const filteredHotels = mockHotels.filter(hotel => 
       hotel.location.toLowerCase().includes(args.city.toLowerCase())
     );
+    
+    // Try to get Wikipedia images for each hotel
+    if (WIKIPEDIA_ACCESS_TOKEN) {
+      const hotelsWithImages = await Promise.all(filteredHotels.map(async (hotel) => {
+        try {
+          // Try to get Wikipedia image
+          const cityNameMap: Record<string, string> = {
+            'Đà Nẵng': 'Danang',
+            'Phú Quốc': 'Phu Quoc',
+            'Hạ Long': 'Ha Long',
+            'Hội An': 'Hoi An',
+            'Sapa': 'Sa Pa',
+            'Nha Trang': 'Nha Trang',
+          };
+          
+          const englishLocation = cityNameMap[hotel.location] || hotel.location;
+          const searchVariations = [
+            `${hotel.name.replace('Đà Nẵng', 'Danang')}`,
+            `${hotel.name.replace('Đà Nẵng', 'Da Nang')}`,
+            `InterContinental ${englishLocation}`,
+            `Novotel ${englishLocation}`,
+            `Hyatt Regency ${englishLocation}`,
+          ];
+          
+          for (const searchTerm of searchVariations) {
+            const wikiImage = await getWikipediaImage(searchTerm, WIKIPEDIA_ACCESS_TOKEN);
+            if (wikiImage) {
+              console.log(`[getMockHotels] ✅ Found Wikipedia image for ${hotel.name}`);
+              return { ...hotel, image: wikiImage };
+            }
+          }
+        } catch (error) {
+          console.log(`[getMockHotels] ⚠️ Wikipedia failed for ${hotel.name}`);
+        }
+        
+        // Fallback to Unsplash
+        return { 
+          ...hotel, 
+          image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800&q=80&auto=format&fit=crop" 
+        };
+      }));
+      
+      return hotelsWithImages;
+    }
+    
+    // Fallback without Wikipedia
+    return filteredHotels.map(hotel => ({
+      ...hotel,
+      image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800&q=80&auto=format&fit=crop"
+    }));
   },
 });
 
@@ -962,6 +1368,8 @@ export const getMockAttractions = action({
     city: v.string(),
   },
   handler: async (ctx, args) => {
+    const WIKIPEDIA_ACCESS_TOKEN = process.env.WIKIPEDIA_ACCESS_TOKEN;
+    
     const mockAttractions = [
       {
         id: "1",
@@ -969,7 +1377,7 @@ export const getMockAttractions = action({
         location: "Đà Nẵng",
         price: 800000,
         rating: 4.8,
-        image: "https://example.com/banahills.jpg",
+        image: "", // Will be set from Wikipedia
         description: "Khu du lịch trên núi với cầu Vàng nổi tiếng",
         category: "attraction",
         tags: ["adventure", "nature", "city"],
@@ -982,7 +1390,7 @@ export const getMockAttractions = action({
         location: "Đà Nẵng",
         price: 0,
         rating: 4.4,
-        image: "https://example.com/chualinhung.jpg",
+        image: "", // Will be set from Wikipedia
         description: "Chùa cổ với tượng Phật Quan Âm cao nhất Việt Nam",
         category: "temple",
         tags: ["culture", "historical"],
@@ -995,7 +1403,7 @@ export const getMockAttractions = action({
         location: "Đà Nẵng",
         price: 0,
         rating: 4.6,
-        image: "https://example.com/mykhebeach.jpg",
+        image: "", // Will be set from Wikipedia
         description: "Bãi biển đẹp nhất thế giới với cát trắng mịn",
         category: "beach",
         tags: ["beach", "nature"],
@@ -1004,9 +1412,38 @@ export const getMockAttractions = action({
       },
     ];
 
-    return mockAttractions.filter(attraction => 
+    const filteredAttractions = mockAttractions.filter(attraction => 
       attraction.location.toLowerCase().includes(args.city.toLowerCase())
     );
+    
+    // Try to get Wikipedia images for each attraction
+    if (WIKIPEDIA_ACCESS_TOKEN) {
+      const attractionsWithImages = await Promise.all(filteredAttractions.map(async (attraction) => {
+        try {
+          const wikiImage = await getWikipediaImage(attraction.name, WIKIPEDIA_ACCESS_TOKEN);
+          if (wikiImage) {
+            console.log(`[getMockAttractions] ✅ Found Wikipedia image for ${attraction.name}`);
+            return { ...attraction, image: wikiImage };
+          }
+        } catch (error) {
+          console.log(`[getMockAttractions] ⚠️ Wikipedia failed for ${attraction.name}`);
+        }
+        
+        // Fallback to Unsplash
+        return { 
+          ...attraction, 
+          image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop" 
+        };
+      }));
+      
+      return attractionsWithImages;
+    }
+    
+    // Fallback without Wikipedia
+    return filteredAttractions.map(attraction => ({
+      ...attraction,
+      image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop"
+    }));
   },
 });
 
@@ -1022,7 +1459,7 @@ export const getMockRestaurants = action({
         location: "Đà Nẵng",
         price: 500000,
         rating: 4.3,
-        image: "https://example.com/seafood.jpg",
+        image: "https://images.unsplash.com/photo-1559339352-11d035aa65de?w=800&q=80&auto=format&fit=crop",
         description: "Hải sản tươi ngon với view biển",
         category: "seafood",
         tags: ["food", "beach"],
@@ -1035,7 +1472,7 @@ export const getMockRestaurants = action({
         location: "Đà Nẵng",
         price: 80000,
         rating: 4.5,
-        image: "https://example.com/bunbo.jpg",
+        image: "https://images.unsplash.com/photo-1559339352-11d035aa65de?w=800&q=80&auto=format&fit=crop",
         description: "Bún bò Huế đặc sản miền Trung",
         category: "vietnamese",
         tags: ["food", "culture"],
@@ -1048,7 +1485,7 @@ export const getMockRestaurants = action({
         location: "Đà Nẵng",
         price: 1200000,
         rating: 4.7,
-        image: "https://example.com/sky36.jpg",
+        image: "https://images.unsplash.com/photo-1559339352-11d035aa65de?w=800&q=80&auto=format&fit=crop",
         description: "Nhà hàng trên cao với view toàn thành phố",
         category: "fine-dining",
         tags: ["food", "city"],
@@ -1074,18 +1511,30 @@ export const unifiedSearch = action({
       interests: v.optional(v.array(v.string())),
       destination: v.optional(v.string()),
     })),
+    page: v.optional(v.number()), // Pagination: page number (1-based)
+    limit: v.optional(v.number()), // Pagination: items per page per region (default 6)
   },
   handler: async (ctx, args) => {
+    console.log(`\n[unifiedSearch] ==========================================`);
+    console.log(`[unifiedSearch] 🔍 NEW SEARCH REQUEST`);
+    console.log(`[unifiedSearch] Query: "${args.query || ""}"`);
+    console.log(`[unifiedSearch] Page: ${args.page || 1}, Limit: ${args.limit || 6}`);
+    console.log(`[unifiedSearch] Filters:`, JSON.stringify(args.filters || {}, null, 2));
+    console.log(`[unifiedSearch] ==========================================\n`);
+    
     const filters = args.filters || {
       budget: undefined,
       duration: undefined,
       interests: undefined,
       destination: undefined,
     };
+    
+    const page = args.page || 1; // Default to page 1
+    const limit = args.limit || 6; // Default to 6 items per region
 
     // If query is empty but has interests, use a default query for category-based search
     // This allows searching by category/filter only
-    let searchQuery = args.query.trim();
+    let searchQuery = (args.query || "").trim();
     
     // If no query but has filters, use default location
     if (!searchQuery && filters.interests && filters.interests.length > 0) {
@@ -1115,146 +1564,154 @@ export const unifiedSearch = action({
     });
 
     if (cacheResult.cached && cacheResult.results) {
-      console.log("Cache hit for query:", searchQuery);
-      return {
-        results: cacheResult.results,
-        fromCache: true,
-      };
+      const SERPAPI_KEY = process.env.SERPAPI_KEY;
+
+      // Invalidate cache if it contains obvious mock/fallback images (so we can refresh with SerpAPI)
+      const hasMockImages = cacheResult.results.some((item: any) =>
+        item.image && typeof item.image === "string" && item.image.includes("example.com")
+      );
+      const hasFallbackUnsplash = cacheResult.results.some((item: any) =>
+        item.image &&
+        typeof item.image === "string" &&
+        (item.image.includes("source.unsplash.com") ||
+          item.image.includes("images.unsplash.com/photo-1566073771259") ||
+          item.image.includes("images.unsplash.com/photo-1559339352") ||
+          item.image.includes("vietnam-travel"))
+      );
+      const missingReviewsEverywhere = cacheResult.results.every(
+        (item: any) => item.reviews === undefined || item.reviews === null
+      );
+      
+      if (hasMockImages || (SERPAPI_KEY && (hasFallbackUnsplash || missingReviewsEverywhere))) {
+        console.log(
+          "[unifiedSearch] Cache hit but looks stale (fallback images / no reviews). Fetching fresh SerpAPI results."
+        );
+        // Don't use cache, continue to fetch fresh data
+      } else {
+        console.log("Cache hit for query:", searchQuery);
+        // Apply pagination to cached results
+        const totalCached = cacheResult.results.length;
+        const startIndex = (page - 1) * limit;
+        const endIndex = startIndex + limit;
+        const paginatedResults = cacheResult.results.slice(startIndex, endIndex);
+        
+        return {
+          results: paginatedResults,
+          total: totalCached,
+          page: page,
+          limit: limit,
+          hasMore: endIndex < totalCached,
+          fromCache: true,
+        };
+      }
     }
 
     console.log("Cache miss for query:", searchQuery, "- Fetching from APIs");
 
-      // Step 2: Cache miss - Call all APIs in parallel
+      // Step 2: Cache miss - SerpAPI ONLY
       const allResults: any[] = [];
+      const SERPAPI_KEY = process.env.SERPAPI_KEY;
 
-      try {
-        // Search hotels (Amadeus API or mock)
-        try {
-          console.log(`Searching hotels for: ${searchQuery}`);
-          // Try to get real hotels from Amadeus API
-          const hotels = await ctx.runAction(api.api.searchHotels, {
-            cityName: searchQuery,
-            // Optional: can add dates if needed
-            // checkInDate: new Date().toISOString().split('T')[0],
-            // checkOutDate: new Date(Date.now() + 86400000).toISOString().split('T')[0], // +1 day
-            // adults: 2,
-          });
-          
-          hotels.forEach((hotel: any) => {
-            allResults.push({
-              id: hotel.id,
-              name: hotel.name,
-              type: "hotel",
-              location: hotel.location,
-              price: hotel.price || 0,
-              rating: hotel.rating || 0,
-              image: hotel.image || "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=400",
-              description: hotel.description || "",
-              category: hotel.category || "hotel",
-              tags: hotel.tags || [],
-              address: hotel.address,
-              coordinates: hotel.coordinates,
-            });
-          });
-          console.log(`Added ${hotels.length} hotels from Amadeus API`);
-        } catch (error: any) {
-          console.error("Error searching hotels:", error.message || error);
-          // Continue with other APIs even if hotels fail
-        }
+      if (!SERPAPI_KEY) {
+        console.log("[unifiedSearch] ❌ Missing SERPAPI_KEY. SerpAPI-only mode requires this key.");
+        return {
+          results: [],
+          fromCache: false,
+          page,
+          limit,
+          total: 0,
+          hasMore: false,
+        };
+      }
 
-        // Search flights (Amadeus API or mock)
-        // Note: Flights require origin/destination, so we'll skip for general search
-        // In a real implementation, you might want to search flights separately
+      // helper: stable-ish id
+      const makeId = (type: string, title: string, address?: string) => {
+        const raw = `${type}:${title}:${address || ""}`;
+        const hash = raw.split("").reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+        return `${type}_${hash}`;
+      };
 
-        // Search attractions (Foursquare API or mock)
-        try {
-          const attractionsResult = await ctx.runAction(api.api.searchAttractions, {
-            location: searchQuery,
-          });
-          const attractions = attractionsResult.results || [];
-          attractions.forEach((attraction: any) => {
-            // Infer tags from category and description
-            const category = (attraction.category || "").toLowerCase();
-            const description = (attraction.description || "").toLowerCase();
-            const inferredTags: string[] = [];
-            
-            if (category.includes("beach") || description.includes("biển") || description.includes("beach")) {
-              inferredTags.push("beach", "nature");
-            }
-            if (category.includes("temple") || category.includes("museum") || description.includes("chùa") || description.includes("temple")) {
-              inferredTags.push("culture");
-            }
-            if (category.includes("adventure") || description.includes("phiêu lưu") || description.includes("adventure")) {
-              inferredTags.push("adventure");
-            }
-            if (category.includes("park") || category.includes("garden") || description.includes("park") || description.includes("thiên nhiên")) {
-              inferredTags.push("nature");
-            }
-            if (category.includes("city") || description.includes("thành phố")) {
-              inferredTags.push("city");
-            }
-            
-            allResults.push({
-              id: attraction.id,
-              name: attraction.name,
-              type: "attraction",
-              location: attraction.location,
-              price: attraction.price || 0,
-              rating: attraction.rating || 0,
-              image: attraction.image || "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400",
-              description: attraction.description || "",
-              category: attraction.category || "attraction", // Add category
-              tags: attraction.tags || inferredTags, // Use provided tags or inferred tags
-            });
-          });
-        } catch (error) {
-          console.error("Error searching attractions:", error);
-        }
+      const pickImage = async (title: string, location: string, place: any) => {
+        const photo = place?.photos?.[0];
+        const img =
+          photo?.image ||
+          (typeof photo === "string" ? photo : null) ||
+          place?.thumbnail ||
+          null;
+        if (img && typeof img === "string" && img.startsWith("http")) return img;
+        const fallback = await getSerpApiImage(title, location, SERPAPI_KEY);
+        if (fallback) return fallback;
+        const placeHash = title.split("").reduce((acc: number, c: string) => acc + c.charCodeAt(0), 0);
+        return `https://source.unsplash.com/800x600/?vietnam-travel&sig=${placeHash}`;
+      };
 
-        // Search restaurants (Foursquare API or mock)
-        try {
-          const restaurantsResult = await ctx.runAction(api.api.searchRestaurants, {
-            location: searchQuery,
-          });
-          const restaurants = restaurantsResult.results || [];
-          restaurants.forEach((restaurant: any) => {
-            // All restaurants should match "food" interest
-            const inferredTags = ["food"];
-            const category = (restaurant.category || "").toLowerCase();
-            const description = (restaurant.description || "").toLowerCase();
-            
-            if (category.includes("seafood") || description.includes("hải sản") || description.includes("seafood")) {
-              inferredTags.push("beach");
-            }
-            if (category.includes("vietnamese") || description.includes("việt nam")) {
-              inferredTags.push("culture");
-            }
-            if (description.includes("thành phố") || description.includes("city")) {
-              inferredTags.push("city");
-            }
-            
-            allResults.push({
-              id: restaurant.id,
-              name: restaurant.name,
-              type: "restaurant",
-              location: restaurant.location,
-              price: restaurant.price || 0,
-              rating: restaurant.rating || 0,
-              image: restaurant.image || "https://images.unsplash.com/photo-1559339352-11d035aa65de?w=400",
-              description: restaurant.description || "",
-              category: restaurant.category || "restaurant", // Add category
-              tags: restaurant.tags || inferredTags, // Use provided tags or inferred tags
-            });
-          });
-        } catch (error) {
-          console.error("Error searching restaurants:", error);
-        }
+      const mapPlace = async (place: any, type: "hotel" | "attraction" | "restaurant") => {
+        const title = place?.title || place?.name || "Unknown";
+        const address = place?.address || place?.location || searchQuery;
+        const rating = typeof place?.rating === "number" ? place.rating : Number(place?.rating) || 0;
+        const reviews = typeof place?.reviews === "number" ? place.reviews : Number(place?.reviews) || undefined;
+        const image = await pickImage(title, searchQuery, place);
+
+        const tags =
+          type === "restaurant"
+            ? ["food"]
+            : type === "hotel"
+              ? []
+              : []; // attractions: keep empty, filters can rely on type/category
+
+        return {
+          id: place?.place_id || place?.cid || makeId(type, title, address),
+          name: title,
+          type,
+          location: address,
+          price: 0,
+          rating,
+          reviews,
+          image,
+          description: place?.description || "",
+          category: type,
+          tags,
+          metadata: {
+            place_id: place?.place_id,
+            cid: place?.cid,
+            gps_coordinates: place?.gps_coordinates,
+            website: place?.website,
+            phone: place?.phone,
+            hours: place?.hours,
+            type: place?.type,
+            price_text: place?.price,
+          },
+        };
+      };
+
+      // 3 paid calls max per search (maps search). Images fallback uses google_images only when needed.
+      const [hotelPlaces, attractionPlaces, restaurantPlaces] = await Promise.all([
+        serpApiMapsSearch(`hotels in ${searchQuery}`, SERPAPI_KEY),
+        serpApiMapsSearch(`tourist attractions in ${searchQuery}`, SERPAPI_KEY),
+        serpApiMapsSearch(`restaurants in ${searchQuery}`, SERPAPI_KEY),
+      ]);
+
+      for (const p of hotelPlaces.slice(0, limit)) allResults.push(await mapPlace(p, "hotel"));
+      for (const p of attractionPlaces.slice(0, limit)) allResults.push(await mapPlace(p, "attraction"));
+      for (const p of restaurantPlaces.slice(0, limit)) allResults.push(await mapPlace(p, "restaurant"));
+
+      console.log(`[unifiedSearch] ✅ SerpAPI-only results: hotels=${hotelPlaces.length}, attractions=${attractionPlaces.length}, restaurants=${restaurantPlaces.length}`);
 
         // Step 2.5: Filter results based on interests/category
         let filteredResults = allResults;
         
-        console.log(`Total results before filtering: ${allResults.length}`);
-        console.log(`Filters applied:`, filters);
+        console.log(`\n[unifiedSearch] 📊 TOTAL RESULTS BEFORE FILTERING: ${allResults.length}`);
+        console.log(`[unifiedSearch] Results breakdown:`);
+        const resultsByType = allResults.reduce((acc: any, r: any) => {
+          acc[r.type] = (acc[r.type] || 0) + 1;
+          return acc;
+        }, {});
+        console.log(`[unifiedSearch]`, resultsByType);
+        console.log(`[unifiedSearch] Sample results (first 3):`);
+        allResults.slice(0, 3).forEach((r: any, i: number) => {
+          console.log(`[unifiedSearch]   ${i + 1}. ${r.name} (${r.type}) - Image: ${r.image?.substring(0, 80) || 'NO IMAGE'}`);
+        });
+        console.log(`[unifiedSearch] Filters applied:`, filters);
         
         if (filters.interests && filters.interests.length > 0) {
           console.log(`Filtering by interests:`, filters.interests);
@@ -1379,28 +1836,68 @@ export const unifiedSearch = action({
       // Weather is fetched separately in item details, not in search results
       // But we could include weather summary if needed
 
-      // Step 3: Save to cache (save filtered results)
-      if (filteredResults.length > 0) {
+      // Step 3: Apply pagination to filtered results
+      const totalFiltered = filteredResults.length;
+      const startIndex = (page - 1) * limit;
+      const endIndex = startIndex + limit;
+      const paginatedResults = filteredResults.slice(startIndex, endIndex);
+      
+      console.log(`\n[unifiedSearch] 📄 PAGINATION:`);
+      console.log(`[unifiedSearch] Filtered results: ${filteredResults.length}`);
+      console.log(`[unifiedSearch] Page ${page}, Limit ${limit}`);
+      console.log(`[unifiedSearch] Returning ${paginatedResults.length} results`);
+      console.log(`[unifiedSearch] Has more: ${filteredResults.length > page * limit}`);
+      console.log(`[unifiedSearch] Final results with images:`);
+      paginatedResults.forEach((r: any, i: number) => {
+        console.log(`[unifiedSearch]   ${i + 1}. ${r.name} (${r.type})`);
+        console.log(`[unifiedSearch]      Location: ${r.location}`);
+        console.log(`[unifiedSearch]      Image: ${r.image?.substring(0, 100) || 'NO IMAGE'}`);
+        console.log(`[unifiedSearch]      Image valid: ${r.image && r.image.startsWith('http') && !r.image.includes('example.com')}`);
+      });
+      console.log(`[unifiedSearch] ==========================================\n`);
+      
+      console.log(`[unifiedSearch] Pagination: page=${page}, limit=${limit}, total=${totalFiltered}, showing ${paginatedResults.length} items`);
+
+      // Step 4: Save to cache (strip to schema)
+      const resultsToCache = filteredResults.map((item: any) => ({
+        id: String(item.id),
+        name: String(item.name),
+        type: String(item.type),
+        location: String(item.location || ""),
+        price: Number(item.price || 0),
+        rating: Number(item.rating || 0),
+        reviews: typeof item.reviews === "number" ? item.reviews : undefined,
+        image: String(item.image || ""),
+        description: String(item.description || ""),
+        category: item.category ? String(item.category) : undefined,
+        tags: Array.isArray(item.tags) ? item.tags : undefined,
+        metadata: item.metadata,
+      }));
+
+      // Only save if no obvious mock images
+      const hasMockImages = resultsToCache.some((item: any) =>
+        item.image && typeof item.image === "string" && item.image.includes("example.com")
+      );
+      if (resultsToCache.length > 0 && !hasMockImages) {
         try {
           await ctx.runMutation(api.searchCache.saveSearchCache, {
             query: searchQuery,
             filters,
-            results: filteredResults,
+            results: resultsToCache,
           });
-          console.log("Saved search results to cache");
-        } catch (error) {
-          console.error("Error saving to cache:", error);
-          // Don't fail the search if cache save fails
+          console.log(`[unifiedSearch] 💾 Saved ${resultsToCache.length} results to cache`);
+        } catch (error: any) {
+          console.error("[unifiedSearch] ❌ Error saving to cache:", error.message || error);
         }
       }
 
       return {
-        results: filteredResults,
+        results: paginatedResults,
         fromCache: false,
+        page: page,
+        limit: limit,
+        total: totalFiltered,
+        hasMore: endIndex < totalFiltered,
       };
-    } catch (error) {
-      console.error("Error in unified search:", error);
-      throw new Error("Failed to perform search");
-    }
   },
 });
