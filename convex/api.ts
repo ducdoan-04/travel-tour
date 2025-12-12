@@ -1528,6 +1528,12 @@ export const unifiedSearch = action({
       interests: v.optional(v.array(v.string())),
       destination: v.optional(v.string()),
     })),
+    // Optional flight search params (Amadeus)
+    origin: v.optional(v.string()),
+    destination: v.optional(v.string()),
+    departureDate: v.optional(v.string()),
+    returnDate: v.optional(v.string()),
+    adults: v.optional(v.number()),
     page: v.optional(v.number()), // Pagination: page number (1-based)
     limit: v.optional(v.number()), // Pagination: items per page per region (default 6)
   },
@@ -1584,7 +1590,7 @@ export const unifiedSearch = action({
       const SERPAPI_KEY = process.env.SERPAPI_KEY;
 
       // Invalidate cache if it contains obvious mock/fallback images (so we can refresh with SerpAPI)
-      const hasMockImages = cacheResult.results.some((item: any) =>
+      const hasMockImages = cacheResult.results.some((item: any) => 
         item.image && typeof item.image === "string" && item.image.includes("example.com")
       );
       const hasFallbackUnsplash = cacheResult.results.some((item: any) =>
@@ -1625,21 +1631,11 @@ export const unifiedSearch = action({
 
     console.log("Cache miss for query:", searchQuery, "- Fetching from APIs");
 
-      // Step 2: Cache miss - SerpAPI ONLY
+      // Step 2: Cache miss - HYBRID
+      // - Hotels/Flights: Amadeus (for pricing)
+      // - Attractions/Restaurants + images/ratings: SerpAPI (if configured)
       const allResults: any[] = [];
       const SERPAPI_KEY = process.env.SERPAPI_KEY;
-
-      if (!SERPAPI_KEY) {
-        console.log("[unifiedSearch] ❌ Missing SERPAPI_KEY. SerpAPI-only mode requires this key.");
-        return {
-          results: [],
-          fromCache: false,
-          page,
-          limit,
-          total: 0,
-          hasMore: false,
-        };
-      }
 
       // helper: stable-ish id
       const makeId = (type: string, title: string, address?: string) => {
@@ -1656,8 +1652,10 @@ export const unifiedSearch = action({
           place?.thumbnail ||
           null;
         if (img && typeof img === "string" && img.startsWith("http")) return upgradeGoogleHostedImageUrl(img);
-        const fallback = await getSerpApiImage(title, location, SERPAPI_KEY);
-        if (fallback) return upgradeGoogleHostedImageUrl(fallback);
+        if (SERPAPI_KEY) {
+          const fallback = await getSerpApiImage(title, location, SERPAPI_KEY);
+          if (fallback) return upgradeGoogleHostedImageUrl(fallback);
+        }
         const placeHash = title.split("").reduce((acc: number, c: string) => acc + c.charCodeAt(0), 0);
         return `https://source.unsplash.com/800x600/?vietnam-travel&sig=${placeHash}`;
       };
@@ -1701,18 +1699,111 @@ export const unifiedSearch = action({
         };
       };
 
-      // 3 paid calls max per search (maps search). Images fallback uses google_images only when needed.
-      const [hotelPlaces, attractionPlaces, restaurantPlaces] = await Promise.all([
-        serpApiMapsSearch(`hotels in ${searchQuery}`, SERPAPI_KEY),
-        serpApiMapsSearch(`tourist attractions in ${searchQuery}`, SERPAPI_KEY),
-        serpApiMapsSearch(`restaurants in ${searchQuery}`, SERPAPI_KEY),
-      ]);
+      // Hotels (Amadeus) - ensure hotel has price
+      try {
+        const hotels = await ctx.runAction(api.api.searchHotels, {
+          cityName: searchQuery,
+        });
 
-      for (const p of hotelPlaces.slice(0, limit)) allResults.push(await mapPlace(p, "hotel"));
-      for (const p of attractionPlaces.slice(0, limit)) allResults.push(await mapPlace(p, "attraction"));
-      for (const p of restaurantPlaces.slice(0, limit)) allResults.push(await mapPlace(p, "restaurant"));
+        for (const hotel of (hotels || []).slice(0, limit)) {
+          const hotelName = hotel.name || "Hotel";
+          const hotelLocation = hotel.location || searchQuery;
+          let hotelImage: string = hotel.image;
+          let serpDetails: any = null;
 
-      console.log(`[unifiedSearch] ✅ SerpAPI-only results: hotels=${hotelPlaces.length}, attractions=${attractionPlaces.length}, restaurants=${restaurantPlaces.length}`);
+          if ((!hotelImage || !hotelImage.startsWith?.("http") || hotelImage.includes("example.com")) && SERPAPI_KEY) {
+            // Try Maps details (rating/photos) then fallback to Images
+            serpDetails = await getSerpApiPlaceDetails(hotelName, hotelLocation, SERPAPI_KEY);
+            hotelImage = await pickImage(hotelName, hotelLocation, serpDetails || {});
+          }
+
+          if (!hotelImage || typeof hotelImage !== "string" || !hotelImage.startsWith("http")) {
+            hotelImage = `https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1200&q=80&auto=format&fit=crop`;
+          }
+
+          allResults.push({
+            id: String(hotel.id),
+            name: hotelName,
+            type: "hotel",
+            location: hotel.address || hotel.location || hotelLocation,
+            price: Number(hotel.price || 0),
+            currency: "VND",
+            rating: Number(serpDetails?.rating || hotel.rating || 0),
+            reviews: typeof serpDetails?.reviews === "number" ? serpDetails.reviews : undefined,
+            image: hotelImage,
+            description: serpDetails?.description || hotel.description || "",
+            category: "hotel",
+            tags: hotel.tags || [],
+            metadata: serpDetails ? { ...serpDetails } : hotel.metadata,
+          });
+        }
+      } catch (error: any) {
+        console.log("[unifiedSearch] ⚠️ Hotel (Amadeus) error:", error?.message || error);
+      }
+
+      // Attractions/Restaurants (SerpAPI) - optional if key exists
+      if (SERPAPI_KEY) {
+        const [attractionPlaces, restaurantPlaces] = await Promise.all([
+          serpApiMapsSearch(`tourist attractions in ${searchQuery}`, SERPAPI_KEY),
+          serpApiMapsSearch(`restaurants in ${searchQuery}`, SERPAPI_KEY),
+        ]);
+
+        for (const p of attractionPlaces.slice(0, limit)) allResults.push(await mapPlace(p, "attraction"));
+        for (const p of restaurantPlaces.slice(0, limit)) allResults.push(await mapPlace(p, "restaurant"));
+      } else {
+        console.log("[unifiedSearch] ⚠️ SERPAPI_KEY missing - skipping attractions/restaurants enrichment");
+      }
+
+      // Flights (Amadeus) - only when origin/destination/date provided
+      const origin = (args.origin || "").trim();
+      const destination = (args.destination || "").trim();
+      const departureDate = (args.departureDate || "").trim();
+      const adults = args.adults || 1;
+
+      if (origin && destination && departureDate) {
+        try {
+          const flightData: any = await ctx.runAction(api.api.searchFlights, {
+            origin,
+            destination,
+            departureDate,
+            adults,
+          });
+
+          const offers = flightData?.data || [];
+          const carriers = flightData?.dictionaries?.carriers || {};
+          const flightImage = "https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=1200&q=80&auto=format&fit=crop";
+
+          for (const offer of offers.slice(0, limit)) {
+            const itin = offer?.itineraries?.[0];
+            const segments = itin?.segments || [];
+            const firstSeg = segments?.[0];
+            const lastSeg = segments?.[segments.length - 1];
+            const carrierCode = firstSeg?.carrierCode || firstSeg?.operating?.carrierCode || "XX";
+            const airlineName = carriers[carrierCode] || carrierCode;
+            const totalPrice = Number(offer?.price?.total || 0);
+            const currency = offer?.price?.currency || "USD";
+            const duration = itin?.duration || "";
+            const stops = Math.max(0, segments.length - 1);
+
+            allResults.push({
+              id: String(offer.id || `flight_${carrierCode}_${totalPrice}`),
+              name: `${airlineName} • ${origin} → ${destination}`,
+              type: "flight",
+              location: `${origin} → ${destination}`,
+              price: totalPrice,
+              currency,
+              rating: 0,
+              image: flightImage,
+              description: `Khởi hành: ${firstSeg?.departure?.at || ""} • Đến: ${lastSeg?.arrival?.at || ""} • Thời lượng: ${duration} • Dừng: ${stops}`,
+              category: "flight",
+              tags: [],
+              metadata: { offer },
+            });
+          }
+        } catch (error: any) {
+          console.log("[unifiedSearch] ⚠️ Flights (Amadeus) error:", error?.message || error);
+        }
+      }
 
         // Step 2.5: Filter results based on interests/category
         let filteredResults = allResults;

@@ -836,6 +836,12 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                           duration: undefined,
                           destination: searchQueryText,
                         },
+                        // Include flights if user provided from/to/date
+                        origin: fromLocation && toLocation ? fromLocation : undefined,
+                        destination: fromLocation && toLocation ? toLocation : undefined,
+                        departureDate: fromLocation && toLocation && departureDate ? departureDate : undefined,
+                        returnDate: fromLocation && toLocation && returnDate ? returnDate : undefined,
+                        adults: guests,
                         page: 1,
                         limit: itemsPerPage,
                       });
@@ -1516,7 +1522,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                               )}
                               {item.price > 0 && (
                                 <Text style={styles.searchResultPrice}>
-                                  {item.price.toLocaleString('vi-VN')} VND
+                                  {item.price.toLocaleString('vi-VN')} {item.currency || 'VND'}
                                 </Text>
                               )}
                               <View style={styles.searchResultActions}>

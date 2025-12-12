@@ -60,20 +60,33 @@ export const getItemDetails = action({
           rating: 4.3,
         };
       } else if (args.itemType === "attraction") {
-        // Try to get from Foursquare API or use mock
+        // Use unifiedSearch with SerpAPI (consistent with search results)
         try {
-          const attractionsResult = await ctx.runAction(api.api.searchAttractions, {
-            location: args.location || "Đà Nẵng",
+          const searchResult = await ctx.runAction(api.api.unifiedSearch, {
+            query: args.location || "Đà Nẵng",
+            filters: {},
+            limit: 20, // Get more results to find the matching item
           });
-          const attractions = attractionsResult.results || [];
-          itemData = attractions.find((a: any) => a.id === args.itemId) || attractions[0];
+          const attractions = (searchResult.results || []).filter((r: any) => r.type === "attraction");
+          itemData = attractions.find((a: any) => String(a.id) === String(args.itemId)) || attractions[0];
           
-          // If not found, try to get details by searching again or use mock
+          // If not found, use mock as fallback
           if (!itemData) {
             const mockAttractions = await ctx.runAction(api.api.getMockAttractions, {
               city: args.location || "Đà Nẵng",
             });
-            itemData = mockAttractions.find((a: any) => a.id === args.itemId) || mockAttractions[0];
+            itemData = mockAttractions.find((a: any) => a.id === args.itemId) || mockAttractions[0] || {
+              id: args.itemId,
+              name: "Bà Nà Hills",
+              location: args.location || "Đà Nẵng",
+              price: 0, // Attractions may not have price
+              rating: 4.8,
+              image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800",
+              description: "Khu du lịch trên núi với cầu Vàng nổi tiếng",
+              category: "attraction",
+              duration: "4-6 giờ",
+              openingHours: "07:00 - 22:00",
+            };
           }
         } catch (error) {
           console.error("Error fetching attraction:", error);
@@ -82,13 +95,24 @@ export const getItemDetails = action({
             const mockAttractions = await ctx.runAction(api.api.getMockAttractions, {
               city: args.location || "Đà Nẵng",
             });
-            itemData = mockAttractions.find((a: any) => a.id === args.itemId) || mockAttractions[0];
+            itemData = mockAttractions.find((a: any) => a.id === args.itemId) || mockAttractions[0] || {
+              id: args.itemId,
+              name: "Bà Nà Hills",
+              location: args.location || "Đà Nẵng",
+              price: 0,
+              rating: 4.8,
+              image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800",
+              description: "Khu du lịch trên núi với cầu Vàng nổi tiếng",
+              category: "attraction",
+              duration: "4-6 giờ",
+              openingHours: "07:00 - 22:00",
+            };
           } catch (mockError) {
             itemData = {
               id: args.itemId,
               name: "Bà Nà Hills",
               location: args.location || "Đà Nẵng",
-              price: 800000,
+              price: 0,
               rating: 4.8,
               image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800",
               description: "Khu du lịch trên núi với cầu Vàng nổi tiếng",

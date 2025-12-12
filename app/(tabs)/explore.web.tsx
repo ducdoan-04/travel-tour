@@ -31,6 +31,7 @@ interface SearchResult {
   type: 'destination' | 'hotel' | 'attraction' | 'restaurant' | 'flight' | 'transport';
   location: string;
   price?: number;
+  currency?: string;
   rating: number;
   reviews?: number;
   image: string;
@@ -401,7 +402,7 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
           </Text>
           {item.price && item.price > 0 && (
             <Text style={styles.price}>
-              {item.price.toLocaleString('vi-VN')} VND
+              {item.price.toLocaleString('vi-VN')} {item.currency || 'VND'}
             </Text>
           )}
         </View>

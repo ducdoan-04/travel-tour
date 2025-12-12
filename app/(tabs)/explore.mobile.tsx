@@ -49,6 +49,7 @@ interface SearchResult {
   type: 'destination' | 'hotel' | 'attraction' | 'restaurant' | 'flight' | 'transport';
   location: string;
   price?: number;
+  currency?: string;
   rating: number;
   reviews?: number;
   image: string;
@@ -272,7 +273,7 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
           </View>
           {item.price && (
             <Text style={styles.price}>
-              {item.price.toLocaleString('vi-VN')} VND
+              {item.price.toLocaleString('vi-VN')} {item.currency || 'VND'}
             </Text>
           )}
         </View>

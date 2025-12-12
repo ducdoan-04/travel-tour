@@ -198,6 +198,11 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
         filters: {
           destination: searchQueryText,
         },
+        origin: fromLocation && toLocation ? fromLocation : undefined,
+        destination: fromLocation && toLocation ? toLocation : undefined,
+        departureDate: fromLocation && toLocation && departureDate ? departureDate : undefined,
+        returnDate: fromLocation && toLocation && returnDate ? returnDate : undefined,
+        adults: guests,
       });
 
       // Map results to include emoji for mobile
@@ -388,7 +393,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                             )}
                             {item.price > 0 && (
                               <Text style={styles.searchResultPrice}>
-                                {item.price.toLocaleString('vi-VN')} VND
+                                {item.price.toLocaleString('vi-VN')} {item.currency || 'VND'}
                               </Text>
                             )}
                           </View>
