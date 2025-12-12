@@ -130,6 +130,7 @@ export default defineSchema({
       type: v.string(),
       location: v.string(),
       price: v.number(),
+      currency: v.optional(v.string()), // For flights (USD/EUR) vs hotels (VND)
       rating: v.number(),
       reviews: v.optional(v.number()),
       image: v.string(),

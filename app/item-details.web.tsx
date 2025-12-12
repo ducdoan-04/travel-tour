@@ -35,7 +35,7 @@ export default function ItemDetailsWeb() {
     type?: string;
     itemId?: string;
     itemType?: string;
-    location?: string;
+  location?: string;
   }>();
 
   const itemId = (firstParam(params.itemId) || firstParam(params.id) || '').trim();

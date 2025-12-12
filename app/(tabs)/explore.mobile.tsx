@@ -9,7 +9,6 @@ import React, { useState } from 'react';
 import {
     ActivityIndicator,
     Dimensions,
-    FlatList,
     Image,
     SafeAreaView,
     ScrollView,
@@ -18,7 +17,7 @@ import {
     Text,
     TextInput,
     TouchableOpacity,
-    View,
+    View
 } from 'react-native';
 
 // Responsive helper functions
@@ -65,6 +64,13 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
     duration: '',
     interests: [] as string[],
   });
+  // Search type selector: 'all' | 'flight' | 'hotel' | 'attraction'
+  const [searchType, setSearchType] = useState<'all' | 'flight' | 'hotel' | 'attraction'>('all');
+  // Flight search fields (optional)
+  const [fromLocation, setFromLocation] = useState('');
+  const [toLocation, setToLocation] = useState('');
+  const [departureDate, setDepartureDate] = useState('');
+  const [adults, setAdults] = useState(1);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
 
@@ -122,10 +128,16 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
           interests: selectedFilters.interests.length > 0 ? selectedFilters.interests : undefined,
           destination: searchQueryText,
         },
+        // Include flights if user provided from/to/date
+        origin: fromLocation && toLocation ? fromLocation : undefined,
+        destination: fromLocation && toLocation ? toLocation : undefined,
+        departureDate: fromLocation && toLocation && departureDate ? departureDate : undefined,
+        returnDate: undefined,
+        adults: adults,
       });
 
       // Mobile: keep real image URLs from backend; fallback to emoji only if no usable URL
-      const mappedResults = (searchResult.results || []).map((item: any) => ({
+      let mappedResults = (searchResult.results || []).map((item: any) => ({
         ...item,
         image:
           typeof item.image === 'string' && item.image.startsWith('http')
@@ -136,6 +148,24 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
               item.type === 'flight' ? '✈️' :
               item.image || '📍',
       }));
+
+      // Filter results by selected search type
+      if (searchType !== 'all') {
+        mappedResults = mappedResults.filter((item: SearchResult) => {
+          if (searchType === 'flight') return item.type === 'flight';
+          if (searchType === 'hotel') return item.type === 'hotel';
+          if (searchType === 'attraction') return item.type === 'attraction';
+          return true;
+        });
+      }
+
+      // If user selected "flight" but no flights found, check if they provided flight params
+      if (searchType === 'flight' && mappedResults.length === 0) {
+        const hasFlightParams = fromLocation && toLocation && departureDate;
+        if (!hasFlightParams) {
+          console.log('⚠️ Flight search selected but missing required params (from/to/date)');
+        }
+      }
 
       console.log('Search results:', mappedResults.length);
       setSearchResults(mappedResults);
@@ -190,10 +220,16 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
           interests: newInterests.length > 0 ? newInterests : undefined,
           destination: queryText || undefined,
         },
+        // Include flights if user provided from/to/date
+        origin: fromLocation && toLocation ? fromLocation : undefined,
+        destination: fromLocation && toLocation ? toLocation : undefined,
+        departureDate: fromLocation && toLocation && departureDate ? departureDate : undefined,
+        returnDate: undefined,
+        adults: adults,
       });
 
       // Mobile: keep real image URLs from backend; fallback to emoji only if no usable URL
-      const mappedResults = (searchResult.results || []).map((item: any) => ({
+      let mappedResults = (searchResult.results || []).map((item: any) => ({
         ...item,
         image:
           typeof item.image === 'string' && item.image.startsWith('http')
@@ -268,12 +304,12 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
             <Ionicons name="star" size={moderateScale(14)} color="#FFD700" />
             <Text style={styles.rating}>
               {item.rating ? Number(item.rating).toFixed(1) : '0.0'}
-              {typeof item.reviews === 'number' && item.reviews > 0 ? ` (${item.reviews})` : ''}
+              {typeof item.reviews === 'number' && item.reviews > 0 ? ` (${String(item.reviews)})` : ''}
             </Text>
           </View>
           {item.price && (
             <Text style={styles.price}>
-              {item.price.toLocaleString('vi-VN')} {item.currency || 'VND'}
+              {item.price.toLocaleString('vi-VN')} {String(item.currency || 'VND')}
             </Text>
           )}
         </View>
@@ -301,6 +337,47 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
         </View>
       </View>
 
+      {/* Search Type Selector */}
+      <View style={styles.searchTypeContainer}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.searchTypeScroll}>
+          <TouchableOpacity
+            style={[styles.searchTypeButton, searchType === 'all' && styles.searchTypeButtonActive]}
+            onPress={() => setSearchType('all')}
+          >
+            <Text style={[styles.searchTypeText, searchType === 'all' && styles.searchTypeTextActive]}>
+              Tất cả
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.searchTypeButton, searchType === 'flight' && styles.searchTypeButtonActive]}
+            onPress={() => setSearchType('flight')}
+          >
+            <Ionicons name="airplane" size={moderateScale(16)} color={searchType === 'flight' ? COLORS.white : COLORS.textSecondary} />
+            <Text style={[styles.searchTypeText, searchType === 'flight' && styles.searchTypeTextActive]}>
+              Chuyến bay
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.searchTypeButton, searchType === 'hotel' && styles.searchTypeButtonActive]}
+            onPress={() => setSearchType('hotel')}
+          >
+            <Ionicons name="bed" size={moderateScale(16)} color={searchType === 'hotel' ? COLORS.white : COLORS.textSecondary} />
+            <Text style={[styles.searchTypeText, searchType === 'hotel' && styles.searchTypeTextActive]}>
+              Khách sạn
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.searchTypeButton, searchType === 'attraction' && styles.searchTypeButtonActive]}
+            onPress={() => setSearchType('attraction')}
+          >
+            <Ionicons name="location" size={moderateScale(16)} color={searchType === 'attraction' ? COLORS.white : COLORS.textSecondary} />
+            <Text style={[styles.searchTypeText, searchType === 'attraction' && styles.searchTypeTextActive]}>
+              Địa điểm
+            </Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </View>
+
       {/* Search Bar */}
       <View style={styles.searchContainer}>
         <View style={styles.searchBar}>
@@ -326,6 +403,54 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
           )}
         </TouchableOpacity>
       </View>
+      
+      {/* Optional Flight Search (only show when searchType is 'all' or 'flight') */}
+      {(searchType === 'all' || searchType === 'flight') && (
+      <View style={styles.flightSearchSection}>
+        <Text style={styles.flightSearchLabel}>Thông tin chuyến bay</Text>
+        <View style={styles.flightSearchRow}>
+          <View style={styles.flightSearchField}>
+            <Text style={styles.flightSearchFieldLabel}>Từ</Text>
+            <TextInput
+              style={styles.flightSearchInput}
+              placeholder="HAN"
+              value={fromLocation}
+              onChangeText={setFromLocation}
+            />
+          </View>
+          <View style={styles.flightSearchField}>
+            <Text style={styles.flightSearchFieldLabel}>Đến</Text>
+            <TextInput
+              style={styles.flightSearchInput}
+              placeholder="DAD"
+              value={toLocation}
+              onChangeText={setToLocation}
+            />
+          </View>
+          <View style={styles.flightSearchField}>
+            <Text style={styles.flightSearchFieldLabel}>Ngày đi</Text>
+            <TextInput
+              style={styles.flightSearchInput}
+              placeholder="YYYY-MM-DD"
+              value={departureDate}
+              onChangeText={setDepartureDate}
+            />
+          </View>
+          <View style={styles.flightSearchField}>
+            <Text style={styles.flightSearchFieldLabel}>Người lớn</Text>
+            <View style={styles.guestControl}>
+              <TouchableOpacity onPress={() => setAdults(Math.max(1, adults - 1))}>
+                <Text style={styles.guestButtonText}>-</Text>
+              </TouchableOpacity>
+              <Text style={styles.guestValue}>{adults}</Text>
+              <TouchableOpacity onPress={() => setAdults(adults + 1)}>
+                <Text style={styles.guestButtonText}>+</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </View>
+      )}
 
       {/* Filters */}
       <View style={styles.filtersContainer}>
@@ -400,17 +525,27 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
                     });
 
                     // Map results to include emoji for mobile
-                      const mappedResults = (searchResult.results || []).map((item: any) => ({
-                        ...item,
-                        image:
-                          typeof item.image === 'string' && item.image.startsWith('http')
-                            ? item.image
-                            : item.type === 'attraction' ? '🏰' :
-                              item.type === 'restaurant' ? '🦐' :
-                              item.type === 'hotel' ? '🏨' :
-                              item.type === 'flight' ? '✈️' :
-                              item.image || '📍',
-                      }));
+                    let mappedResults = (searchResult.results || []).map((item: any) => ({
+                      ...item,
+                      image:
+                        typeof item.image === 'string' && item.image.startsWith('http')
+                          ? item.image
+                          : item.type === 'attraction' ? '🏰' :
+                            item.type === 'restaurant' ? '🦐' :
+                            item.type === 'hotel' ? '🏨' :
+                            item.type === 'flight' ? '✈️' :
+                            item.image || '📍',
+                    }));
+
+                    // Filter results by selected search type
+                    if (searchType !== 'all') {
+                      mappedResults = mappedResults.filter((item: SearchResult) => {
+                        if (searchType === 'flight') return item.type === 'flight';
+                        if (searchType === 'hotel') return item.type === 'hotel';
+                        if (searchType === 'attraction') return item.type === 'attraction';
+                        return true;
+                      });
+                    }
 
                     setSearchResults(mappedResults);
                   } catch (error) {
@@ -430,37 +565,44 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
       )}
 
       {/* Search Results */}
-      {(searchQuery.trim() || selectedFilters.interests.length > 0) && (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>
-            {isSearching ? 'Đang tìm kiếm...' : 
-              searchQuery.trim() 
-                ? (selectedFilters.interests.length > 0 
-                    ? `Kết quả cho "${searchQuery}" (${selectedFilters.interests.map(id => interestOptions.find(i => i.id === id)?.name).filter(Boolean).join(', ')})`
-                    : `Kết quả cho "${searchQuery}"`)
-                : `Kết quả theo danh mục: ${selectedFilters.interests.map(id => interestOptions.find(i => i.id === id)?.name).filter(Boolean).join(', ')}`}
-          </Text>
-          {isSearching ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color={COLORS.primary} />
-              <Text style={styles.loadingText}>Đang tìm kiếm...</Text>
-            </View>
-          ) : (
-            <FlatList
-              data={searchResults}
-              renderItem={renderSearchResult}
-              keyExtractor={(item) => item.id}
-              showsVerticalScrollIndicator={false}
-              ListEmptyComponent={
-                <View style={styles.emptyContainer}>
-                  <Ionicons name="search-outline" size={moderateScale(64)} color={COLORS.textSecondary} />
-                  <Text style={styles.emptyText}>Không tìm thấy kết quả</Text>
-                </View>
-              }
-            />
-          )}
-        </View>
-      )}
+      <ScrollView 
+        style={styles.scrollView}
+        showsVerticalScrollIndicator={false}
+        nestedScrollEnabled={true}
+      >
+        {(searchQuery.trim() || selectedFilters.interests.length > 0) && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              {isSearching ? 'Đang tìm kiếm...' : 
+                searchQuery.trim() 
+                  ? (selectedFilters.interests.length > 0 
+                      ? `Kết quả cho "${searchQuery}" (${selectedFilters.interests.map(id => interestOptions.find(i => i.id === id)?.name).filter(Boolean).join(', ')})`
+                      : `Kết quả cho "${searchQuery}"`)
+                  : `Kết quả theo danh mục: ${selectedFilters.interests.map(id => interestOptions.find(i => i.id === id)?.name).filter(Boolean).join(', ')}`}
+            </Text>
+            {isSearching ? (
+              <View style={styles.loadingContainer}>
+                <ActivityIndicator size="large" color={COLORS.primary} />
+                <Text style={styles.loadingText}>Đang tìm kiếm...</Text>
+              </View>
+            ) : (
+              <View>
+                {searchResults.map((item) => (
+                  <View key={item.id}>
+                    {renderSearchResult({ item })}
+                  </View>
+                ))}
+                {searchResults.length === 0 && (
+                  <View style={styles.emptyContainer}>
+                    <Ionicons name="search-outline" size={moderateScale(64)} color={COLORS.textSecondary} />
+                    <Text style={styles.emptyText}>Không tìm thấy kết quả</Text>
+                  </View>
+                )}
+              </View>
+            )}
+          </View>
+        )}
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -469,6 +611,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
+  },
+  scrollView: {
+    flex: 1,
   },
   header: {
     flexDirection: 'row',
@@ -527,6 +672,39 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minWidth: scale(50),
     minHeight: verticalScale(50),
+  },
+  searchTypeContainer: {
+    paddingHorizontal: scale(16),
+    paddingVertical: verticalScale(12),
+    backgroundColor: COLORS.background,
+  },
+  searchTypeScroll: {
+    gap: scale(8),
+    paddingRight: scale(16),
+  },
+  searchTypeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(6),
+    paddingHorizontal: scale(16),
+    paddingVertical: verticalScale(10),
+    borderRadius: scale(20),
+    backgroundColor: COLORS.surface,
+    borderWidth: 1.5,
+    borderColor: COLORS.surfaceLight,
+    marginRight: scale(8),
+  },
+  searchTypeButtonActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  searchTypeText: {
+    fontSize: moderateScale(14),
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  searchTypeTextActive: {
+    color: COLORS.white,
   },
   filtersContainer: {
     marginBottom: verticalScale(24),
@@ -676,6 +854,76 @@ const styles = StyleSheet.create({
     fontSize: moderateScale(15),
     fontWeight: '700',
     color: COLORS.primary,
+  },
+  flightSearchSection: {
+    marginTop: verticalScale(16),
+    padding: scale(16),
+    backgroundColor: COLORS.surface,
+    borderRadius: scale(12),
+    marginHorizontal: scale(16),
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+  },
+  flightSearchLabel: {
+    fontSize: moderateScale(14),
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    marginBottom: verticalScale(12),
+  },
+  flightSearchRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: scale(12),
+  },
+  flightSearchField: {
+    flex: 1,
+    minWidth: scale(120),
+  },
+  flightSearchFieldLabel: {
+    fontSize: moderateScale(12),
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    marginBottom: verticalScale(6),
+    textTransform: 'uppercase',
+  },
+  flightSearchInput: {
+    backgroundColor: COLORS.background,
+    padding: scale(12),
+    borderRadius: scale(8),
+    fontSize: moderateScale(14),
+    color: COLORS.text,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+  },
+  guestControl: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(12),
+    backgroundColor: COLORS.background,
+    padding: scale(8),
+    borderRadius: scale(8),
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+  },
+  guestButton: {
+    width: scale(32),
+    height: scale(32),
+    borderRadius: scale(6),
+    backgroundColor: COLORS.primaryLight,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  guestButtonText: {
+    fontSize: moderateScale(18),
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  guestValue: {
+    fontSize: moderateScale(16),
+    fontWeight: '600',
+    color: COLORS.text,
+    minWidth: scale(30),
+    textAlign: 'center',
   },
   loadingContainer: {
     alignItems: 'center',

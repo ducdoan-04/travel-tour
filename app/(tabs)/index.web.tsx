@@ -309,8 +309,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
     trip.status === 'confirmed' || trip.status === 'planning'
   );
 
-  // Convex actions for Foursquare API
-  const searchAttractionsAction = useAction(api.api.searchAttractions);
+  // Convex actions - Use unifiedSearch for all searches (SerpAPI for attractions)
   const getDestinationImageAction = useAction(api.api.getDestinationImage);
   const unifiedSearchAction = useAction(api.api.unifiedSearch);
   
@@ -445,7 +444,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
     };
 
     loadPopularDestinations();
-  }, [searchAttractionsAction, getDestinationImageAction]);
+  }, [unifiedSearchAction, getDestinationImageAction]);
 
   // Hero background image URL - beautiful tropical beach paradise scene
   // High quality travel/beach scene perfect for hero section

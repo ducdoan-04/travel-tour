@@ -50,6 +50,13 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
     duration: '',
     interests: [] as string[],
   });
+  // Search type selector: 'all' | 'flight' | 'hotel' | 'attraction'
+  const [searchType, setSearchType] = useState<'all' | 'flight' | 'hotel' | 'attraction'>('all');
+  // Flight search fields (optional)
+  const [fromLocation, setFromLocation] = useState('');
+  const [toLocation, setToLocation] = useState('');
+  const [departureDate, setDepartureDate] = useState('');
+  const [adults, setAdults] = useState(1);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
@@ -130,13 +137,38 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
           interests: selectedFilters.interests.length > 0 ? selectedFilters.interests : undefined,
           destination: searchQueryText,
         },
+        // Include flights if user provided from/to/date
+        origin: fromLocation && toLocation ? fromLocation : undefined,
+        destination: fromLocation && toLocation ? toLocation : undefined,
+        departureDate: fromLocation && toLocation && departureDate ? departureDate : undefined,
+        returnDate: undefined, // Optional for now
+        adults: adults,
         page: currentPage,
         limit: itemsPerPage,
       });
 
-      console.log('Search results:', searchResult.results?.length || 0);
-      setSearchResults(searchResult.results || []);
-      setTotalResults(searchResult.total || searchResult.results?.length || 0);
+      // Filter results by selected search type
+      let filteredResults = searchResult.results || [];
+      if (searchType !== 'all') {
+        filteredResults = filteredResults.filter((item: SearchResult) => {
+          if (searchType === 'flight') return item.type === 'flight';
+          if (searchType === 'hotel') return item.type === 'hotel';
+          if (searchType === 'attraction') return item.type === 'attraction';
+          return true;
+        });
+      }
+      
+      // If user selected "flight" but no flights found, check if they provided flight params
+      if (searchType === 'flight' && filteredResults.length === 0) {
+        const hasFlightParams = fromLocation && toLocation && departureDate;
+        if (!hasFlightParams) {
+          console.log('⚠️ Flight search selected but missing required params (from/to/date)');
+        }
+      }
+      
+      console.log('Search results:', filteredResults.length);
+      setSearchResults(filteredResults);
+      setTotalResults(filteredResults.length);
       setHasMore(searchResult.hasMore || false);
     } catch (error) {
       console.error('Error searching:', error);
@@ -402,7 +434,7 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
           </Text>
           {item.price && item.price > 0 && (
             <Text style={styles.price}>
-              {item.price.toLocaleString('vi-VN')} {item.currency || 'VND'}
+              {item.price.toLocaleString('vi-VN')} {String(item.currency || 'VND')}
             </Text>
           )}
         </View>
@@ -499,11 +531,55 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
         </View>
       </View>
 
-      <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
+      <ScrollView 
+        style={styles.scrollView} 
+        contentContainerStyle={styles.scrollViewContent}
+        showsVerticalScrollIndicator={false}
+        nestedScrollEnabled={true}
+      >
         {/* Search Section */}
         <View style={styles.searchSection}>
           <Text style={styles.pageTitle}>Khám phá điểm đến</Text>
           <Text style={styles.pageSubtitle}>Tìm kiếm và khám phá những địa điểm tuyệt vời</Text>
+          
+          {/* Search Type Selector */}
+          <View style={styles.searchTypeContainer}>
+            <TouchableOpacity
+              style={[styles.searchTypeButton, searchType === 'all' && styles.searchTypeButtonActive]}
+              onPress={() => setSearchType('all')}
+            >
+              <Text style={[styles.searchTypeText, searchType === 'all' && styles.searchTypeTextActive]}>
+                Tất cả
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.searchTypeButton, searchType === 'flight' && styles.searchTypeButtonActive]}
+              onPress={() => setSearchType('flight')}
+            >
+              <Ionicons name="airplane" size={18} color={searchType === 'flight' ? COLORS.white : COLORS.textSecondary} />
+              <Text style={[styles.searchTypeText, searchType === 'flight' && styles.searchTypeTextActive]}>
+                Chuyến bay
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.searchTypeButton, searchType === 'hotel' && styles.searchTypeButtonActive]}
+              onPress={() => setSearchType('hotel')}
+            >
+              <Ionicons name="bed" size={18} color={searchType === 'hotel' ? COLORS.white : COLORS.textSecondary} />
+              <Text style={[styles.searchTypeText, searchType === 'hotel' && styles.searchTypeTextActive]}>
+                Khách sạn
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.searchTypeButton, searchType === 'attraction' && styles.searchTypeButtonActive]}
+              onPress={() => setSearchType('attraction')}
+            >
+              <Ionicons name="location" size={18} color={searchType === 'attraction' ? COLORS.white : COLORS.textSecondary} />
+              <Text style={[styles.searchTypeText, searchType === 'attraction' && styles.searchTypeTextActive]}>
+                Địa điểm tham quan
+              </Text>
+            </TouchableOpacity>
+          </View>
           
           <View style={styles.searchContainer}>
             <View style={styles.searchBar}>
@@ -528,6 +604,69 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
                 )}
               </TouchableOpacity>
             </View>
+            
+            {/* Optional Flight Search (only show when searchType is 'all' or 'flight') */}
+            {(searchType === 'all' || searchType === 'flight') && (
+            <View style={styles.flightSearchSection}>
+              <Text style={styles.flightSearchLabel}>Thông tin chuyến bay</Text>
+              <View style={styles.flightSearchRow}>
+                <View style={styles.flightSearchField}>
+                  <Text style={styles.flightSearchFieldLabel}>Từ</Text>
+                  <TextInput
+                    style={styles.flightSearchInput}
+                    placeholder="HAN"
+                    value={fromLocation}
+                    onChangeText={setFromLocation}
+                  />
+                </View>
+                <View style={styles.flightSearchField}>
+                  <Text style={styles.flightSearchFieldLabel}>Đến</Text>
+                  <TextInput
+                    style={styles.flightSearchInput}
+                    placeholder="DAD"
+                    value={toLocation}
+                    onChangeText={setToLocation}
+                  />
+                </View>
+                <View style={styles.flightSearchField}>
+                  <Text style={styles.flightSearchFieldLabel}>Ngày đi</Text>
+                  {Platform.OS === 'web' ? (
+                    <input
+                      type="date"
+                      value={departureDate}
+                      onChange={(e) => setDepartureDate(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        border: `1px solid ${COLORS.surfaceLight}`,
+                        fontSize: 14,
+                      }}
+                    />
+                  ) : (
+                    <TextInput
+                      style={styles.flightSearchInput}
+                      placeholder="YYYY-MM-DD"
+                      value={departureDate}
+                      onChangeText={setDepartureDate}
+                    />
+                  )}
+                </View>
+                <View style={styles.flightSearchField}>
+                  <Text style={styles.flightSearchFieldLabel}>Người lớn</Text>
+                  <View style={styles.guestControl}>
+                    <TouchableOpacity onPress={() => setAdults(Math.max(1, adults - 1))}>
+                      <Text style={styles.guestButtonText}>-</Text>
+                    </TouchableOpacity>
+                    <Text style={styles.guestValue}>{adults}</Text>
+                    <TouchableOpacity onPress={() => setAdults(adults + 1)}>
+                      <Text style={styles.guestButtonText}>+</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              </View>
+            </View>
+            )}
           </View>
 
           {/* Filters */}
@@ -836,6 +975,9 @@ const styles = StyleSheet.create({
   },
   scrollView: {
     flex: 1,
+  },
+  scrollViewContent: {
+    flexGrow: 1,
   },
   searchSection: {
     paddingHorizontal: 40,
@@ -1231,6 +1373,113 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: COLORS.text,
     fontWeight: '600',
+  },
+  searchTypeContainer: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 20,
+    flexWrap: 'wrap',
+  },
+  searchTypeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: RADIUS.lg,
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: COLORS.surfaceLight,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          borderColor: COLORS.primaryLight,
+        },
+      },
+    }),
+  },
+  searchTypeButtonActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  searchTypeText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  searchTypeTextActive: {
+    color: COLORS.white,
+  },
+  flightSearchSection: {
+    marginTop: 16,
+    padding: 16,
+    backgroundColor: COLORS.surface,
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+  },
+  flightSearchLabel: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    marginBottom: 12,
+  },
+  flightSearchRow: {
+    flexDirection: 'row',
+    gap: 12,
+    flexWrap: 'wrap',
+  },
+  flightSearchField: {
+    flex: 1,
+    minWidth: 150,
+  },
+  flightSearchFieldLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+    marginBottom: 6,
+    textTransform: 'uppercase',
+  },
+  flightSearchInput: {
+    backgroundColor: COLORS.background,
+    padding: 12,
+    borderRadius: RADIUS.md,
+    fontSize: 14,
+    color: COLORS.text,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+  },
+  guestControl: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: COLORS.background,
+    padding: 8,
+    borderRadius: RADIUS.md,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+  },
+  guestButton: {
+    width: 32,
+    height: 32,
+    borderRadius: RADIUS.sm,
+    backgroundColor: COLORS.primaryLight,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  guestButtonText: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  guestValue: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.text,
+    minWidth: 30,
+    textAlign: 'center',
   },
 });
 

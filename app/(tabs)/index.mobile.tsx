@@ -77,8 +77,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
     trip.status === 'confirmed' || trip.status === 'planning'
   );
 
-  // Convex actions for Foursquare API
-  const searchAttractions = useAction(api.api.searchAttractions);
+  // Convex actions - Use unifiedSearch for all searches (SerpAPI for attractions)
   const unifiedSearchAction = useAction(api.api.unifiedSearch);
   
   // Search state
@@ -116,12 +115,17 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
       const destinations: any[] = [];
 
       try {
-        // Load attractions for each city (limit to 1 per city for homepage)
+        // Load attractions for each city using unifiedSearch (SerpAPI)
         for (let i = 0; i < vietnamCities.length; i++) {
           const city = vietnamCities[i];
           try {
-            const result = await searchAttractions({ location: city });
-            const attractions = result.results || [];
+            const result = await unifiedSearchAction({ 
+              query: city,
+              filters: { destination: city },
+              limit: 1,
+            });
+            // Filter to get only attractions (SerpAPI)
+            const attractions = (result.results || []).filter((item: any) => item.type === 'attraction');
             if (attractions.length > 0) {
               const attraction = attractions[0];
               destinations.push({
@@ -172,7 +176,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
     };
 
     loadPopularDestinations();
-  }, [searchAttractions]);
+  }, [unifiedSearchAction]);
 
   const getGreeting = () => {
     const hour = new Date().getHours();
@@ -360,13 +364,13 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
                               resizeMode="cover"
                             />
                           ) : (
-                            <Text style={styles.searchResultEmoji}>
-                              {item.type === 'attraction' ? '🏰' : 
-                               item.type === 'restaurant' ? '🦐' : 
-                               item.type === 'hotel' ? '🏨' : 
-                               item.type === 'flight' ? '✈️' : 
-                               '📍'}
-                            </Text>
+                          <Text style={styles.searchResultEmoji}>
+                            {item.type === 'attraction' ? '🏰' : 
+                             item.type === 'restaurant' ? '🦐' : 
+                             item.type === 'hotel' ? '🏨' : 
+                             item.type === 'flight' ? '✈️' : 
+                             '📍'}
+                          </Text>
                           )}
                         </View>
                         <View style={styles.searchResultContent}>
