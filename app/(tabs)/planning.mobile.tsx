@@ -1,3 +1,4 @@
+import BookingModal from '@/components/booking/booking-modal';
 import BookingsList from '@/components/trip/bookings-list';
 import BudgetBreakdown from '@/components/trip/budget-breakdown';
 import DayTimeline, { Day } from '@/components/trip/day-timeline';
@@ -55,6 +56,7 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
   const deleteTripMutation = useMutation(api.trips.deleteTrip);
   const updateItineraryMutation = useMutation(api.trips.updateItinerary);
   const shareTripMutation = useMutation(api.trips.shareTrip);
+  const deleteBookingMutation = useMutation(api.bookings.deleteBooking);
   
   // Query lại convexUser nếu chưa có (fallback)
   const { user: clerkUser } = useUser();
@@ -164,6 +166,7 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
   const [isAddingActivity, setIsAddingActivity] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
+  const [showBookingModal, setShowBookingModal] = useState(false);
   const [showEditTrip, setShowEditTrip] = useState(false);
   const [isEditingTrip, setIsEditingTrip] = useState(false);
   
@@ -692,6 +695,29 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
     }
   };
 
+  const handleDeleteBooking = async (booking: any) => {
+    Alert.alert(
+      'Xóa đặt chỗ',
+      `Bạn có chắc chắn muốn xóa đặt chỗ "${booking.name}"? Hành động này không thể hoàn tác.`,
+      [
+        { text: 'Không', style: 'cancel' },
+        {
+          text: 'Xóa',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteBookingMutation({ bookingId: booking.id as Id<'bookings'> });
+              // Danh sách bookings và budget sẽ tự động cập nhật nhờ Convex real-time subscription
+              Alert.alert('Thành công', 'Đã xóa đặt chỗ thành công. Ngân sách đã được cập nhật.');
+            } catch (error: any) {
+              Alert.alert('Lỗi', error.message || 'Không thể xóa đặt chỗ. Vui lòng thử lại.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const handleShareTrip = async () => {
     if (!currentTrip) {
       Alert.alert('Lỗi', 'Không tìm thấy chuyến đi');
@@ -1049,7 +1075,21 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
               </View>
 
                 {/* Bookings List */}
-                <BookingsList bookings={transformedBookings} />
+                <BookingsList 
+                  bookings={transformedBookings} 
+                  onDelete={handleDeleteBooking}
+                />
+
+                {/* Add Booking Button */}
+                <View style={styles.addBookingContainer}>
+                  <TouchableOpacity
+                    style={styles.addBookingButton}
+                    onPress={() => setShowBookingModal(true)}
+                  >
+                    <Ionicons name="add-circle" size={24} color={COLORS.white} />
+                    <Text style={styles.addBookingText}>Đặt chỗ mới</Text>
+                  </TouchableOpacity>
+                </View>
 
                 {/* Budget Breakdown */}
                 <BudgetBreakdown
@@ -1578,6 +1618,19 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
           </View>
         )}
       </Modal>
+
+      {/* Booking Modal */}
+      {currentTrip?._id && (
+        <BookingModal
+          visible={showBookingModal}
+          tripId={currentTrip._id as Id<'trips'>}
+          onClose={() => setShowBookingModal(false)}
+          onSuccess={() => {
+            // Refresh bookings list will happen automatically via Convex subscription
+            setShowBookingModal(false);
+          }}
+        />
+      )}
 
       {/* Edit Trip Modal */}
       <Modal visible={showEditTrip} animationType="slide" transparent={Platform.OS === 'web'} presentationStyle={Platform.OS === 'web' ? undefined : "pageSheet"}>
@@ -2531,6 +2584,27 @@ const styles = StyleSheet.create({
     fontSize: Platform.OS === 'web' ? 15 : 16,
     fontWeight: '600',
     color: COLORS.primary,
+  },
+  addBookingContainer: {
+    marginTop: SPACING.lg,
+    marginBottom: SPACING.lg,
+  },
+  addBookingButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primary,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADIUS.lg,
+    gap: SPACING.sm,
+    ...SHADOWS.md,
+  },
+  addBookingText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.white,
+    letterSpacing: 0.3,
   },
 });
 

@@ -1,8 +1,9 @@
+import BookingModal from '@/components/booking/booking-modal';
 import BookingsList from '@/components/trip/bookings-list';
 import BudgetBreakdown from '@/components/trip/budget-breakdown';
 import DayTimeline, { Day } from '@/components/trip/day-timeline';
 import TripHeader from '@/components/trip/trip-header';
-import { COLORS } from '@/constants/theme';
+import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
 import { Id } from '@/convex/_generated/dataModel';
 import { useUser } from '@clerk/clerk-expo';
@@ -10,7 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 interface TripDetailsWebProps {
   tripId: string;
@@ -84,6 +85,7 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
   const { user } = useUser();
   const [isDeleting, setIsDeleting] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
+  const [showBookingModal, setShowBookingModal] = useState(false);
   
   // Normalize tripId - handle edge cases where it might be an object or other type
   const normalizedTripId = useMemo(() => {
@@ -135,6 +137,7 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
   // Mutations
   const deleteTrip = useMutation(api.trips.deleteTrip);
   const shareTrip = useMutation(api.trips.shareTrip);
+  const deleteBooking = useMutation(api.bookings.deleteBooking);
 
   // Calculate budget breakdown
   const budgetCategories = useMemo(() => {
@@ -272,6 +275,24 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
     );
   };
 
+  const handleDeleteBooking = async (booking: any) => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const bookingPrice = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(booking.price);
+      const confirmed = window.confirm(
+        `Bạn có chắc chắn muốn xóa đặt chỗ "${booking.name}"? Hành động này không thể hoàn tác.\n\nSố tiền ${bookingPrice} sẽ được cộng lại vào ngân sách.`
+      );
+      if (!confirmed) return;
+    }
+
+    try {
+      await deleteBooking({ bookingId: booking.id as Id<'bookings'> });
+      // Danh sách bookings và budget sẽ tự động cập nhật nhờ Convex real-time subscription
+      // Budget breakdown sẽ tự động tính lại và hiển thị số tiền còn lại đã tăng lên
+    } catch (error: any) {
+      Alert.alert('Lỗi', error.message || 'Không thể xóa đặt chỗ. Vui lòng thử lại.');
+    }
+  };
+
   const handleShare = async () => {
     try {
       setIsSharing(true);
@@ -342,7 +363,21 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
           <DayTimeline days={itinerary} />
 
           {/* Bookings List */}
-          <BookingsList bookings={transformedBookings} />
+          <BookingsList 
+            bookings={transformedBookings} 
+            onDelete={handleDeleteBooking}
+          />
+
+          {/* Add Booking Button */}
+          <View style={styles.addBookingContainer}>
+            <TouchableOpacity
+              style={styles.addBookingButton}
+              onPress={() => setShowBookingModal(true)}
+            >
+              <Ionicons name="add-circle" size={24} color={COLORS.white} />
+              <Text style={styles.addBookingText}>Đặt chỗ mới</Text>
+            </TouchableOpacity>
+          </View>
 
           {/* Budget Breakdown */}
           <BudgetBreakdown
@@ -352,6 +387,19 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
           />
         </View>
       </ScrollView>
+
+      {/* Booking Modal */}
+      {isValidTripId && (
+        <BookingModal
+          visible={showBookingModal}
+          tripId={normalizedTripId as Id<'trips'>}
+          onClose={() => setShowBookingModal(false)}
+          onSuccess={() => {
+            // Refresh bookings list will happen automatically via Convex subscription
+            setShowBookingModal(false);
+          }}
+        />
+      )}
     </View>
   );
 }
@@ -447,6 +495,41 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     zIndex: 1000,
     gap: 16,
+  },
+  addBookingContainer: {
+    marginTop: SPACING.lg,
+    marginBottom: SPACING.lg,
+  },
+  addBookingButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primary,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADIUS.lg,
+    gap: SPACING.sm,
+    ...SHADOWS.md,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s ease',
+        ':hover': {
+          backgroundColor: COLORS.primaryDark,
+          transform: 'translateY(-1px)',
+          ...SHADOWS.lg,
+        },
+        ':active': {
+          transform: 'translateY(0)',
+        },
+      },
+    }),
+  },
+  addBookingText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.white,
+    letterSpacing: 0.3,
   },
 });
 

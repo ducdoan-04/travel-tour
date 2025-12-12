@@ -1,15 +1,15 @@
+import BookingCard from '@/components/bookings/booking-card';
+import BookingDetailsModal from '@/components/bookings/booking-details-modal';
+import FilterBar from '@/components/bookings/filter-bar';
+import EmptyState from '@/components/trip/empty-state';
 import { COLORS } from '@/constants/theme';
+import { api } from '@/convex/_generated/api';
 import { Ionicons } from '@expo/vector-icons';
+import { useMutation } from 'convex/react';
+import { Id } from 'convex/values';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { useMutation } from 'convex/react';
-import { api } from '@/convex/_generated/api';
-import { Id } from 'convex/values';
-import BookingCard from '@/components/bookings/booking-card';
-import FilterBar from '@/components/bookings/filter-bar';
-import BookingDetailsModal from '@/components/bookings/booking-details-modal';
-import EmptyState from '@/components/trip/empty-state';
 
 interface Booking {
   id: string;
@@ -40,6 +40,7 @@ export default function MyBookingsWeb({ bookings: convexBookings = [] }: MyBooki
   const [typeFilter, setTypeFilter] = useState<Booking['type'] | undefined>(undefined);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const cancelBooking = useMutation(api.bookings.cancelBooking);
+  const deleteBooking = useMutation(api.bookings.deleteBooking);
 
   // Transform Convex bookings to UI format
   const bookings: Booking[] = useMemo(() => {
@@ -153,6 +154,24 @@ export default function MyBookingsWeb({ bookings: convexBookings = [] }: MyBooki
     );
   };
 
+  const handleDelete = async (booking: Booking) => {
+    if (typeof window !== 'undefined') {
+      const bookingPrice = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(booking.price);
+      const confirmed = window.confirm(
+        `Bạn có chắc chắn muốn xóa đặt chỗ "${booking.name}"? Hành động này không thể hoàn tác.\n\nNếu đặt chỗ này thuộc một chuyến đi, số tiền ${bookingPrice} sẽ được cộng lại vào ngân sách của chuyến đi đó.`
+      );
+      if (!confirmed) return;
+    }
+
+    try {
+      await deleteBooking({ bookingId: booking.id as Id<'bookings'> });
+      // Danh sách bookings sẽ tự động cập nhật nhờ Convex real-time subscription
+      // Nếu booking thuộc một trip, budget breakdown của trip đó sẽ tự động cập nhật
+    } catch (error: any) {
+      Alert.alert('Lỗi', error.message || 'Không thể xóa đặt chỗ. Vui lòng thử lại.');
+    }
+  };
+
   return (
     <View style={styles.container}>
       {/* Top Navigation */}
@@ -213,6 +232,7 @@ export default function MyBookingsWeb({ bookings: convexBookings = [] }: MyBooki
                   booking={booking}
                   onViewDetails={handleViewDetails}
                   onCancel={handleCancel}
+                  onDelete={handleDelete}
                 />
               ))}
             </View>
@@ -229,6 +249,7 @@ export default function MyBookingsWeb({ bookings: convexBookings = [] }: MyBooki
           setSelectedBooking(null);
         }}
         onCancel={handleCancel}
+        onDelete={handleDelete}
       />
     </View>
   );

@@ -1,15 +1,16 @@
-import { COLORS } from '@/constants/theme';
+import BookingModal from '@/components/booking/booking-modal';
+import BookingCard from '@/components/bookings/booking-card';
+import BookingDetailsModal from '@/components/bookings/booking-details-modal';
+import FilterBar from '@/components/bookings/filter-bar';
+import EmptyState from '@/components/trip/empty-state';
+import { COLORS, SHADOWS } from '@/constants/theme';
+import { api } from '@/convex/_generated/api';
 import { Ionicons } from '@expo/vector-icons';
+import { useMutation } from 'convex/react';
+import { Id } from 'convex/values';
 import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, SafeAreaView } from 'react-native';
-import { useMutation } from 'convex/react';
-import { api } from '@/convex/_generated/api';
-import { Id } from 'convex/values';
-import BookingCard from '@/components/bookings/booking-card';
-import FilterBar from '@/components/bookings/filter-bar';
-import BookingDetailsModal from '@/components/bookings/booking-details-modal';
-import EmptyState from '@/components/trip/empty-state';
+import { Alert, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 interface Booking {
   id: string;
@@ -40,7 +41,9 @@ export default function MyBookingsMobile({ bookings: convexBookings = [] }: MyBo
   const [typeFilter, setTypeFilter] = useState<Booking['type'] | undefined>(undefined);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const [showDetailsModal, setShowDetailsModal] = useState(false);
+  const [showBookingModal, setShowBookingModal] = useState(false);
   const cancelBooking = useMutation(api.bookings.cancelBooking);
+  const deleteBooking = useMutation(api.bookings.deleteBooking);
 
   // Transform Convex bookings to UI format
   const bookings: Booking[] = useMemo(() => {
@@ -135,6 +138,30 @@ export default function MyBookingsMobile({ bookings: convexBookings = [] }: MyBo
     );
   };
 
+  const handleDelete = async (booking: Booking) => {
+    const bookingPrice = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(booking.price);
+    Alert.alert(
+      'Xóa đặt chỗ',
+      `Bạn có chắc chắn muốn xóa đặt chỗ "${booking.name}"? Hành động này không thể hoàn tác.\n\nNếu đặt chỗ này thuộc một chuyến đi, số tiền ${bookingPrice} sẽ được cộng lại vào ngân sách của chuyến đi đó.`,
+      [
+        { text: 'Không', style: 'cancel' },
+        {
+          text: 'Xóa',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteBooking({ bookingId: booking.id as Id<'bookings'> });
+              // Danh sách bookings sẽ tự động cập nhật nhờ Convex real-time subscription
+              Alert.alert('Thành công', 'Đã xóa đặt chỗ thành công');
+            } catch (error: any) {
+              Alert.alert('Lỗi', error.message || 'Không thể xóa đặt chỗ. Vui lòng thử lại.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
@@ -178,6 +205,7 @@ export default function MyBookingsMobile({ bookings: convexBookings = [] }: MyBo
                   booking={booking}
                   onViewDetails={handleViewDetails}
                   onCancel={handleCancel}
+                  onDelete={handleDelete}
                 />
               ))}
             </View>
@@ -194,6 +222,27 @@ export default function MyBookingsMobile({ bookings: convexBookings = [] }: MyBo
           setSelectedBooking(null);
         }}
         onCancel={handleCancel}
+        onDelete={handleDelete}
+      />
+
+      {/* Add Booking Button - Floating */}
+      <View style={styles.fabContainer}>
+        <TouchableOpacity
+          style={styles.fabButton}
+          onPress={() => setShowBookingModal(true)}
+          activeOpacity={0.8}
+        >
+          <Ionicons name="add" size={28} color={COLORS.white} />
+        </TouchableOpacity>
+      </View>
+
+      {/* Booking Modal */}
+      <BookingModal
+        visible={showBookingModal}
+        onClose={() => setShowBookingModal(false)}
+        onSuccess={() => {
+          setShowBookingModal(false);
+        }}
       />
     </SafeAreaView>
   );
@@ -250,6 +299,22 @@ const styles = StyleSheet.create({
   },
   bookingsList: {
     gap: 16,
+  },
+  fabContainer: {
+    position: 'absolute',
+    bottom: 80,
+    right: 20,
+    zIndex: 1000,
+  },
+  fabButton: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: COLORS.primary,
+    justifyContent: 'center',
+    alignItems: 'center',
+    ...SHADOWS.lg,
+    elevation: 8,
   },
 });
 
