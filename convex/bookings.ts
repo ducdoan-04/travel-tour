@@ -121,3 +121,13 @@ export const cancelBooking = mutation({
     });
   },
 });
+
+// Delete booking (xóa hoàn toàn)
+export const deleteBooking = mutation({
+  args: {
+    bookingId: v.id("bookings"),
+  },
+  handler: async (ctx, args) => {
+    await ctx.db.delete(args.bookingId);
+  },
+});

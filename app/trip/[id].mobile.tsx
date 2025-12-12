@@ -1,15 +1,16 @@
-import { COLORS } from '@/constants/theme';
-import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View, SafeAreaView, ActivityIndicator, Platform, Share } from 'react-native';
-import { useMutation, useQuery } from 'convex/react';
-import { api } from '@/convex/_generated/api';
-import { Id } from '@/convex/_generated/dataModel';
-import TripHeader from '@/components/trip/trip-header';
-import DayTimeline, { Day } from '@/components/trip/day-timeline';
+import BookingModal from '@/components/booking/booking-modal';
 import BookingsList from '@/components/trip/bookings-list';
 import BudgetBreakdown from '@/components/trip/budget-breakdown';
+import DayTimeline, { Day } from '@/components/trip/day-timeline';
+import TripHeader from '@/components/trip/trip-header';
+import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
+import { api } from '@/convex/_generated/api';
+import { Id } from '@/convex/_generated/dataModel';
+import { Ionicons } from '@expo/vector-icons';
+import { useMutation, useQuery } from 'convex/react';
+import { useRouter } from 'expo-router';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Alert, SafeAreaView, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 interface TripDetailsMobileProps {
   tripId: string;
@@ -82,6 +83,7 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
   const router = useRouter();
   const [isDeleting, setIsDeleting] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
+  const [showBookingModal, setShowBookingModal] = useState(false);
   
   // Validate tripId - Convex IDs are typically 32 characters
   const isValidTripId = tripId && tripId.length >= 10;
@@ -120,6 +122,7 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
   // Mutations
   const deleteTrip = useMutation(api.trips.deleteTrip);
   const shareTrip = useMutation(api.trips.shareTrip);
+  const deleteBooking = useMutation(api.bookings.deleteBooking);
 
   // Calculate budget breakdown
   const budgetCategories = useMemo(() => {
@@ -233,6 +236,30 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
     );
   };
 
+  const handleDeleteBooking = async (booking: any) => {
+    const bookingPrice = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(booking.price);
+    Alert.alert(
+      'Xóa đặt chỗ',
+      `Bạn có chắc chắn muốn xóa đặt chỗ "${booking.name}"? Hành động này không thể hoàn tác.\n\nSố tiền ${bookingPrice} sẽ được cộng lại vào ngân sách.`,
+      [
+        { text: 'Không', style: 'cancel' },
+        {
+          text: 'Xóa',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteBooking({ bookingId: booking.id as Id<'bookings'> });
+              // Danh sách bookings và budget sẽ tự động cập nhật nhờ Convex real-time subscription
+              Alert.alert('Thành công', 'Đã xóa đặt chỗ thành công. Ngân sách đã được cập nhật.');
+            } catch (error: any) {
+              Alert.alert('Lỗi', error.message || 'Không thể xóa đặt chỗ. Vui lòng thử lại.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
   const handleShare = async () => {
     try {
       setIsSharing(true);
@@ -301,7 +328,21 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
           <DayTimeline days={itinerary} />
 
           {/* Bookings List */}
-          <BookingsList bookings={transformedBookings} />
+          <BookingsList 
+            bookings={transformedBookings} 
+            onDelete={handleDeleteBooking}
+          />
+
+          {/* Add Booking Button */}
+          <View style={styles.addBookingContainer}>
+            <TouchableOpacity
+              style={styles.addBookingButton}
+              onPress={() => setShowBookingModal(true)}
+            >
+              <Ionicons name="add-circle" size={24} color={COLORS.white} />
+              <Text style={styles.addBookingText}>Đặt chỗ mới</Text>
+            </TouchableOpacity>
+          </View>
 
           {/* Budget Breakdown */}
           <BudgetBreakdown
@@ -311,6 +352,19 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
           />
         </View>
       </ScrollView>
+
+      {/* Booking Modal */}
+      {isValidTripId && (
+        <BookingModal
+          visible={showBookingModal}
+          tripId={tripId as Id<'trips'>}
+          onClose={() => setShowBookingModal(false)}
+          onSuccess={() => {
+            // Refresh bookings list will happen automatically via Convex subscription
+            setShowBookingModal(false);
+          }}
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -392,6 +446,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     zIndex: 1000,
     gap: 16,
+  },
+  addBookingContainer: {
+    marginTop: SPACING.lg,
+    marginBottom: SPACING.lg,
+  },
+  addBookingButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primary,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADIUS.lg,
+    gap: SPACING.sm,
+    ...SHADOWS.md,
+  },
+  addBookingText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.white,
+    letterSpacing: 0.3,
   },
 });
 

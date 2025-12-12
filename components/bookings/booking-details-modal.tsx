@@ -3,12 +3,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React from 'react';
 import {
-  Modal,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
+    Modal,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
 } from 'react-native';
 
 interface Booking {
@@ -33,6 +33,7 @@ interface BookingDetailsModalProps {
   booking: Booking | null;
   onClose: () => void;
   onCancel?: (booking: Booking) => void;
+  onDelete?: (booking: Booking) => void;
 }
 
 const getTypeIcon = (type: Booking['type']) => {
@@ -87,6 +88,7 @@ export default function BookingDetailsModal({
   booking,
   onClose,
   onCancel,
+  onDelete,
 }: BookingDetailsModalProps) {
   const router = useRouter();
 
@@ -219,6 +221,18 @@ export default function BookingDetailsModal({
 
           {/* Actions */}
           <View style={styles.actions}>
+            {onDelete && (
+              <TouchableOpacity
+                style={styles.deleteButton}
+                onPress={() => {
+                  onDelete(booking);
+                  onClose();
+                }}
+              >
+                <Ionicons name="trash-outline" size={20} color="#FF6B6B" />
+                <Text style={styles.deleteButtonText}>Xóa đặt chỗ</Text>
+              </TouchableOpacity>
+            )}
             {booking.status === 'confirmed' && onCancel && (
               <TouchableOpacity
                 style={styles.cancelButton}
@@ -386,6 +400,23 @@ const styles = StyleSheet.create({
     borderColor: '#FF6B6B',
   },
   cancelButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#FF6B6B',
+  },
+  deleteButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#FF6B6B',
+    backgroundColor: '#FF6B6B' + '10',
+  },
+  deleteButtonText: {
     fontSize: 16,
     fontWeight: '600',
     color: '#FF6B6B',
