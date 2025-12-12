@@ -24,6 +24,7 @@ interface BookingCardProps {
   booking: Booking;
   onPress?: (booking: Booking) => void;
   onCancel?: (booking: Booking) => void;
+  onDelete?: (booking: Booking) => void;
   onViewDetails?: (booking: Booking) => void;
 }
 
@@ -78,6 +79,7 @@ export default function BookingCard({
   booking,
   onPress,
   onCancel,
+  onDelete,
   onViewDetails,
 }: BookingCardProps) {
   const router = useRouter();
@@ -182,6 +184,18 @@ export default function BookingCard({
             )}
           </View>
           <View style={styles.actions}>
+            {onDelete && (
+              <TouchableOpacity
+                style={styles.deleteButton}
+                onPress={(e) => {
+                  e.stopPropagation();
+                  onDelete(booking);
+                }}
+              >
+                <Ionicons name="trash-outline" size={18} color="#FF6B6B" />
+                <Text style={styles.deleteText}>Xóa</Text>
+              </TouchableOpacity>
+            )}
             {booking.status === 'confirmed' && onCancel && (
               <TouchableOpacity
                 style={styles.cancelButton}
@@ -376,6 +390,22 @@ const styles = StyleSheet.create({
     borderColor: '#FF6B6B',
   },
   cancelText: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: '#FF6B6B',
+  },
+  deleteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#FF6B6B',
+    backgroundColor: '#FF6B6B' + '10',
+  },
+  deleteText: {
     fontSize: 14,
     fontWeight: '500',
     color: '#FF6B6B',

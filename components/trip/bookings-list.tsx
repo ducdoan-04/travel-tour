@@ -19,6 +19,7 @@ interface Booking {
 interface BookingsListProps {
   bookings: Booking[];
   onBookingPress?: (booking: Booking) => void;
+  onDelete?: (booking: Booking) => void;
 }
 
 const getTypeIcon = (type: Booking['type']) => {
@@ -68,7 +69,7 @@ const getStatusText = (status: Booking['status']) => {
   }
 };
 
-export default function BookingsList({ bookings, onBookingPress }: BookingsListProps) {
+export default function BookingsList({ bookings, onBookingPress, onDelete }: BookingsListProps) {
   const router = useRouter();
 
   const formatPrice = (amount: number) => {
@@ -174,6 +175,18 @@ export default function BookingsList({ bookings, onBookingPress }: BookingsListP
                 <Text style={styles.paymentMethod}>{booking.paymentMethod}</Text>
               )}
             </View>
+            {onDelete && (
+              <TouchableOpacity
+                style={styles.deleteButton}
+                onPress={(e) => {
+                  e.stopPropagation();
+                  onDelete(booking);
+                }}
+              >
+                <Ionicons name="trash-outline" size={18} color="#FF6B6B" />
+                <Text style={styles.deleteText}>Xóa</Text>
+              </TouchableOpacity>
+            )}
           </TouchableOpacity>
         ))}
       </View>
@@ -289,6 +302,24 @@ const styles = StyleSheet.create({
   paymentMethod: {
     fontSize: 13,
     color: COLORS.textSecondary,
+  },
+  deleteButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#FF6B6B',
+    backgroundColor: '#FF6B6B' + '10',
+  },
+  deleteText: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: '#FF6B6B',
   },
   emptyState: {
     alignItems: 'center',

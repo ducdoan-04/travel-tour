@@ -1,10 +1,13 @@
 import CategoryTabs from '@/components/favorites/category-tabs';
 import FavoriteItemCard from '@/components/favorites/favorite-item-card';
 import EmptyState from '@/components/trip/empty-state';
+import TripSelectorModal from '@/components/trip/trip-selector-modal';
 import { COLORS } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
+import { Id } from '@/convex/_generated/dataModel';
+import { useUser } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
-import { useMutation } from 'convex/react';
+import { useMutation, useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Alert, SafeAreaView, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
@@ -29,8 +32,18 @@ interface FavoritesMobileProps {
 
 export default function FavoritesMobile({ favorites: convexFavorites = [] }: FavoritesMobileProps) {
   const router = useRouter();
+  const { user: clerkUser } = useUser();
   const [selectedCategory, setSelectedCategory] = useState<Category>('all');
+  const [showTripSelector, setShowTripSelector] = useState(false);
+  const [selectedFavoriteItem, setSelectedFavoriteItem] = useState<FavoriteItem | null>(null);
   const removeFromFavorites = useMutation(api.favorites.removeFromFavorites);
+  const createBooking = useMutation(api.bookings.createBooking);
+
+  // Get Convex user
+  const convexUser = useQuery(
+    api.users.getUser,
+    clerkUser ? { clerkId: clerkUser.id } : 'skip'
+  );
 
   // Transform Convex favorites to UI format
   const favorites: FavoriteItem[] = useMemo(() => {
@@ -112,7 +125,58 @@ export default function FavoritesMobile({ favorites: convexFavorites = [] }: Fav
   };
 
   const handleAddToTrip = (item: FavoriteItem) => {
-    Alert.alert('Thêm vào chuyến đi', 'Tính năng đang được phát triển');
+    if (!convexUser) {
+      Alert.alert('Lỗi', 'Vui lòng đăng nhập để thêm vào chuyến đi');
+      return;
+    }
+    setSelectedFavoriteItem(item);
+    setShowTripSelector(true);
+  };
+
+  const handleSelectTrip = async (tripId: Id<'trips'>) => {
+    if (!selectedFavoriteItem || !convexUser) {
+      return;
+    }
+
+    try {
+      // Parse location
+      const locationParts = selectedFavoriteItem.location.split(',');
+      const locationName = locationParts[0]?.trim() || selectedFavoriteItem.location;
+      const address = selectedFavoriteItem.location;
+
+      // Create booking from favorite item
+      const bookingData: any = {
+        tripId,
+        userId: convexUser._id,
+        type: selectedFavoriteItem.type,
+        provider: 'favorite',
+        externalId: selectedFavoriteItem.id,
+        name: selectedFavoriteItem.name,
+        description: selectedFavoriteItem.description,
+        location: {
+          name: locationName,
+          address: address,
+          coordinates: {
+            lat: 0, // Would need geocoding to get real coordinates
+            lng: 0,
+          },
+        },
+        price: selectedFavoriteItem.price || 0,
+        currency: 'VND',
+      };
+
+      await createBooking(bookingData);
+      
+      Alert.alert(
+        'Thành công',
+        `Đã thêm "${selectedFavoriteItem.name}" vào chuyến đi thành công!`
+      );
+      
+      setSelectedFavoriteItem(null);
+    } catch (error: any) {
+      console.error('Error adding favorite to trip:', error);
+      Alert.alert('Lỗi', error.message || 'Không thể thêm vào chuyến đi. Vui lòng thử lại.');
+    }
   };
 
   return (
@@ -153,6 +217,17 @@ export default function FavoritesMobile({ favorites: convexFavorites = [] }: Fav
           )}
         </View>
       </ScrollView>
+
+      {/* Trip Selector Modal */}
+      <TripSelectorModal
+        visible={showTripSelector}
+        onClose={() => {
+          setShowTripSelector(false);
+          setSelectedFavoriteItem(null);
+        }}
+        onSelectTrip={handleSelectTrip}
+        title="Chọn chuyến đi để thêm"
+      />
     </SafeAreaView>
   );
 }

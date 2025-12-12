@@ -1,3 +1,4 @@
+import BookingModal from '@/components/booking/booking-modal';
 import BookingsList from '@/components/trip/bookings-list';
 import BudgetBreakdown from '@/components/trip/budget-breakdown';
 import DayTimeline, { Day } from '@/components/trip/day-timeline';
@@ -58,6 +59,7 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
   const deleteTripMutation = useMutation(api.trips.deleteTrip);
   const updateItineraryMutation = useMutation(api.trips.updateItinerary);
   const shareTripMutation = useMutation(api.trips.shareTrip);
+  const deleteBookingMutation = useMutation(api.bookings.deleteBooking);
   
   // Query lại convexUser nếu chưa có (fallback)
   const { user: clerkUser } = useUser();
@@ -175,6 +177,7 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
   const [selectedDay, setSelectedDay] = useState<number>(1);
   const [showAddActivity, setShowAddActivity] = useState(false);
   const [isAddingActivity, setIsAddingActivity] = useState(false);
+  const [showBookingModal, setShowBookingModal] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isSharing, setIsSharing] = useState(false);
   const [newActivity, setNewActivity] = useState({
@@ -615,6 +618,30 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
           },
         ]
       );
+    }
+  };
+
+  const handleDeleteBooking = async (booking: any) => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const confirmed = window.confirm(
+        `Bạn có chắc chắn muốn xóa đặt chỗ "${booking.name}"? Hành động này không thể hoàn tác.\n\nSố tiền ${new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(booking.price)} sẽ được cộng lại vào ngân sách.`
+      );
+      if (!confirmed) return;
+    } else {
+      // For mobile fallback
+      return;
+    }
+
+    try {
+      await deleteBookingMutation({ bookingId: booking.id as Id<'bookings'> });
+      // Danh sách bookings và budget sẽ tự động cập nhật nhờ Convex real-time subscription
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        // Success will be shown via real-time update - budget breakdown will automatically recalculate
+      } else {
+        Alert.alert('Thành công', 'Đã xóa đặt chỗ thành công. Ngân sách đã được cập nhật.');
+      }
+    } catch (error: any) {
+      Alert.alert('Lỗi', error.message || 'Không thể xóa đặt chỗ. Vui lòng thử lại.');
     }
   };
 
@@ -1161,7 +1188,21 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
                   </View>
 
                   {/* Bookings List */}
-                  <BookingsList bookings={transformedBookings} />
+                  <BookingsList 
+                    bookings={transformedBookings} 
+                    onDelete={handleDeleteBooking}
+                  />
+
+                  {/* Add Booking Button */}
+                  <View style={styles.addBookingContainer}>
+                    <TouchableOpacity
+                      style={styles.addBookingButton}
+                      onPress={() => setShowBookingModal(true)}
+                    >
+                      <Ionicons name="add-circle" size={24} color={COLORS.white} />
+                      <Text style={styles.addBookingText}>Đặt chỗ mới</Text>
+                    </TouchableOpacity>
+                  </View>
 
                   {/* Budget Breakdown */}
                   <BudgetBreakdown
@@ -1538,6 +1579,19 @@ export default function PlanningWeb({ user, convexUser }: PlanningWebProps) {
           </View>
         </View>
       </Modal>
+
+      {/* Booking Modal */}
+      {currentTrip?._id && (
+        <BookingModal
+          visible={showBookingModal}
+          tripId={currentTrip._id as Id<'trips'>}
+          onClose={() => setShowBookingModal(false)}
+          onSuccess={() => {
+            // Refresh bookings list will happen automatically via Convex subscription
+            setShowBookingModal(false);
+          }}
+        />
+      )}
     </View>
   );
 }
@@ -2463,6 +2517,41 @@ const styles = StyleSheet.create({
   },
   daySelectorTextActive: {
     color: COLORS.white,
+  },
+  addBookingContainer: {
+    marginTop: SPACING.lg,
+    marginBottom: SPACING.lg,
+  },
+  addBookingButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primary,
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: RADIUS.lg,
+    gap: SPACING.sm,
+    ...SHADOWS.md,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s ease',
+        ':hover': {
+          backgroundColor: COLORS.primaryDark,
+          transform: 'translateY(-1px)',
+          ...SHADOWS.lg,
+        },
+        ':active': {
+          transform: 'translateY(0)',
+        },
+      },
+    }),
+  },
+  addBookingText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.white,
+    letterSpacing: 0.3,
   },
 });
 
