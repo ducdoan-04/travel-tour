@@ -133,6 +133,8 @@ export default defineSchema({
       rating: v.number(),
       image: v.string(),
       description: v.string(),
+      category: v.optional(v.string()),
+      tags: v.optional(v.array(v.string())),
     })),
     expiresAt: v.number(),
     createdAt: v.number(),

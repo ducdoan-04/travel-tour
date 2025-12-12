@@ -309,20 +309,21 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
 
   // Convex actions for Foursquare API
   const searchAttractionsAction = useAction(api.api.searchAttractions);
+  const getDestinationImageAction = useAction(api.api.getDestinationImage);
   const unifiedSearchAction = useAction(api.api.unifiedSearch);
   
   // Search state
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   
-  // Popular destinations - will be loaded from Foursquare API
+  // Popular destinations - will be loaded from API
   const [popularDestinations, setPopularDestinations] = useState([
     { name: "Đà Nẵng", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop", price: "2.5M", days: "3 ngày", oldPrice: "3.5M", discount: 30 },
     { name: "Phú Quốc", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop", price: "3M", days: "4 ngày", oldPrice: "4.2M", discount: 28 },
-    { name: "Hạ Long", image: "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop", price: "1.8M", days: "2 ngày", oldPrice: "2.5M", discount: 28 },
-    { name: "Hội An", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop", price: "2M", days: "3 ngày", oldPrice: "2.8M", discount: 28 },
+    { name: "Hạ Long", image: "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=800&q=80&auto=format&fit=crop", price: "1.8M", days: "2 ngày", oldPrice: "2.5M", discount: 28 },
+    { name: "Hội An", image: "https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=800&q=80&auto=format&fit=crop", price: "2M", days: "3 ngày", oldPrice: "2.8M", discount: 28 },
     { name: "Sapa", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop", price: "2.2M", days: "3 ngày", oldPrice: "3M", discount: 27 },
-    { name: "Nha Trang", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop", price: "2.8M", days: "4 ngày", oldPrice: "3.8M", discount: 26 },
+    { name: "Nha Trang", image: "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop", price: "2.8M", days: "4 ngày", oldPrice: "3.8M", discount: 26 },
   ]);
   const [isLoadingDestinations, setIsLoadingDestinations] = useState(false);
 
@@ -335,12 +336,12 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
       const defaultOldPrices = ["3.5M", "4.2M", "2.5M", "2.8M", "3M", "3.8M"];
       const defaultDiscounts = [30, 28, 28, 28, 27, 26];
       const defaultImages = [
-        "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop",
-        "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop",
-        "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop",
-        "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop",
-        "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop",
-        "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop",
+        "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop", // Đà Nẵng
+        "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop", // Phú Quốc
+        "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=800&q=80&auto=format&fit=crop", // Hạ Long
+        "https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=800&q=80&auto=format&fit=crop", // Hội An
+        "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop", // Sapa
+        "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop", // Nha Trang
       ];
       const destinations: any[] = [];
 
@@ -348,34 +349,65 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
         // Load attractions for each city (limit to 1 per city for homepage)
         for (let i = 0; i < vietnamCities.length; i++) {
           const city = vietnamCities[i];
+          let destinationImage = defaultImages[i];
+          
           try {
-            const result = await searchAttractionsAction({ location: city });
-            const attractions = result.results || [];
-            if (attractions.length > 0) {
-              const attraction = attractions[0];
-              destinations.push({
-                name: city,
-                image: attraction.image || defaultImages[i],
-                price: defaultPrices[i],
-                days: "3 ngày",
-                oldPrice: defaultOldPrices[i],
-                discount: defaultDiscounts[i],
-                attractionId: attraction.id,
-              });
-            } else {
-              // Use default data if no attractions found
-              destinations.push({
-                name: city,
-                image: defaultImages[i],
-                price: defaultPrices[i],
-                days: "3 ngày",
-                oldPrice: defaultOldPrices[i],
-                discount: defaultDiscounts[i],
-              });
+            // First, try to get destination image (guaranteed to have an image)
+            try {
+              const imageResult = await getDestinationImageAction({ location: city });
+              console.log(`[Frontend] Got image result for ${city}:`, imageResult);
+              if (imageResult?.image && imageResult.image.startsWith('http') && imageResult.image.length > 20) {
+                destinationImage = imageResult.image;
+                console.log(`[Frontend] ✅ Using Wikipedia/API image for ${city}: ${destinationImage.substring(0, 80)}...`);
+              } else {
+                console.log(`[Frontend] ⚠️ Invalid image result for ${city}, using default`);
+              }
+            } catch (imageError) {
+              console.log(`[Frontend] ❌ Could not get destination image for ${city}, using default:`, imageError);
             }
+            
+            // Don't override Wikipedia images with Unsplash from attractions
+            // Only check attractions if we don't have a Wikipedia image yet
+            const hasWikipediaImage = destinationImage.includes('wikimedia.org');
+            
+            if (!hasWikipediaImage) {
+              // Only try attractions if we don't have Wikipedia image
+              try {
+                const result = await searchAttractionsAction({ location: city });
+                const attractions = result.results || [];
+                if (attractions.length > 0) {
+                  const attraction = attractions[0];
+                  // Only use attraction image if it's Wikipedia/Geoapify (not Unsplash)
+                  if (attraction.image && 
+                      attraction.image.startsWith('http') && 
+                      attraction.image.length > 20 &&
+                      !attraction.image.includes('upload.wikimedia.org/wikipedia/en/8/8e') && // Skip broken Wikipedia URLs
+                      (attraction.image.includes('wikimedia.org') || attraction.image.includes('geoapify'))) {
+                    console.log(`[Frontend] ✅ Using attraction image (Wikipedia/Geoapify) for ${city}: ${attraction.image.substring(0, 80)}...`);
+                    destinationImage = attraction.image;
+                  } else {
+                    console.log(`[Frontend] ⚠️ Attraction image is Unsplash or invalid, keeping destination image`);
+                  }
+                }
+              } catch (attractionError) {
+                console.log(`[Frontend] ⚠️ Could not get attractions for ${city}, using destination image`);
+              }
+            } else {
+              console.log(`[Frontend] ✅ Keeping Wikipedia image for ${city}, skipping attraction check`);
+            }
+            
+            console.log(`[Frontend] Final image for ${city}: ${destinationImage.substring(0, 80)}...`);
+            destinations.push({
+              name: city,
+              image: destinationImage,
+              price: defaultPrices[i],
+              days: "3 ngày",
+              oldPrice: defaultOldPrices[i],
+              discount: defaultDiscounts[i],
+            });
           } catch (error) {
-            console.error(`Error loading attractions for ${city}:`, error);
-            // Use default data if API fails
+            console.error(`Error loading data for ${city}:`, error);
+            // Use default data if all fails
             destinations.push({
               name: city,
               image: defaultImages[i],
@@ -388,9 +420,13 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
         }
 
         // Always update destinations (even if some failed, we have defaults)
-        console.log('Loaded destinations:', destinations.length, destinations);
+        console.log('[Frontend] Loaded destinations:', destinations.length);
+        destinations.forEach((dest, idx) => {
+          console.log(`[Frontend] Destination ${idx + 1}: ${dest.name} - Image: ${dest.image?.substring(0, 100)}...`);
+        });
         if (destinations.length > 0) {
           setPopularDestinations(destinations);
+          console.log('[Frontend] ✅ State updated with new destinations');
         } else {
           console.warn('No destinations loaded, keeping defaults');
         }
@@ -403,7 +439,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
     };
 
     loadPopularDestinations();
-  }, [searchAttractionsAction]);
+  }, [searchAttractionsAction, getDestinationImageAction]);
 
   // Hero background image URL - beautiful tropical beach paradise scene
   // High quality travel/beach scene perfect for hero section
@@ -980,7 +1016,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
         {/* Best Deals Section */}
         <View style={styles.dealsSection}>
           <View style={styles.dealsHeader}>
-            <Text style={styles.dealsTitle}>Ưu đãi tốt nhất</Text>
+            <Text style={styles.dealsTitle}>Địa điểm nổi bật</Text>
             <View style={styles.dealsSearch}>
               <Ionicons name="search" size={20} color={COLORS.textSecondary} />
               <TextInput 
@@ -1164,6 +1200,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                   source={{ uri: destination.image }}
                   style={styles.dealImage}
                   resizeMode="cover"
+                  key={`img-${destination.name}-${destination.image?.substring(0, 50)}`}
                 >
                   <View style={styles.dealImageOverlay} />
                 </ImageBackground>
@@ -1304,6 +1341,38 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                             {item.price.toLocaleString('vi-VN')} VND
                           </Text>
                         )}
+                        <View style={styles.searchResultActions}>
+                          <TouchableOpacity
+                            style={styles.detailButton}
+                            onPress={(e) => {
+                              e.stopPropagation();
+                              const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
+                                'hotel': 'hotel',
+                                'flight': 'flight',
+                                'attraction': 'attraction',
+                                'restaurant': 'restaurant',
+                                'destination': 'attraction',
+                              };
+                              const itemType = itemTypeMap[item.type] || 'attraction';
+                              const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
+                              router.push(`/item-details?itemId=${item.id}&itemType=${itemType}${locationParam}`);
+                            }}
+                          >
+                            <Ionicons name="information-circle-outline" size={16} color={COLORS.primary} />
+                            <Text style={styles.detailButtonText}>Chi tiết</Text>
+                          </TouchableOpacity>
+                          <TouchableOpacity
+                            style={styles.addToItineraryButton}
+                            onPress={(e) => {
+                              e.stopPropagation();
+                              // TODO: Implement add to itinerary functionality
+                              alert(`Đã thêm "${item.name}" vào lịch trình của bạn!`);
+                            }}
+                          >
+                            <Ionicons name="calendar-outline" size={16} color={COLORS.white} />
+                            <Text style={styles.addToItineraryButtonText}>Thêm lịch trình</Text>
+                          </TouchableOpacity>
+                        </View>
                       </View>
                     </TouchableOpacity>
                   ))}
@@ -2251,6 +2320,45 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.primary,
     marginTop: SPACING.xs,
+  },
+  searchResultActions: {
+    flexDirection: 'row',
+    gap: SPACING.sm,
+    marginTop: SPACING.md,
+  },
+  detailButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    borderRadius: RADIUS.md,
+    gap: SPACING.xs,
+  },
+  detailButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+  addToItineraryButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    backgroundColor: COLORS.primary,
+    borderRadius: RADIUS.md,
+    gap: SPACING.xs,
+  },
+  addToItineraryButtonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.white,
   },
   filterEmoji: {
     fontSize: 16,

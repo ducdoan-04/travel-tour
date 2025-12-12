@@ -33,7 +33,6 @@ function getCityCode(cityName: string): string | null {
     "can tho": "VCA",
     "cantho": "VCA",
     "sapa": "HAN", // Sapa uses Hanoi airport
-    "sapa": "HAN",
   };
   
   const normalizedName = cityName.toLowerCase().trim();
@@ -279,71 +278,531 @@ async function searchFoursquarePlaces(
   return data;
 }
 
-// Search attractions using Foursquare API
+// Helper function to search places using Geoapify Places API
+// Uses Circle filter (radius search) - BEST method for finding places near a location
+async function searchGeoapifyPlaces(
+  location: string,
+  category: 'attraction' | 'restaurant',
+  apiKey: string
+) {
+  console.log(`[Geoapify] Searching for: ${location} (${category})`);
+  
+  try {
+    // Step 1: Geocode location to get coordinates
+    const geocodeUrl = `https://api.geoapify.com/v1/geocode/search?text=${encodeURIComponent(location + ', Vietnam')}&limit=1&apiKey=${apiKey}`;
+      
+    const geocodeResponse = await fetch(geocodeUrl, {
+        headers: { "Accept": "application/json" },
+      });
+      
+    if (!geocodeResponse.ok) {
+      const errorText = await geocodeResponse.text().catch(() => 'Unknown error');
+      console.log(`[Geoapify] ⚠️ Geocoding failed: ${errorText.substring(0, 200)}`);
+      throw new Error(`Geoapify Geocoding error: ${geocodeResponse.status}`);
+    }
+    
+    const geocodeData = await geocodeResponse.json();
+    
+    if (!geocodeData.features || geocodeData.features.length === 0) {
+      console.log(`[Geoapify] ⚠️ No geocoding results for: ${location}`);
+      throw new Error('No geocoding results');
+  }
+  
+    const feature = geocodeData.features[0];
+    const lat = feature.geometry.coordinates[1];
+    const lon = feature.geometry.coordinates[0];
+    const placeId = feature.properties.place_id;
+    
+    console.log(`[Geoapify] ✅ Geocoded: lat=${lat}, lon=${lon}`);
+    
+    // Step 2: Search places using Circle filter (radius search) - BEST method
+    const categories = category === 'restaurant' 
+      ? 'catering.restaurant' 
+      : 'tourism.sights';
+    
+    // Try multiple formats in order of preference
+    const formats = [
+      // Format 1: Circle filter with categories (5km radius) - BEST for nearby search
+      `https://api.geoapify.com/v2/places?categories=${categories}&filter=circle:${lon},${lat},5000&limit=20&apiKey=${apiKey}`,
+      // Format 2: Place filter (search in entire city) - Good fallback
+      placeId ? `https://api.geoapify.com/v2/places?categories=${categories}&filter=place:${placeId}&limit=20&apiKey=${apiKey}` : null,
+      // Format 3: Circle without categories (broader search)
+      `https://api.geoapify.com/v2/places?filter=circle:${lon},${lat},5000&limit=20&apiKey=${apiKey}`,
+    ].filter(Boolean) as string[];
+    
+    let response: Response | null = null;
+    let lastError: string = '';
+    
+    for (const endpoint of formats) {
+      try {
+      response = await fetch(endpoint, {
+          headers: { "Accept": "application/json" },
+      });
+      
+        if (response.ok) {
+          console.log(`[Geoapify] ✅ Places API success`);
+          break;
+        }
+        
+        if (response.status !== 400) {
+          const errorText = await response.text().catch(() => 'Unknown error');
+          lastError = `Status ${response.status}: ${errorText}`;
+          console.log(`[Geoapify] ⚠️ Format failed (${response.status})`);
+          break;
+        }
+        
+      const errorText = await response.text().catch(() => 'Unknown error');
+        lastError = errorText;
+        console.log(`[Geoapify] ⚠️ Format failed (400), trying next...`);
+      } catch (error: any) {
+        lastError = error.message;
+      }
+    }
+    
+    if (!response || !response.ok) {
+      const errorText = lastError || 'Unknown error';
+      console.error(`[Geoapify] ❌ API error: ${errorText.substring(0, 200)}`);
+      throw new Error(`Geoapify API error: ${response?.status || 'network'} - ${errorText}`);
+    }
+
+    const data = await response.json();
+    console.log(`[Geoapify] ✅ Found ${data.features?.length || 0} results`);
+    
+    if (!data.features || data.features.length === 0) {
+      return [];
+    }
+    
+    // Filter by category if we didn't use categories in the query
+    let filteredFeatures = data.features;
+    if (category === 'attraction') {
+      filteredFeatures = data.features.filter((f: any) => {
+        const cats = f.properties.categories || [];
+        return cats.some((c: string) => c.startsWith('tourism') || c.includes('attraction') || c.includes('sight'));
+      });
+    } else if (category === 'restaurant') {
+      filteredFeatures = data.features.filter((f: any) => {
+        const cats = f.properties.categories || [];
+        return cats.some((c: string) => c.startsWith('catering') || c.includes('restaurant') || c.includes('food'));
+      });
+    }
+    
+    // Helper function to get image - Try Wikipedia first for attractions, fallback to curated images
+    async function getPlaceImage(placeName: string, category: string, location: string): Promise<string> {
+      const WIKIPEDIA_ACCESS_TOKEN = process.env.WIKIPEDIA_ACCESS_TOKEN;
+      
+      // Try Wikipedia for attractions (not restaurants - they usually don't have Wikipedia pages)
+      if (category === 'attraction' && WIKIPEDIA_ACCESS_TOKEN) {
+        try {
+          // Clean place name for Wikipedia search - remove common Vietnamese prefixes
+          const cleanName = placeName
+            .replace(/^(Sân bay|Cảng|Chùa|Đền|Nhà thờ|Bảo tàng|Công viên|Bãi biển|Vịnh|Núi|Sông|Hồ|Đài|Tượng đài|Cung|Trung tâm|Khu|Khu vực)\s+/i, '')
+            .trim();
+          
+          const wikiImage = await getWikipediaImage(cleanName || placeName, WIKIPEDIA_ACCESS_TOKEN);
+          if (wikiImage) {
+            console.log(`[getPlaceImage] ✅ Using Wikipedia image for ${placeName}`);
+            return wikiImage;
+          }
+        } catch (error) {
+          console.log(`[getPlaceImage] ⚠️ Wikipedia failed for ${placeName}, using fallback`);
+        }
+      }
+      
+      // Fallback to curated images
+      const vietnamLocationImages: Record<string, string> = {
+        'Đà Nẵng': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
+        'Phú Quốc': 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop',
+        'Hạ Long': 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=800&q=80&auto=format&fit=crop',
+        'Hội An': 'https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=800&q=80&auto=format&fit=crop',
+        'Sapa': 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop',
+        'Nha Trang': 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop',
+      };
+      
+      const famousAttractions: Record<string, string> = {
+        'Bà Nà Hills': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
+        'Cầu Vàng': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
+        'Chùa Linh Ứng': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
+        'Bãi biển Mỹ Khê': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
+        'Phố cổ Hội An': 'https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=800&q=80&auto=format&fit=crop',
+        'Vịnh Hạ Long': 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=800&q=80&auto=format&fit=crop',
+        'Vinpearl': 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop',
+        'Núi Fansipan': 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop',
+      };
+      
+      if (famousAttractions[placeName]) {
+        return famousAttractions[placeName];
+      }
+      
+      if (vietnamLocationImages[location]) {
+        return vietnamLocationImages[location];
+      }
+      
+      return category === 'restaurant' 
+        ? 'https://images.unsplash.com/photo-1559339352-11d035aa65de?w=800&q=80&auto=format&fit=crop'
+        : 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop';
+    }
+    
+    // Transform Geoapify response to our format
+    const results = await Promise.all(filteredFeatures.slice(0, 10).map(async (feature: any) => {
+      const properties = feature.properties;
+      const placeName = properties.name || 'Unnamed Place';
+      
+      // Get image - try Wikipedia first for attractions
+      const image = await getPlaceImage(placeName, category, location);
+      
+      // Extract additional data from raw datasource
+      const raw = properties.datasource?.raw || {};
+      const description = properties.description || 
+                         raw.description || 
+                         properties.categories?.join(', ') || 
+                  '';
+      
+      const phone = properties.contact?.phone || raw.phone || '';
+      const website = properties.website || raw.website || '';
+      const openingHours = properties.opening_hours || 
+                          properties.hours || 
+                          raw.opening_hours || 
+                          "N/A";
+      
+      return {
+        id: properties.place_id || properties.osm_id || feature.id || Math.random().toString(),
+        name: placeName,
+        location: properties.formatted || properties.address_line2 || properties.address || location,
+        coordinates: {
+          lat: feature.geometry?.coordinates?.[1] || properties.lat || 0,
+          lng: feature.geometry?.coordinates?.[0] || properties.lon || 0,
+        },
+        category: category,
+        description: description,
+        rating: 0, // Geoapify doesn't provide ratings
+        price: 0, // Price not available
+        image: image,
+        duration: category === 'attraction' ? "2-4 giờ" : "1-2 giờ",
+        openingHours: openingHours,
+        phone: phone || undefined,
+        website: website || undefined,
+        distance: properties.distance || undefined,
+      };
+    }));
+    
+    console.log(`[Geoapify] 📊 Processed ${results.length} places`);
+    return results;
+  } catch (error: any) {
+    console.error('[Geoapify] ❌ Request failed:', error.message);
+    throw error;
+  }
+}
+
+// Helper function to search OpenStreetMap places using Nominatim API (fallback)
+async function searchOpenStreetMapPlaces(
+  location: string,
+  category: 'attraction' | 'restaurant'
+) {
+  console.log(`[OpenStreetMap] Searching for: ${location} (${category})`);
+
+  let query = location;
+  if (category === 'restaurant') {
+    query = `${location} vietnam restaurant`;
+  } else {
+    query = `attraction ${location} vietnam`;
+  }
+
+  try {
+    const endpoint = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=20&addressdetails=1&extratags=1&countrycodes=vn`;
+    
+    const response = await fetch(endpoint, {
+      headers: {
+        "Accept": "application/json",
+        "User-Agent": "TravelTourApp/1.0 (contact: support@traveltour.app)",
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(`OpenStreetMap API error: ${response.status}`);
+    }
+
+    const data = await response.json();
+    console.log(`[OpenStreetMap] ✅ Found ${data.length || 0} results`);
+    
+    if (!data || data.length === 0) {
+      return [];
+    }
+    
+    // Helper function to get image - Try Wikipedia first for attractions, fallback to curated images
+    async function getPlaceImage(placeName: string, category: string, location: string): Promise<string> {
+      const WIKIPEDIA_ACCESS_TOKEN = process.env.WIKIPEDIA_ACCESS_TOKEN;
+      
+      // Try Wikipedia for attractions (not restaurants - they usually don't have Wikipedia pages)
+      if (category === 'attraction' && WIKIPEDIA_ACCESS_TOKEN) {
+        try {
+          // Clean place name for Wikipedia search - remove common Vietnamese prefixes
+          const cleanName = placeName
+            .replace(/^(Sân bay|Cảng|Chùa|Đền|Nhà thờ|Bảo tàng|Công viên|Bãi biển|Vịnh|Núi|Sông|Hồ|Đài|Tượng đài|Cung|Trung tâm|Khu|Khu vực)\s+/i, '')
+            .trim();
+          
+          const wikiImage = await getWikipediaImage(cleanName || placeName, WIKIPEDIA_ACCESS_TOKEN);
+          if (wikiImage) {
+            console.log(`[getPlaceImage] ✅ Using Wikipedia image for ${placeName}`);
+            return wikiImage;
+        }
+      } catch (error) {
+          console.log(`[getPlaceImage] ⚠️ Wikipedia failed for ${placeName}, using fallback`);
+        }
+      }
+      
+      // Fallback to curated images
+      const vietnamLocationImages: Record<string, string> = {
+        'Đà Nẵng': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
+        'Phú Quốc': 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop',
+        'Hạ Long': 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=800&q=80&auto=format&fit=crop',
+        'Hội An': 'https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=800&q=80&auto=format&fit=crop',
+        'Sapa': 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop',
+        'Nha Trang': 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop',
+      };
+      
+      const famousAttractions: Record<string, string> = {
+        'Bà Nà Hills': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
+        'Cầu Vàng': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
+        'Chùa Linh Ứng': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
+        'Bãi biển Mỹ Khê': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
+        'Phố cổ Hội An': 'https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=800&q=80&auto=format&fit=crop',
+        'Vịnh Hạ Long': 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=800&q=80&auto=format&fit=crop',
+        'Vinpearl': 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop',
+        'Núi Fansipan': 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop',
+      };
+        
+      if (famousAttractions[placeName]) {
+        return famousAttractions[placeName];
+      }
+      
+      if (vietnamLocationImages[location]) {
+        return vietnamLocationImages[location];
+      }
+      
+      return category === 'restaurant' 
+        ? 'https://images.unsplash.com/photo-1559339352-11d035aa65de?w=800&q=80&auto=format&fit=crop'
+        : 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop';
+    }
+    
+    // Transform OSM response to our format
+    const results = await Promise.all(data.slice(0, 10).map(async (place: any) => {
+      const placeName = place.display_name || place.name || 'Unnamed Place';
+      const image = await getPlaceImage(placeName, category, location);
+      
+      return {
+        id: place.place_id?.toString() || place.osm_id?.toString() || Math.random().toString(),
+        name: placeName,
+        location: place.display_name || location,
+        coordinates: {
+          lat: parseFloat(place.lat) || 0,
+          lng: parseFloat(place.lon) || 0,
+        },
+        category: category,
+        description: place.tags?.description || place.tags?.tourism || '',
+        rating: 0,
+        price: 0,
+        image: image,
+        duration: category === 'attraction' ? "2-4 giờ" : "1-2 giờ",
+        openingHours: "N/A",
+      };
+    }));
+    
+    console.log(`[OpenStreetMap] 📊 Processed ${results.length} places`);
+    return results;
+  } catch (error: any) {
+    console.error('[OpenStreetMap] ❌ Request failed:', error.message);
+    throw error;
+  }
+}
+
+// Helper function to get image from Wikipedia API
+async function getWikipediaImage(query: string, accessToken: string): Promise<string | null> {
+  try {
+    // Map Vietnamese city names to English names for Wikipedia
+    const cityNameMap: Record<string, string> = {
+      'Đà Nẵng': 'Da Nang',
+      'Phú Quốc': 'Phu Quoc',
+      'Hạ Long': 'Ha Long Bay',
+      'Hội An': 'Hoi An',
+      'Sapa': 'Sa Pa', // Wikipedia uses "Sa Pa" with space
+      'Nha Trang': 'Nha Trang',
+    };
+    
+    const englishName = cityNameMap[query] || query;
+    
+    // Try Wikipedia REST API with access token
+    const wikiQueries = [englishName, query];
+    
+    for (const wikiQuery of wikiQueries) {
+      try {
+        const encodedQuery = encodeURIComponent(wikiQuery);
+        const wikiUrl = `https://en.wikipedia.org/api/rest_v1/page/summary/${encodedQuery}`;
+        
+        console.log(`[Wikipedia] Trying to get image for: ${wikiQuery}`);
+        
+        // Wikipedia REST API is public and doesn't require authentication
+        // Try without Authorization first (most reliable)
+        let wikiResponse = await fetch(wikiUrl, {
+          headers: {
+            "Accept": "application/json",
+            "User-Agent": "TravelTourApp/1.0 (contact: support@traveltour.app)",
+          },
+        });
+        
+        // If that fails, try with Authorization header (for rate limits)
+        if (!wikiResponse.ok && accessToken && accessToken.length > 50) {
+          console.log(`[Wikipedia] Retrying with Authorization header for ${wikiQuery}`);
+          wikiResponse = await fetch(wikiUrl, {
+            headers: {
+              "Accept": "application/json",
+              "Authorization": `Bearer ${accessToken}`,
+              "User-Agent": "TravelTourApp/1.0 (contact: support@traveltour.app)",
+            },
+          });
+        }
+        
+        if (wikiResponse.ok) {
+          const wikiData = await wikiResponse.json();
+          
+          // Try originalimage first (if available) - this is the full-size image
+          if (wikiData.originalimage?.source) {
+            const originalUrl = wikiData.originalimage.source;
+            if (originalUrl.startsWith('http') && originalUrl.length > 20) {
+              console.log(`[Wikipedia] ✅ Found originalimage for ${wikiQuery}: ${originalUrl.substring(0, 100)}`);
+              return originalUrl;
+            }
+          }
+          
+          // Fallback to thumbnail
+          if (wikiData.thumbnail?.source) {
+            let imageUrl = wikiData.thumbnail.source;
+            
+            // Fix Wikipedia thumbnail URL
+            // Format: https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Example.jpg/300px-Example.jpg
+            // We want: https://upload.wikimedia.org/wikipedia/commons/a/ab/Example.jpg
+            if (imageUrl.includes('/thumb/')) {
+              const parts = imageUrl.split('/thumb/');
+              if (parts.length === 2) {
+                const basePath = parts[0];
+                const thumbPath = parts[1];
+                const pathParts = thumbPath.split('/');
+                if (pathParts.length > 1) {
+                  pathParts.pop(); // Remove size suffix
+                  const filePath = pathParts.join('/');
+                  imageUrl = `${basePath}/${filePath}`;
+                }
+              }
+            }
+            
+            if (imageUrl.startsWith('http') && imageUrl.length > 20 && !imageUrl.includes('/thumb/')) {
+              console.log(`[Wikipedia] ✅ Found thumbnail image for ${wikiQuery}`);
+              return imageUrl;
+            }
+          }
+        } else {
+          console.log(`[Wikipedia] ⚠️ API error for ${wikiQuery}: ${wikiResponse.status}`);
+        }
+      } catch (error: any) {
+        console.log(`[Wikipedia] ❌ Error fetching ${wikiQuery}:`, error.message);
+      }
+    }
+    
+    return null;
+  } catch (error: any) {
+    console.error('[Wikipedia] ❌ Request failed:', error.message);
+    return null;
+  }
+}
+
+// Get destination image for a city (used by homepage)
+export const getDestinationImage = action({
+  args: {
+    location: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const location = args.location;
+    console.log(`[getDestinationImage] Getting image for: ${location}`);
+    
+    const WIKIPEDIA_ACCESS_TOKEN = process.env.WIKIPEDIA_ACCESS_TOKEN || 'eyJ0eXAiOiJKV1QiLCJhbGciOiJSUzI1NiJ9.eyJhdWQiOiJkNzMzMmU0YWQwZGFmZDE4NDk3MjZhNTMwNDdkMzA2MSIsImp0aSI6ImY1YzU1ZjA4ZDdlZTc1YWUwY2MwOWQ1YjY3OGFjM2JhZjkzMTgzMmU0NmZlNGVlZGI5MTYxZGVmZmJlMzFjMDM3ODAzOGE4Y2VlYjExMjA5IiwiaWF0IjoxNzY1NDk3NjIyLjA2Mzg2NCwibmJmIjoxNzY1NDk3NjIyLjA2Mzg2NywiZXhwIjozMzMyMjQwNjQyMi4wNjExNywic3ViIjoiODExNjUwMTgiLCJpc3MiOiJodHRwczovL21ldGEud2lraW1lZGlhLm9yZyIsInJhdGVsaW1pdCI6eyJyZXF1ZXN0c19wZXJfdW5pdCI6NTAwMCwidW5pdCI6IkhPVVIifSwic2NvcGVzIjpbImJhc2ljIl19.rIAtsYkL0NhNr1DK_Kx1drj_U6sM-eiu_nSnEQMk-S3cZYU-SLoK1SWhnoz2jIH12qYUZAu2-Aaw-yFVi3qTgkjp-eFFNqDP15roCi5uTfncUiNo4Twr_Tg3sTSahD-IoIP0Figuo36iDJOpwncsKD583QDDi7L4rKsKKr8rH2yqv1euikQVxMgyCjJRDB3ZTA2ukbecrvbwMnaktysBltIraSaxUQjASKG9YwIOtR7b5fc92Rf-LN5VYkoFwMGwU-k1XqZOyHmW1bHgHM-DExToz1X0_lCPmEYaQPzKGMvdZwPwPtZFonupIQNBVDm51fGvRh5m8k_w0oR4Xkza5EOWkXMIfefuo_5TJIFCmq4l1a34ZNSIsmKaKQX4Qo5Y3DBnZXjNip5uQ3cj0SedQncoJaOAMoFH7_-w3x8L_IJsfTpReUFPGH-HF4Dw6OpTO_dGA_mgEbor7km7HJ6rDqWmRuHOB2DmVeflAXmyqE7QmgX6sgCIIbIwL9bwpmFRaqwAaBNSExDHWHzRygRCybCy56OwaZ8G44PTAhO2Z9S5cQ11YwpkIRbk7cvfdNJuG_EPl2B7xsrgVmuRsriK89SJiBTLI5Dhu76LEeIOme_fOR11DUjIQRADQHLKqXMUd3DUl1ueUglyb2cPwL-ZesBbV0ul6e-IBQj6gnJmoeo';
+    
+    if (WIKIPEDIA_ACCESS_TOKEN) {
+      console.log(`[getDestinationImage] Trying Wikipedia API for ${location}...`);
+      const wikiImage = await getWikipediaImage(location, WIKIPEDIA_ACCESS_TOKEN);
+      if (wikiImage) {
+        console.log(`[getDestinationImage] ✅ Using Wikipedia image for ${location}: ${wikiImage.substring(0, 100)}`);
+        return { image: wikiImage };
+      } else {
+        console.log(`[getDestinationImage] ⚠️ Wikipedia returned no image for ${location}, using fallback`);
+      }
+    } else {
+      console.log(`[getDestinationImage] ⚠️ No Wikipedia access token, using fallback`);
+    }
+    
+    // Fallback to curated Unsplash images
+    const destinationImages: Record<string, string> = {
+      'Đà Nẵng': 'https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop',
+      'Phú Quốc': 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop',
+      'Hạ Long': 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=800&q=80&auto=format&fit=crop',
+      'Hội An': 'https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=800&q=80&auto=format&fit=crop',
+      'Sapa': 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop',
+      'Nha Trang': 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop',
+    };
+    
+    const image = destinationImages[location] || 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop';
+    console.log(`[getDestinationImage] Using fallback image for ${location}`);
+    return { image };
+  },
+});
+
+// Search attractions using Geoapify Places API (with OpenStreetMap as fallback)
 export const searchAttractions = action({
   args: {
     location: v.string(),
     category: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const FOURSQUARE_API_KEY = process.env.FOURSQUARE_API_KEY;
-
-    if (!FOURSQUARE_API_KEY) {
-      // Fallback to mock data if API key not configured
-      console.warn("Foursquare API key not configured, using mock data");
-      return await ctx.runAction(api.api.getMockAttractions, {
-        city: args.location,
-      });
-    }
-
-    try {
-      // Foursquare Places API - Search for tourist attractions
-      // Category 16000 = Tourist Attractions
-      // Using limit=50 to get maximum results from free tier
-      console.log(`Searching Foursquare for attractions: ${args.location}`);
-      const data = await searchFoursquarePlaces(
-        args.location,
-        '16000',
-        FOURSQUARE_API_KEY,
-        50 // Get maximum results (free tier limit)
-      );
-      
-      console.log(`Foursquare returned ${data.results?.length || 0} results`);
-      
-      // Transform Foursquare response to match our format
-      const transformedResults = data.results?.map((place: any) => ({
-        id: place.fsq_id,
-        name: place.name,
-        location: place.location?.formatted_address || args.location,
-        coordinates: {
-          lat: place.geocodes?.main?.latitude || 0,
-          lng: place.geocodes?.main?.longitude || 0,
-        },
-        category: place.categories?.[0]?.name || 'attraction',
-        description: place.description || place.categories?.[0]?.name || '',
-        rating: 0, // Foursquare free tier doesn't include ratings
-        price: 0, // Price not available in free tier
-        image: place.photos?.[0]?.prefix 
-          ? `${place.photos[0].prefix}300x300${place.photos[0].suffix}`
-          : 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=400',
-        duration: "2-4 giờ", // Default duration
-        openingHours: place.hours?.display || "N/A",
-      })) || [];
-
-      return {
-        results: transformedResults,
-        total: transformedResults.length,
-      };
-    } catch (error: any) {
-      console.error("Foursquare API error:", error.message || error);
-      // If API key is invalid (401), fallback to mock data
-      if (error.message?.includes('401') || error.message?.includes('Invalid request token')) {
-        console.warn("Foursquare API key appears to be invalid, using mock data");
-        return await ctx.runAction(api.api.getMockAttractions, {
-          city: args.location,
-        });
+    const GEOAPIFY_API_KEY = process.env.GEOAPIFY_API_KEY || 'eb78ec7a127445c0a25ea8b5e856442a';
+    
+    console.log(`[searchAttractions] Location: ${args.location}`);
+    console.log(`[searchAttractions] API Key exists: ${!!GEOAPIFY_API_KEY}`);
+    
+    // Try Geoapify first (has better data)
+    if (GEOAPIFY_API_KEY) {
+      try {
+        console.log(`[searchAttractions] Trying Geoapify...`);
+        const geoapifyResults = await searchGeoapifyPlaces(args.location, 'attraction', GEOAPIFY_API_KEY);
+        
+        console.log(`[searchAttractions] Geoapify returned ${geoapifyResults.length} results`);
+        
+        if (geoapifyResults.length > 0) {
+          console.log(`[searchAttractions] ✅ Using Geoapify results`);
+          return {
+            results: geoapifyResults,
+            total: geoapifyResults.length,
+          };
+        } else {
+          console.log(`[searchAttractions] ⚠️ Geoapify returned 0 results, trying OpenStreetMap`);
+        }
+      } catch (geoapifyError: any) {
+        console.error(`[searchAttractions] ❌ Geoapify failed:`, geoapifyError.message);
+        console.error("[searchAttractions] Trying OpenStreetMap fallback...");
       }
-      // Fallback to mock data on other errors
+    } else {
+      console.log(`[searchAttractions] ⚠️ No API key, skipping Geoapify`);
+    }
+    
+    // Fallback to OpenStreetMap
+    try {
+      console.log(`[searchAttractions] Searching OpenStreetMap for: ${args.location} (attraction)`);
+      const osmResults = await searchOpenStreetMapPlaces(args.location, 'attraction');
+      
+      return {
+        results: osmResults,
+        total: osmResults.length,
+      };
+    } catch (osmError: any) {
+      console.error("OpenStreetMap failed, using mock data:", osmError.message);
+      // Final fallback to mock data
       try {
         return await ctx.runAction(api.api.getMockAttractions, {
           city: args.location,
@@ -355,61 +814,54 @@ export const searchAttractions = action({
   },
 });
 
-// Search restaurants using Foursquare API
+// Search restaurants using Geoapify Places API (with OpenStreetMap as fallback)
 export const searchRestaurants = action({
   args: {
     location: v.string(),
   },
   handler: async (ctx, args) => {
-    const FOURSQUARE_API_KEY = process.env.FOURSQUARE_API_KEY;
-
-    if (!FOURSQUARE_API_KEY) {
-      // Fallback to mock data if API key not configured
-      console.warn("Foursquare API key not configured, using mock data");
-      return await ctx.runAction(api.api.getMockRestaurants, {
-        city: args.location,
-      });
+    const GEOAPIFY_API_KEY = process.env.GEOAPIFY_API_KEY || 'eb78ec7a127445c0a25ea8b5e856442a';
+    
+    console.log(`[searchRestaurants] Location: ${args.location}`);
+    console.log(`[searchRestaurants] API Key exists: ${!!GEOAPIFY_API_KEY}`);
+    
+    // Try Geoapify first (has better data)
+    if (GEOAPIFY_API_KEY) {
+      try {
+        console.log(`[searchRestaurants] Trying Geoapify...`);
+        const geoapifyResults = await searchGeoapifyPlaces(args.location, 'restaurant', GEOAPIFY_API_KEY);
+        
+        console.log(`[searchRestaurants] Geoapify returned ${geoapifyResults.length} results`);
+        
+        if (geoapifyResults.length > 0) {
+          console.log(`[searchRestaurants] ✅ Using Geoapify results`);
+          return {
+            results: geoapifyResults,
+            total: geoapifyResults.length,
+          };
+        } else {
+          console.log(`[searchRestaurants] ⚠️ Geoapify returned 0 results, trying OpenStreetMap`);
+        }
+      } catch (geoapifyError: any) {
+        console.error(`[searchRestaurants] ❌ Geoapify failed:`, geoapifyError.message);
+        console.error("[searchRestaurants] Trying OpenStreetMap fallback...");
+      }
+    } else {
+      console.log(`[searchRestaurants] ⚠️ No API key, skipping Geoapify`);
     }
-
+    
+    // Fallback to OpenStreetMap
     try {
-      // Foursquare Places API - Search for restaurants
-      // Category 13000 = Restaurants
-      // Using limit=50 to get maximum results from free tier
-      console.log(`Searching Foursquare for restaurants: ${args.location}`);
-      const data = await searchFoursquarePlaces(
-        args.location,
-        '13000',
-        FOURSQUARE_API_KEY,
-        50 // Get maximum results (free tier limit)
-      );
+      console.log(`[searchRestaurants] Searching OpenStreetMap for: ${args.location} (restaurant)`);
+      const osmResults = await searchOpenStreetMapPlaces(args.location, 'restaurant');
       
-      // Transform Foursquare response to match our format
-      const transformedResults = data.results?.map((place: any) => ({
-        id: place.fsq_id,
-        name: place.name,
-        location: place.location?.formatted_address || args.location,
-        coordinates: {
-          lat: place.geocodes?.main?.latitude || 0,
-          lng: place.geocodes?.main?.longitude || 0,
-        },
-        category: place.categories?.[0]?.name || 'restaurant',
-        cuisine: place.categories?.[0]?.name || 'International',
-        description: place.description || place.categories?.[0]?.name || '',
-        rating: 0, // Foursquare free tier doesn't include ratings
-        price: 0, // Price not available in free tier
-        image: place.photos?.[0]?.prefix 
-          ? `${place.photos[0].prefix}300x300${place.photos[0].suffix}`
-          : 'https://images.unsplash.com/photo-1559339352-11d035aa65de?w=400',
-        openingHours: place.hours?.display || "N/A",
-      })) || [];
-
       return {
-        results: transformedResults,
-        total: transformedResults.length,
+        results: osmResults,
+        total: osmResults.length,
       };
-    } catch (error) {
-      console.error("Foursquare API error:", error);
-      // Fallback to mock data on error
+    } catch (osmError: any) {
+      console.error("OpenStreetMap failed, using mock data:", osmError.message);
+      // Final fallback to mock data
       try {
         return await ctx.runAction(api.api.getMockRestaurants, {
           city: args.location,

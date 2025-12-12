@@ -72,6 +72,8 @@ export const saveSearchCache = mutation({
       rating: v.number(),
       image: v.string(),
       description: v.string(),
+      category: v.optional(v.string()),
+      tags: v.optional(v.array(v.string())),
     })),
   },
   handler: async (ctx, args) => {
