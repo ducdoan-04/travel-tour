@@ -85,13 +85,45 @@ export default function ItemDetailsWeb() {
         // If we navigated from a search list, use store data to avoid extra API calls
         if (canUseStore && selectedItem) {
           const img = selectedItem.image;
+          let price = selectedItem.price || 0;
+          const rating = selectedItem.rating || 0;
+          
+          // Estimate price if not available
+          if (price === 0) {
+            if (itemType === 'hotel') {
+              if (rating >= 4.5) {
+                price = 5000000;
+              } else if (rating >= 4.0) {
+                price = 3000000;
+              } else if (rating >= 3.5) {
+                price = 1500000;
+              } else {
+                price = 1000000;
+              }
+            } else if (itemType === 'restaurant') {
+              if (rating >= 4.5) {
+                price = 500000;
+              } else if (rating >= 4.0) {
+                price = 300000;
+              } else {
+                price = 200000;
+              }
+            } else if (itemType === 'attraction') {
+              price = 200000;
+            } else if (itemType === 'flight') {
+              price = 2500000;
+            } else {
+              price = 200000;
+            }
+          }
+          
           setItem({
             id: selectedItem.id,
             name: selectedItem.name,
             location: selectedItem.location || 'N/A',
             address: selectedItem.location || 'N/A',
-            price: selectedItem.price || 0,
-            rating: selectedItem.rating || 0,
+            price: price,
+            rating: rating,
             images: (typeof img === 'string' && img.startsWith('http')) ? [img] : [],
             description: selectedItem.description || 'Không có mô tả.',
             amenities: [],
@@ -111,13 +143,45 @@ export default function ItemDetailsWeb() {
         });
 
         // Transform data to match UI format
+        let price = itemData.price || 0;
+        const rating = itemData.rating || 0;
+        
+        // Estimate price if not available
+        if (price === 0) {
+          if (itemType === 'hotel') {
+            if (rating >= 4.5) {
+              price = 5000000;
+            } else if (rating >= 4.0) {
+              price = 3000000;
+            } else if (rating >= 3.5) {
+              price = 1500000;
+            } else {
+              price = 1000000;
+            }
+          } else if (itemType === 'restaurant') {
+            if (rating >= 4.5) {
+              price = 500000;
+            } else if (rating >= 4.0) {
+              price = 300000;
+            } else {
+              price = 200000;
+            }
+          } else if (itemType === 'attraction') {
+            price = 200000;
+          } else if (itemType === 'flight') {
+            price = 2500000;
+          } else {
+            price = 200000;
+          }
+        }
+        
         const transformedItem = {
           id: itemData.id || itemId,
           name: itemData.name,
           location: itemData.location || 'N/A',
           address: itemData.address || itemData.location || 'N/A',
-          price: itemData.price || 0,
-          rating: itemData.rating || 0,
+          price: price,
+          rating: rating,
           images: itemData.image
             ? [itemData.image]
             : [
@@ -253,9 +317,9 @@ export default function ItemDetailsWeb() {
 
           {/* Main Info */}
           <View style={styles.mainInfo}>
-            <View style={styles.infoSection}>
+              <View style={styles.infoSection}>
               <View style={styles.header}>
-                <View>
+                <View style={styles.headerLeft}>
                   <Text style={styles.title}>{item.name}</Text>
                   <View style={styles.locationRow}>
                     <Ionicons name="location-outline" size={18} color={COLORS.textSecondary} />
@@ -278,6 +342,25 @@ export default function ItemDetailsWeb() {
                     </Text>
                   </View>
                 </View>
+                {item.price > 0 && (
+                  <View style={styles.headerPrice}>
+                    <Text style={styles.priceLabel}>
+                      {itemType === 'hotel' ? 'Từ' : itemType === 'flight' ? 'Giá' : 'Giá'}
+                    </Text>
+                    <Text style={styles.priceValue}>
+                      {new Intl.NumberFormat('vi-VN', {
+                        style: 'currency',
+                        currency: 'VND',
+                      }).format(item.price)}
+                    </Text>
+                    {itemType === 'hotel' && (
+                      <Text style={styles.pricePeriod}>/ đêm</Text>
+                    )}
+                    {itemType === 'restaurant' && (
+                      <Text style={styles.pricePeriod}>/ người</Text>
+                    )}
+                  </View>
+                )}
               </View>
 
               <Text style={styles.description}>{item.description}</Text>
@@ -401,6 +484,32 @@ const styles = StyleSheet.create({
   },
   header: {
     marginBottom: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 24,
+  },
+  headerLeft: {
+    flex: 1,
+  },
+  headerPrice: {
+    alignItems: 'flex-end',
+    minWidth: 200,
+  },
+  priceLabel: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    marginBottom: 4,
+  },
+  priceValue: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: COLORS.primary,
+  },
+  pricePeriod: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    marginTop: 4,
   },
   title: {
     fontSize: 28,

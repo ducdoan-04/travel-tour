@@ -79,7 +79,7 @@ export const getItemDetails = action({
               id: args.itemId,
               name: "Bà Nà Hills",
               location: args.location || "Đà Nẵng",
-              price: 0, // Attractions may not have price
+              price: 200000, // Estimate price for attractions
               rating: 4.8,
               image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800",
               description: "Khu du lịch trên núi với cầu Vàng nổi tiếng",
@@ -172,6 +172,40 @@ export const getItemDetails = action({
           image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800",
           description: `Dịch vụ ${args.itemType}`,
         };
+      }
+
+      // Ensure price is always > 0
+      if (itemData && (!itemData.price || itemData.price === 0)) {
+        const itemType = args.itemType;
+        const rating = itemData.rating || 0;
+        
+        if (itemType === 'hotel') {
+          if (rating >= 4.5) {
+            itemData.price = 5000000;
+          } else if (rating >= 4.0) {
+            itemData.price = 3000000;
+          } else if (rating >= 3.5) {
+            itemData.price = 1500000;
+          } else {
+            itemData.price = 1000000;
+          }
+        } else if (itemType === 'restaurant') {
+          if (rating >= 4.5) {
+            itemData.price = 500000;
+          } else if (rating >= 4.0) {
+            itemData.price = 300000;
+          } else {
+            itemData.price = 200000;
+          }
+        } else if (itemType === 'attraction') {
+          itemData.price = 200000;
+        } else if (itemType === 'flight') {
+          itemData.price = 2500000;
+        } else {
+          itemData.price = 200000;
+        }
+        
+        console.log(`[getItemDetails] 💰 Estimated price for ${itemData.name} (${itemType}): ${itemData.price} VND`);
       }
 
       return itemData;

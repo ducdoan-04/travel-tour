@@ -27,10 +27,10 @@ interface FavoriteItem {
 type Category = 'all' | 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport';
 
 interface FavoritesMobileProps {
-  favorites?: any[];
+  favorites?: any[] | undefined;
 }
 
-export default function FavoritesMobile({ favorites: convexFavorites = [] }: FavoritesMobileProps) {
+export default function FavoritesMobile({ favorites: convexFavorites }: FavoritesMobileProps) {
   const router = useRouter();
   const { user: clerkUser } = useUser();
   const [selectedCategory, setSelectedCategory] = useState<Category>('all');
@@ -45,14 +45,13 @@ export default function FavoritesMobile({ favorites: convexFavorites = [] }: Fav
     clerkUser ? { clerkId: clerkUser.id } : 'skip'
   );
 
-  // Transform Convex favorites to UI format
+  // Transform Convex favorites to UI format - đơn giản map từ Convex ra UI
   const favorites: FavoriteItem[] = useMemo(() => {
-    if (!convexFavorites || convexFavorites.length === 0) {
+    if (!convexFavorites || !Array.isArray(convexFavorites) || convexFavorites.length === 0) {
       return [];
     }
     
     return convexFavorites.map((f: any) => {
-      // Handle createdAt - it's a number (timestamp) in Convex
       const createdAt = f.createdAt 
         ? (typeof f.createdAt === 'number' ? new Date(f.createdAt) : new Date(f.createdAt))
         : new Date();
@@ -60,7 +59,7 @@ export default function FavoritesMobile({ favorites: convexFavorites = [] }: Fav
       return {
         id: f._id,
         name: f.name || 'Unnamed',
-        type: f.itemType || 'attraction',
+        type: (f.itemType || 'attraction') as FavoriteItem['type'],
         location: f.location || 'N/A',
         price: f.price,
         rating: f.rating,
@@ -70,15 +69,6 @@ export default function FavoritesMobile({ favorites: convexFavorites = [] }: Fav
       };
     });
   }, [convexFavorites]);
-  
-  // Debug logging
-  useEffect(() => {
-    console.log('FavoritesMobile - Data:', {
-      convexFavoritesCount: convexFavorites?.length || 0,
-      transformedFavoritesCount: favorites.length,
-      favorites: favorites,
-    });
-  }, [convexFavorites, favorites]);
 
   // Filter by category
   const filteredFavorites = useMemo(() => {

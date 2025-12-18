@@ -27,16 +27,17 @@ interface FavoriteItem {
 type Category = 'all' | 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport';
 
 interface FavoritesWebProps {
-  favorites?: any[];
+  favorites?: any[] | undefined;
 }
 
-export default function FavoritesWeb({ favorites: convexFavorites = [] }: FavoritesWebProps) {
+export default function FavoritesWeb({ favorites: convexFavoritesFromProps }: FavoritesWebProps) {
   const router = useRouter();
   const { user: clerkUser } = useUser();
   const [selectedCategory, setSelectedCategory] = useState<Category>('all');
   const [showTripSelector, setShowTripSelector] = useState(false);
   const [selectedFavoriteItem, setSelectedFavoriteItem] = useState<FavoriteItem | null>(null);
   const removeFromFavorites = useMutation(api.favorites.removeFromFavorites);
+  const removeFavoriteByItemId = useMutation(api.favorites.removeFavoriteByItemId);
   const createBooking = useMutation(api.bookings.createBooking);
 
   // Get Convex user
@@ -44,39 +45,41 @@ export default function FavoritesWeb({ favorites: convexFavorites = [] }: Favori
     api.users.getUser,
     clerkUser ? { clerkId: clerkUser.id } : 'skip'
   );
+  
+  // Query favorites trực tiếp từ Convex (fallback nếu props không có)
+  const favoritesFromQuery = useQuery(
+    api.favorites.getUserFavorites,
+    convexUser?._id ? { userId: convexUser._id } : 'skip'
+  );
+  
+  // Ưu tiên dùng props, nếu không có thì dùng query trực tiếp
+  const convexFavorites = convexFavoritesFromProps !== undefined 
+    ? convexFavoritesFromProps 
+    : favoritesFromQuery;
 
-  // Transform Convex favorites to UI format
+  // Transform Convex favorites to UI format - đơn giản map từ Convex ra UI (giống mobile)
   const favorites: FavoriteItem[] = useMemo(() => {
-    console.log('🔄 FavoritesWeb - Transforming favorites:', {
+    console.log('🔄 FavoritesWeb - Received props:', {
       convexFavorites,
+      isUndefined: convexFavorites === undefined,
+      isNull: convexFavorites === null,
       isArray: Array.isArray(convexFavorites),
       length: convexFavorites?.length || 0,
+      type: typeof convexFavorites,
     });
     
-    if (!convexFavorites) {
-      console.log('⚠️ FavoritesWeb - convexFavorites is null/undefined');
+    if (!convexFavorites || !Array.isArray(convexFavorites) || convexFavorites.length === 0) {
+      console.log('⚠️ FavoritesWeb - No favorites to transform');
       return [];
     }
     
-    if (!Array.isArray(convexFavorites)) {
-      console.log('⚠️ FavoritesWeb - convexFavorites is not an array:', typeof convexFavorites);
-      return [];
-    }
-    
-    if (convexFavorites.length === 0) {
-      console.log('ℹ️ FavoritesWeb - convexFavorites is empty array');
-      return [];
-    }
-    
-    const transformed = convexFavorites.map((f: any, index: number) => {
-      console.log(`🔄 FavoritesWeb - Transforming item ${index}:`, f);
-      
-      // Handle createdAt - it's a number (timestamp) in Convex
+    console.log(`✅ FavoritesWeb - Transforming ${convexFavorites.length} items`);
+    return convexFavorites.map((f: any) => {
       const createdAt = f.createdAt 
         ? (typeof f.createdAt === 'number' ? new Date(f.createdAt) : new Date(f.createdAt))
         : new Date();
       
-      const item = {
+      return {
         id: f._id,
         name: f.name || 'Unnamed',
         type: (f.itemType || 'attraction') as FavoriteItem['type'],
@@ -87,13 +90,7 @@ export default function FavoritesWeb({ favorites: convexFavorites = [] }: Favori
         description: f.description,
         savedAt: createdAt.toISOString(),
       };
-      
-      console.log(`✅ FavoritesWeb - Transformed item ${index}:`, item);
-      return item;
     });
-    
-    console.log('✅ FavoritesWeb - All transformed:', transformed);
-    return transformed;
   }, [convexFavorites]);
 
   // Remove input focus outline on web
@@ -129,41 +126,25 @@ export default function FavoritesWeb({ favorites: convexFavorites = [] }: Favori
     });
   }, [filteredFavorites]);
   
-  // Debug logging - moved after sortedFavorites is declared
-  useEffect(() => {
-    console.log('🔍 FavoritesWeb - Data:', {
-      convexFavoritesRaw: convexFavorites,
-      convexFavoritesCount: convexFavorites?.length || 0,
-      convexFavoritesType: Array.isArray(convexFavorites) ? 'array' : typeof convexFavorites,
-      transformedFavoritesCount: favorites.length,
-      transformedFavorites: favorites,
-      sortedFavoritesCount: sortedFavorites.length,
-    });
-  }, [convexFavorites, favorites, sortedFavorites]);
 
   const handleCategoryChange = (category: Category) => {
     setSelectedCategory(category);
   };
 
   const handleRemove = async (item: FavoriteItem) => {
-    Alert.alert(
-      'Xóa khỏi yêu thích',
-      `Bạn có chắc chắn muốn xóa "${item.name}" khỏi danh sách yêu thích?`,
-      [
-        { text: 'Không', style: 'cancel' },
-        {
-          text: 'Xóa',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await removeFromFavorites({ favoriteId: item.id as any });
-            } catch (error: any) {
-              Alert.alert('Lỗi', error.message || 'Không thể xóa khỏi yêu thích. Vui lòng thử lại.');
-            }
-          },
-        },
-      ]
-    );
+    if (!convexUser) {
+      Alert.alert('Lỗi', 'Vui lòng đăng nhập để xóa khỏi yêu thích');
+      return;
+    }
+
+    try {
+      // item.id là favoriteId từ Convex (_id)
+      await removeFromFavorites({ favoriteId: item.id as any });
+      // Real-time update sẽ tự động cập nhật UI
+    } catch (error: any) {
+      console.error('Error removing favorite:', error);
+      Alert.alert('Lỗi', error?.message || 'Không thể xóa khỏi yêu thích. Vui lòng thử lại.');
+    }
   };
 
   const handleBookNow = (item: FavoriteItem) => {
@@ -261,17 +242,6 @@ export default function FavoritesWeb({ favorites: convexFavorites = [] }: Favori
 
           {/* Category Tabs */}
           <CategoryTabs onCategoryChange={handleCategoryChange} />
-
-          {/* Debug Info - Remove in production */}
-          {process.env.NODE_ENV === 'development' && (
-            <View style={{ padding: 16, backgroundColor: '#f0f0f0', marginBottom: 16, borderRadius: 8 }}>
-              <Text style={{ fontSize: 12, color: '#666' }}>
-                Debug: convexFavorites={convexFavorites?.length || 0}, 
-                favorites={favorites.length}, 
-                sorted={sortedFavorites.length}
-              </Text>
-            </View>
-          )}
 
           {/* Favorites Grid */}
           {sortedFavorites.length === 0 ? (

@@ -1,7 +1,7 @@
 import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
 import { useItemStore } from '@/store/useItemStore';
-import { User } from '@clerk/clerk-expo';
+import { User, useUser } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { useRouter, useSegments } from 'expo-router';
@@ -38,11 +38,73 @@ interface SearchResult {
   description: string;
 }
 
-export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
+export default function ExploreWeb({ user, convexUser: convexUserProp }: ExploreWebProps) {
   const router = useRouter();
   const segments = useSegments();
   const currentRoute = segments[segments.length - 1] || 'index';
   const { setSelectedItem } = useItemStore();
+  
+  // Get Clerk user if not provided
+  const { user: clerkUser } = useUser();
+  const finalUser = user || clerkUser;
+  
+  // Fallback: Query convexUser if not provided from props
+  const convexUserFromQuery = useQuery(
+    api.users.getUser,
+    (finalUser?.id && !convexUserProp) ? { clerkId: finalUser.id } : "skip"
+  );
+  
+  // Use convexUser from props if available, otherwise use from query
+  const convexUser = convexUserProp || convexUserFromQuery;
+  
+  // Mutation to create user
+  const createUser = useMutation(api.users.createUser);
+  
+  // Auto-create user in Convex if not exists
+  React.useEffect(() => {
+    const syncUserToConvex = async () => {
+      if (finalUser && !convexUser) {
+        try {
+          const clerkId = finalUser.id;
+          const email = finalUser.emailAddresses?.[0]?.emailAddress || finalUser.primaryEmailAddress?.emailAddress || "";
+          
+          // Xử lý name: ưu tiên fullName, nếu không có thì ghép firstName + lastName
+          let name = finalUser.fullName || "";
+          if (!name && (finalUser.firstName || finalUser.lastName)) {
+            name = [finalUser.firstName, finalUser.lastName].filter(Boolean).join(" ").trim();
+          }
+          
+          // Lấy name từ unsafeMetadata nếu có
+          if (!name && finalUser.unsafeMetadata?.fullName) {
+            name = String(finalUser.unsafeMetadata.fullName);
+          }
+          
+          const avatar = finalUser.imageUrl || undefined;
+          
+          if (clerkId && email) {
+            console.log('🔄 ExploreWeb - Creating Convex user with:', { clerkId, email });
+            await createUser({
+              clerkId,
+              email,
+              name: name || undefined,
+              avatar,
+            });
+            console.log('✅ ExploreWeb - Convex user đã được tạo thành công');
+          } else {
+            console.warn('⚠️ ExploreWeb - Cannot create Convex user: missing id or email', {
+              hasId: !!clerkId,
+              hasEmail: !!email,
+            });
+          }
+        } catch (error: any) {
+          // Ignore errors - có thể user đã tồn tại hoặc có lỗi khác
+          console.log('⚠️ ExploreWeb - Không thể tạo Convex user:', error?.message || error);
+        }
+      }
+    };
+    
+    syncUserToConvex();
+  }, [finalUser, convexUser, createUser]);
   
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilters, setSelectedFilters] = useState({
@@ -105,14 +167,18 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
 
   const handleSearch = async () => {
     // Logic: 
-    // 1. Nếu có text query → search với text
-    // 2. Nếu chỉ có filters (không có text) → search với filters (dùng default location)
-    // 3. Nếu không có cả hai → không search
+    // 1. Nếu searchType là 'flight' và có đầy đủ thông tin flight → search flights
+    // 2. Nếu có text query → search với text
+    // 3. Nếu chỉ có filters (không có text) → search với filters (dùng default location)
+    // 4. Nếu không có cả hai → không search
     const hasQuery = searchQuery.trim().length > 0;
     const hasFilters = selectedFilters.interests.length > 0;
+    const hasFlightInfo = searchType === 'flight' && fromLocation.trim() && toLocation.trim() && departureDate.trim();
     
-    if (!hasQuery && !hasFilters) {
+    // Allow search if: has query, has filters, OR has flight info
+    if (!hasQuery && !hasFilters && !hasFlightInfo) {
       // Không có gì để search
+      Alert.alert('Thông báo', 'Vui lòng nhập thông tin tìm kiếm hoặc điền đầy đủ thông tin chuyến bay');
       return;
     }
     
@@ -122,11 +188,31 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
       // Determine search query: ưu tiên user input, nếu không có thì dùng default
       const searchQueryText = searchQuery.trim() || (hasFilters ? "Việt Nam" : "");
       
-      console.log('Searching with:', {
-        query: searchQueryText,
-        filters: selectedFilters.interests,
+      console.log('🔍 Search params:', {
+        searchType,
         hasQuery,
-        hasFilters
+        hasFilters,
+        hasFlightInfo,
+        fromLocation,
+        toLocation,
+        departureDate,
+        adults,
+      });
+      
+      // When searchType is 'flight', always include flight params if available
+      // This ensures flight search is performed even if there's cached data for the query
+      const shouldSearchFlights = searchType === 'flight' && fromLocation.trim() && toLocation.trim() && departureDate.trim();
+      const flightOrigin = shouldSearchFlights ? fromLocation.trim().toUpperCase() : ((fromLocation && toLocation) ? fromLocation.trim().toUpperCase() : undefined);
+      const flightDestination = shouldSearchFlights ? toLocation.trim().toUpperCase() : ((fromLocation && toLocation) ? toLocation.trim().toUpperCase() : undefined);
+      const flightDate = shouldSearchFlights ? departureDate.trim() : ((fromLocation && toLocation && departureDate) ? departureDate.trim() : undefined);
+      
+      console.log('✈️ Flight search check:', {
+        searchType,
+        shouldSearchFlights,
+        flightOrigin,
+        flightDestination,
+        flightDate,
+        hasFlightParams: !!(flightOrigin && flightDestination && flightDate),
       });
       
       const searchResult = await unifiedSearchAction({
@@ -137,10 +223,10 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
           interests: selectedFilters.interests.length > 0 ? selectedFilters.interests : undefined,
           destination: searchQueryText,
         },
-        // Include flights if user provided from/to/date
-        origin: fromLocation && toLocation ? fromLocation : undefined,
-        destination: fromLocation && toLocation ? toLocation : undefined,
-        departureDate: fromLocation && toLocation && departureDate ? departureDate : undefined,
+        // Include flights if searchType is 'flight' and has flight info, OR if user provided from/to/date
+        origin: flightOrigin,
+        destination: flightDestination,
+        departureDate: flightDate,
         returnDate: undefined, // Optional for now
         adults: adults,
         page: currentPage,
@@ -149,6 +235,18 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
 
       // Filter results by selected search type
       let filteredResults = searchResult.results || [];
+      
+      console.log('📊 Search results before filtering:', {
+        totalResults: filteredResults.length,
+        searchType,
+        resultsByType: {
+          flight: filteredResults.filter((r: SearchResult) => r.type === 'flight').length,
+          hotel: filteredResults.filter((r: SearchResult) => r.type === 'hotel').length,
+          attraction: filteredResults.filter((r: SearchResult) => r.type === 'attraction').length,
+          restaurant: filteredResults.filter((r: SearchResult) => r.type === 'restaurant').length,
+        }
+      });
+      
       if (searchType !== 'all') {
         filteredResults = filteredResults.filter((item: SearchResult) => {
           if (searchType === 'flight') return item.type === 'flight';
@@ -158,15 +256,12 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
         });
       }
       
-      // If user selected "flight" but no flights found, check if they provided flight params
-      if (searchType === 'flight' && filteredResults.length === 0) {
-        const hasFlightParams = fromLocation && toLocation && departureDate;
-        if (!hasFlightParams) {
-          console.log('⚠️ Flight search selected but missing required params (from/to/date)');
-        }
-      }
+      console.log('📊 Search results after filtering:', {
+        totalResults: filteredResults.length,
+        searchType,
+        flights: filteredResults.filter((r: SearchResult) => r.type === 'flight').length,
+      });
       
-      console.log('Search results:', filteredResults.length);
       setSearchResults(filteredResults);
       setTotalResults(filteredResults.length);
       setHasMore(searchResult.hasMore || false);
@@ -207,13 +302,6 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
       // Use search query if available, otherwise use default location for filter-only search
       const queryText = searchQuery.trim() || (hasFilters ? "Việt Nam" : "");
       
-      console.log('Filter changed, searching with:', {
-        query: queryText,
-        filters: newInterests,
-        hasQuery,
-        hasFilters
-      });
-      
       const searchResult = await unifiedSearchAction({
         query: queryText,
         filters: {
@@ -226,7 +314,6 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
         limit: itemsPerPage,
       });
       
-      console.log('Filter search results:', searchResult.results?.length || 0);
       setSearchResults(searchResult.results || []);
       setTotalResults(searchResult.total || searchResult.results?.length || 0);
       setHasMore(searchResult.hasMore || false);
@@ -268,20 +355,25 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
 
   // Handle favorite toggle
   const handleToggleFavorite = async (item: SearchResult, e?: any) => {
+    console.log('❤️ handleToggleFavorite called', { itemId: item.id, itemName: item.name });
+    
     if (e) {
       e.stopPropagation?.();
       e.preventDefault?.();
     }
 
     if (!convexUser) {
+      console.log('❌ No convexUser');
       Alert.alert('Lỗi', 'Vui lòng đăng nhập để thêm vào yêu thích');
       return;
     }
 
-    const itemId = item.id;
+    const itemId = String(item.id);
+    console.log('✅ convexUser exists:', convexUser._id);
     
     // Prevent multiple simultaneous clicks
     if (processingRef.current.has(itemId)) {
+      console.log('⏳ Already processing:', itemId);
       return;
     }
     
@@ -289,16 +381,20 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
     
     try {
       const isFavorited = favoritedItemIds.has(itemId);
+      console.log('📌 Current favorite status:', isFavorited);
       
       if (isFavorited) {
         // Remove from favorites
+        console.log('🗑️ Removing from favorites...');
         await removeFavoriteByItemId({
           userId: convexUser._id,
           itemId: itemId,
         });
+        console.log('✅ Removed from favorites');
         Alert.alert('Thành công', 'Đã xóa khỏi yêu thích');
       } else {
         // Add to favorites
+        console.log('➕ Adding to favorites...');
         // Map type to itemType
         const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
           'hotel': 'hotel',
@@ -309,11 +405,45 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
         };
         
         const itemType = itemTypeMap[item.type] || 'attraction';
+        console.log('📝 Item type:', itemType);
         
         // Ensure image is a valid URL
         const imageUrl = item.image && typeof item.image === 'string' && item.image.startsWith('http') 
           ? item.image 
           : undefined;
+        
+        // Ensure price is always > 0, estimate if needed
+        let price = item.price || 0;
+        const rating = item.rating || 0;
+        
+        if (price === 0) {
+          // Estimate price based on type and rating
+          if (itemType === 'hotel') {
+            if (rating >= 4.5) {
+              price = 5000000;
+            } else if (rating >= 4.0) {
+              price = 3000000;
+            } else if (rating >= 3.5) {
+              price = 1500000;
+            } else {
+              price = 1000000;
+            }
+          } else if (itemType === 'restaurant') {
+            if (rating >= 4.5) {
+              price = 500000;
+            } else if (rating >= 4.0) {
+              price = 300000;
+            } else {
+              price = 200000;
+            }
+          } else if (itemType === 'attraction') {
+            price = 200000;
+          } else if (itemType === 'flight') {
+            price = 2500000;
+          } else {
+            price = 200000;
+          }
+        }
         
         const favoriteData = {
           userId: convexUser._id,
@@ -321,17 +451,20 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
           itemType: itemType,
           name: item.name,
           location: item.location,
-          price: item.price,
-          rating: item.rating || 0,
+          price: price, // Always include price (estimated if needed)
+          rating: rating,
           image: imageUrl,
           description: item.description || '',
         };
         
-        await addToFavorites(favoriteData);
+        console.log('💾 Favorite data to save:', favoriteData);
+        const result = await addToFavorites(favoriteData);
+        console.log('✅ Added to favorites, result:', result);
         Alert.alert('Thành công', 'Đã thêm vào yêu thích');
       }
     } catch (error: any) {
-      console.error('Error toggling favorite:', error);
+      console.error('❌ Error toggling favorite:', error);
+      console.error('❌ Error details:', JSON.stringify(error, null, 2));
       Alert.alert('Lỗi', error?.message || 'Không thể cập nhật yêu thích. Vui lòng thử lại.');
     } finally {
       processingRef.current.delete(itemId);
@@ -395,27 +528,81 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
               <Ionicons name="image-outline" size={40} color={COLORS.textSecondary} />
             </View>
           )}
-          <TouchableOpacity
-            style={styles.favoriteButton}
-            onPress={(e) => handleToggleFavorite(item, e)}
-            onPressIn={(e) => {
-              e.stopPropagation?.();
-              e.preventDefault?.();
-            }}
-          >
-            <Ionicons
-              name={isFavorited ? "heart" : "heart-outline"}
-              size={22}
-              color={isFavorited ? "#FF6B6B" : COLORS.text}
-            />
-          </TouchableOpacity>
+          {Platform.OS === 'web' ? (
+            <View
+              style={styles.favoriteButton}
+              onClick={(e: any) => {
+                console.log('🖱️ Heart button onClick (web)');
+                e?.stopPropagation?.();
+                e?.preventDefault?.();
+                handleToggleFavorite(item, e);
+              }}
+              onMouseEnter={(e: any) => {
+                if (e?.currentTarget) {
+                  e.currentTarget.style.transform = 'scale(1.1)';
+                  e.currentTarget.style.backgroundColor = '#ffffff';
+                }
+              }}
+              onMouseLeave={(e: any) => {
+                if (e?.currentTarget) {
+                  e.currentTarget.style.transform = 'scale(1)';
+                  e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.98)';
+                }
+              }}
+            >
+              <Ionicons
+                name={isFavorited ? "heart" : "heart-outline"}
+                size={24}
+                color={isFavorited ? "#FF6B6B" : "#666666"}
+              />
+            </View>
+          ) : (
+            <TouchableOpacity
+              style={styles.favoriteButton}
+              onPress={(e) => {
+                console.log('🖱️ Heart button clicked');
+                if (e) {
+                  e.stopPropagation?.();
+                  e.preventDefault?.();
+                }
+                handleToggleFavorite(item, e);
+              }}
+              onPressIn={(e) => {
+                if (e) {
+                  e.stopPropagation?.();
+                  e.preventDefault?.();
+                }
+              }}
+              activeOpacity={0.7}
+            >
+              <Ionicons
+                name={isFavorited ? "heart" : "heart-outline"}
+                size={24}
+                color={isFavorited ? "#FF6B6B" : "#666666"}
+              />
+            </TouchableOpacity>
+          )}
         </View>
         <View style={styles.resultInfo}>
           <View style={styles.resultHeader}>
             <View style={styles.resultHeaderLeft}>
-              <Text style={styles.resultName}>{item.name}</Text>
+              <View style={styles.resultNameRow}>
+                {item.type === 'flight' && (
+                  <Ionicons name="airplane" size={20} color={COLORS.primary} style={styles.typeIcon} />
+                )}
+                {item.type === 'hotel' && (
+                  <Ionicons name="bed" size={20} color={COLORS.primary} style={styles.typeIcon} />
+                )}
+                {item.type === 'attraction' && (
+                  <Ionicons name="location" size={20} color={COLORS.primary} style={styles.typeIcon} />
+                )}
+                {item.type === 'restaurant' && (
+                  <Ionicons name="restaurant" size={20} color={COLORS.primary} style={styles.typeIcon} />
+                )}
+                <Text style={styles.resultName}>{item.name}</Text>
+              </View>
               <View style={styles.resultLocationRow}>
-                <Ionicons name="location-outline" size={14} color={COLORS.textSecondary} />
+                <Ionicons name={item.type === 'flight' ? "airplane-outline" : "location-outline"} size={14} color={COLORS.textSecondary} />
                 <Text style={styles.resultLocation}>{item.location}</Text>
               </View>
             </View>
@@ -429,13 +616,21 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
               </View>
             )}
           </View>
-          <Text style={styles.resultDescription} numberOfLines={2}>
+          <Text style={styles.resultDescription} numberOfLines={item.type === 'flight' ? 3 : 2}>
             {item.description || 'Không có mô tả'}
           </Text>
           {item.price && item.price > 0 && (
-            <Text style={styles.price}>
-              {item.price.toLocaleString('vi-VN')} {String(item.currency || 'VND')}
-            </Text>
+            <View style={styles.priceContainer}>
+              <Text style={styles.price}>
+                {item.price.toLocaleString('vi-VN')} {String(item.currency || 'VND')}
+              </Text>
+              {item.type === 'flight' && (
+                <Text style={styles.pricePeriod}>/ người</Text>
+              )}
+              {item.type === 'hotel' && (
+                <Text style={styles.pricePeriod}>/ đêm</Text>
+              )}
+            </View>
           )}
         </View>
       </TouchableOpacity>
@@ -749,7 +944,7 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
         )}
 
         {/* Search Results */}
-        {(searchQuery.trim() || selectedFilters.interests.length > 0) && (
+        {(searchQuery.trim() || selectedFilters.interests.length > 0 || (searchType === 'flight' && fromLocation.trim() && toLocation.trim() && departureDate.trim())) && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>
               {isSearching ? 'Đang tìm kiếm...' : 
@@ -769,20 +964,35 @@ export default function ExploreWeb({ user, convexUser }: ExploreWebProps) {
                 {searchResults.length > 0 && (
                   <Text style={styles.resultsCount}>
                     {totalResults} kết quả
+                    {searchType === 'flight' && ` (${searchResults.filter((r: SearchResult) => r.type === 'flight').length} chuyến bay)`}
                   </Text>
                 )}
-                <FlatList
-                  data={searchResults}
-                  renderItem={renderSearchResult}
-                  keyExtractor={(item) => item.id}
-                  scrollEnabled={false}
-                  ListEmptyComponent={
-                    <View style={styles.emptyContainer}>
-                      <Ionicons name="search-outline" size={64} color={COLORS.textSecondary} />
-                      <Text style={styles.emptyText}>Không tìm thấy kết quả</Text>
-                    </View>
-                  }
-                />
+                {searchResults.length > 0 ? (
+                  <FlatList
+                    data={searchResults}
+                    renderItem={renderSearchResult}
+                    keyExtractor={(item) => item.id}
+                    scrollEnabled={false}
+                    ListEmptyComponent={
+                      <View style={styles.emptyContainer}>
+                        <Ionicons name="search-outline" size={64} color={COLORS.textSecondary} />
+                        <Text style={styles.emptyText}>Không tìm thấy kết quả</Text>
+                      </View>
+                    }
+                  />
+                ) : (
+                  <View style={styles.emptyContainer}>
+                    <Ionicons name="airplane-outline" size={64} color={COLORS.textSecondary} />
+                    <Text style={styles.emptyText}>
+                      {searchType === 'flight' ? 'Không tìm thấy chuyến bay' : 'Không tìm thấy kết quả'}
+                    </Text>
+                    {searchType === 'flight' && (
+                      <Text style={styles.emptySubtext}>
+                        Vui lòng kiểm tra lại thông tin: Từ, Đến, và Ngày đi
+                      </Text>
+                    )}
+                  </View>
+                )}
                 {/* Pagination Controls */}
                 {searchResults.length > 0 && totalResults > itemsPerPage && (
                   <View style={styles.paginationContainer}>
@@ -1213,22 +1423,32 @@ const styles = StyleSheet.create({
   },
   favoriteButton: {
     position: 'absolute',
-    top: 12,
-    right: 12,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+    top: 8,
+    right: 8,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(255, 255, 255, 0.98)',
     justifyContent: 'center',
     alignItems: 'center',
-    ...SHADOWS.sm,
+    zIndex: 100,
+    elevation: 5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
     ...Platform.select({
       web: {
         cursor: 'pointer',
-        transition: 'all 0.2s',
+        transition: 'all 0.2s ease',
+        boxShadow: '0 2px 8px rgba(0, 0, 0, 0.15)',
         ':hover': {
           backgroundColor: COLORS.white,
           transform: 'scale(1.1)',
+          boxShadow: '0 4px 12px rgba(0, 0, 0, 0.2)',
+        },
+        ':active': {
+          transform: 'scale(0.95)',
         },
       },
     }),
@@ -1248,11 +1468,20 @@ const styles = StyleSheet.create({
     flex: 1,
     marginRight: 12,
   },
+  resultNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 6,
+  },
+  typeIcon: {
+    marginRight: 4,
+  },
   resultName: {
     fontSize: 20,
     fontWeight: '700',
     color: COLORS.text,
-    marginBottom: 6,
+    flex: 1,
   },
   resultLocationRow: {
     flexDirection: 'row',
@@ -1288,10 +1517,20 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     marginBottom: 12,
   },
+  priceContainer: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 4,
+  },
   price: {
     fontSize: 20,
     fontWeight: '700',
     color: COLORS.primary,
+  },
+  pricePeriod: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    fontWeight: '500',
   },
   loadingContainer: {
     alignItems: 'center',
@@ -1311,6 +1550,13 @@ const styles = StyleSheet.create({
     fontSize: 18,
     color: COLORS.textSecondary,
     fontWeight: '600',
+    marginTop: 16,
+  },
+  emptySubtext: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    marginTop: 8,
+    textAlign: 'center',
   },
   resultsCount: {
     fontSize: 16,

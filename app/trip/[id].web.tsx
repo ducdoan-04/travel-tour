@@ -1,7 +1,7 @@
 import BookingModal from '@/components/booking/booking-modal';
 import BookingsList from '@/components/trip/bookings-list';
 import BudgetBreakdown from '@/components/trip/budget-breakdown';
-import DayTimeline, { Day } from '@/components/trip/day-timeline';
+import DayTimeline, { Day, Activity } from '@/components/trip/day-timeline';
 import TripHeader from '@/components/trip/trip-header';
 import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
@@ -11,7 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 interface TripDetailsWebProps {
   tripId: string;
@@ -84,19 +84,51 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
   const router = useRouter();
   const { user } = useUser();
   const [isDeleting, setIsDeleting] = useState(false);
-  const [isSharing, setIsSharing] = useState(false);
   const [showBookingModal, setShowBookingModal] = useState(false);
+  const [showEditTrip, setShowEditTrip] = useState(false);
+  const [isEditingTrip, setIsEditingTrip] = useState(false);
+  const [editTrip, setEditTrip] = useState({
+    title: '',
+    destination: '',
+    startDate: '',
+    endDate: '',
+    budget: '',
+  });
+  const [showAddActivity, setShowAddActivity] = useState(false);
+  const [isAddingActivity, setIsAddingActivity] = useState(false);
+  const [editingActivityId, setEditingActivityId] = useState<string | null>(null);
+  const [selectedDay, setSelectedDay] = useState<number>(1);
+  const [newActivity, setNewActivity] = useState({
+    name: '',
+    type: 'attraction' as Activity['type'],
+    location: '',
+    time: '',
+    duration: '',
+    cost: '',
+    description: '',
+  });
   
   // Normalize tripId - handle edge cases where it might be an object or other type
   const normalizedTripId = useMemo(() => {
-    if (!tripId) return '';
-    if (typeof tripId === 'string') return tripId;
-    if (typeof tripId === 'object' && tripId !== null) {
-      // If it's an object, try to extract a string value
-      const stringValue = String(tripId);
-      return stringValue;
+    // Handle undefined/null
+    if (!tripId) {
+      console.log('⚠️ TripDetailsWeb - tripId is empty:', tripId);
+      return '';
     }
-    return String(tripId);
+    
+    // If it's already a string, return it
+    if (typeof tripId === 'string') {
+      return tripId.trim();
+    }
+    
+    // If it's an object, try to extract a string value
+    if (typeof tripId === 'object' && tripId !== null) {
+      const stringValue = String(tripId);
+      return stringValue.trim();
+    }
+    
+    // Convert to string
+    return String(tripId).trim();
   }, [tripId]);
   
   // Validate tripId - Convex IDs are typically 32 characters
@@ -136,8 +168,22 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
 
   // Mutations
   const deleteTrip = useMutation(api.trips.deleteTrip);
-  const shareTrip = useMutation(api.trips.shareTrip);
   const deleteBooking = useMutation(api.bookings.deleteBooking);
+  const updateTripMutation = useMutation(api.trips.updateTrip);
+  const updateItineraryMutation = useMutation(api.trips.updateItinerary);
+  
+  // Initialize edit form when trip data is loaded
+  useEffect(() => {
+    if (trip && !showEditTrip) {
+      setEditTrip({
+        title: trip.title || '',
+        destination: trip.destination || '',
+        startDate: trip.startDate || '',
+        endDate: trip.endDate || '',
+        budget: trip.budget?.toString() || '0',
+      });
+    }
+  }, [trip, showEditTrip]);
 
   // Calculate budget breakdown
   const budgetCategories = useMemo(() => {
@@ -166,15 +212,51 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
     }));
   }, [bookings]);
 
-  // Transform itinerary for DayTimeline component
-  const itinerary = useMemo(() => {
-    if (!trip?.itinerary) {
-      console.log('⚠️ No itinerary found in trip:', trip ? { _id: trip._id, title: trip.title, hasItinerary: !!trip.itinerary } : trip);
-      return [];
+  // Activity types
+  const activityTypes = [
+    { id: 'attraction' as const, name: 'Tham quan', icon: '🏛️' },
+    { id: 'restaurant' as const, name: 'Ăn uống', icon: '🍽️' },
+    { id: 'hotel' as const, name: 'Khách sạn', icon: '🏨' },
+    { id: 'transport' as const, name: 'Di chuyển', icon: '🚗' },
+    { id: 'flight' as const, name: 'Chuyến bay', icon: '✈️' },
+    { id: 'other' as const, name: 'Khác', icon: '🎯' },
+  ];
+
+  // Helper function to get itinerary
+  const getItinerary = React.useCallback((): Day[] => {
+    if (!trip?.itinerary || trip.itinerary.length === 0) {
+      // Nếu chưa có itinerary, tạo từ startDate và endDate
+      if (!trip?.startDate || !trip?.endDate) {
+        return [];
+      }
+      
+      const start = new Date(trip.startDate);
+      const end = new Date(trip.endDate);
+      const days: Day[] = [];
+      
+      let currentDate = new Date(start);
+      let dayNumber = 1;
+      
+      while (currentDate <= end) {
+        days.push({
+          day: dayNumber,
+          date: currentDate.toISOString().split('T')[0],
+          activities: [],
+        });
+        currentDate.setDate(currentDate.getDate() + 1);
+        dayNumber++;
+      }
+      
+      return days;
     }
-    console.log('✅ Itinerary found:', trip.itinerary.length, 'days', trip.itinerary);
+    
     return trip.itinerary as Day[];
   }, [trip]);
+
+  // Transform itinerary for DayTimeline component
+  const itinerary = useMemo(() => {
+    return getItinerary();
+  }, [getItinerary]);
 
   // Invalid tripId state
   if (!isValidTripId) {
@@ -242,37 +324,148 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
   }, []);
 
   const handleEdit = () => {
-    // Navigate back to planning screen with edit mode
-    router.push('/(tabs)/planning');
-    // Note: Edit functionality is available in planning screen
-    // User can click edit button there to modify trip details
+    if (!trip) return;
+    // Initialize edit form with current trip data
+    setEditTrip({
+      title: trip.title || '',
+      destination: trip.destination || '',
+      startDate: trip.startDate || '',
+      endDate: trip.endDate || '',
+      budget: trip.budget?.toString() || '0',
+    });
+    setShowEditTrip(true);
+  };
+  
+  const handleEditTrip = async () => {
+    if (!trip) {
+      Alert.alert('Lỗi', 'Không tìm thấy chuyến đi');
+      return;
+    }
+
+    // Validation
+    if (!editTrip.title.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập tên chuyến đi');
+      return;
+    }
+    if (!editTrip.destination.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập điểm đến');
+      return;
+    }
+    if (!editTrip.startDate) {
+      Alert.alert('Lỗi', 'Vui lòng chọn ngày bắt đầu');
+      return;
+    }
+    if (!editTrip.endDate) {
+      Alert.alert('Lỗi', 'Vui lòng chọn ngày kết thúc');
+      return;
+    }
+    if (new Date(editTrip.startDate) > new Date(editTrip.endDate)) {
+      Alert.alert('Lỗi', 'Ngày kết thúc phải sau ngày bắt đầu');
+      return;
+    }
+    if (!editTrip.budget || parseFloat(editTrip.budget) <= 0) {
+      Alert.alert('Lỗi', 'Vui lòng nhập ngân sách hợp lệ');
+      return;
+    }
+
+    try {
+      setIsEditingTrip(true);
+
+      await updateTripMutation({
+        tripId: trip._id as Id<'trips'>,
+        title: editTrip.title.trim(),
+        destination: editTrip.destination.trim(),
+        startDate: editTrip.startDate,
+        endDate: editTrip.endDate,
+        budget: parseFloat(editTrip.budget),
+      });
+
+      console.log('✅ Trip updated successfully!');
+      setShowEditTrip(false);
+      Alert.alert('Thành công', 'Chuyến đi đã được cập nhật');
+      // Trip data will automatically update via Convex real-time subscription
+    } catch (error: any) {
+      console.error('❌ Error updating trip:', error);
+      Alert.alert('Lỗi', error?.message || 'Không thể cập nhật chuyến đi. Vui lòng thử lại.');
+    } finally {
+      setIsEditingTrip(false);
+    }
   };
 
   const handleDelete = async () => {
-    Alert.alert(
-      'Xóa chuyến đi',
-      'Bạn có chắc chắn muốn xóa chuyến đi này? Hành động này không thể hoàn tác.',
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Xóa',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              setIsDeleting(true);
-              await deleteTrip({ tripId: normalizedTripId as Id<'trips'> });
-              // Navigate back after successful deletion
-              router.back();
-            } catch (error) {
-              console.error('Error deleting trip:', error);
-              Alert.alert('Lỗi', 'Không thể xóa chuyến đi. Vui lòng thử lại.');
-            } finally {
-              setIsDeleting(false);
-            }
-          },
-        },
-      ]
-    );
+    if (!trip) {
+      Alert.alert('Lỗi', 'Không tìm thấy chuyến đi');
+      return;
+    }
+
+    // On web, use window.confirm for better UX
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const confirmed = window.confirm(
+        `Bạn có chắc chắn muốn xóa chuyến đi "${trip.title}"?\n\nHành động này không thể hoàn tác và sẽ xóa tất cả bookings liên quan.`
+      );
+      if (!confirmed) return;
+    } else {
+      // On mobile, use Alert.alert
+      return new Promise<void>((resolve) => {
+        Alert.alert(
+          'Xóa chuyến đi',
+          `Bạn có chắc chắn muốn xóa "${trip.title}"? Hành động này không thể hoàn tác.`,
+          [
+            { text: 'Hủy', style: 'cancel', onPress: () => resolve() },
+            {
+              text: 'Xóa',
+              style: 'destructive',
+              onPress: async () => {
+                await performDelete();
+                resolve();
+              },
+            },
+          ]
+        );
+      });
+    }
+
+    await performDelete();
+  };
+
+  const performDelete = async () => {
+    if (!trip) return;
+
+    try {
+      setIsDeleting(true);
+      
+      console.log('🗑️ Starting deletion process...');
+      console.log('🗑️ Trip ID:', normalizedTripId);
+      console.log('🗑️ Trip title:', trip.title);
+      
+      // Xóa trip từ Convex
+      const result = await deleteTrip({ tripId: normalizedTripId as Id<'trips'> });
+      
+      console.log('✅ Trip deleted successfully!', result);
+      
+      // Đợi một chút để đảm bảo Convex mutation hoàn tất và real-time sync bắt đầu
+      // Real-time subscription sẽ tự động cập nhật planning page
+      await new Promise(resolve => setTimeout(resolve, 200));
+      
+      // Navigate to planning page after successful deletion
+      // Planning page sẽ tự động cập nhật nhờ real-time subscription
+      router.push('/(tabs)/planning');
+      
+      // Show success message after navigation
+      setTimeout(() => {
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          window.alert('Thành công! Chuyến đi và tất cả bookings liên quan đã được xóa.');
+        } else {
+          Alert.alert('Thành công', 'Chuyến đi và tất cả bookings liên quan đã được xóa');
+        }
+      }, 300);
+      
+    } catch (error: any) {
+      console.error('❌ Error deleting trip:', error);
+      Alert.alert('Lỗi', error?.message || 'Không thể xóa chuyến đi. Vui lòng thử lại.');
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const handleDeleteBooking = async (booking: any) => {
@@ -293,38 +486,226 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
     }
   };
 
-  const handleShare = async () => {
+  const handleAddActivity = async () => {
+    if (!trip) {
+      Alert.alert('Lỗi', 'Không tìm thấy chuyến đi');
+      return;
+    }
+
+    // Validation
+    if (!newActivity.name.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập tên hoạt động');
+      return;
+    }
+    if (!newActivity.location.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập địa điểm');
+      return;
+    }
+    if (!newActivity.time.trim()) {
+      Alert.alert('Lỗi', 'Vui lòng nhập thời gian');
+      return;
+    }
+    if (!newActivity.duration || parseInt(newActivity.duration) <= 0) {
+      Alert.alert('Lỗi', 'Vui lòng nhập thời lượng hợp lệ');
+      return;
+    }
+
     try {
-      setIsSharing(true);
-      // Generate share link (có thể dùng tripId hoặc tạo unique link)
-      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://your-app.com';
-      const shareLink = `${origin}/trip/${normalizedTripId}`;
-      await shareTrip({ 
-        tripId: normalizedTripId as Id<'trips'>,
-        shareLink: shareLink
-      });
+      setIsAddingActivity(true);
+
+      // Lấy itinerary hiện tại
+      const currentItinerary = getItinerary();
       
-      // Copy to clipboard
-      if (typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(shareLink);
-        Alert.alert('Thành công', 'Đã sao chép link chia sẻ vào clipboard!');
-      } else {
-        Alert.alert('Thành công', `Link chia sẻ: ${shareLink}`);
+      // Tìm day được chọn
+      const selectedDayData = currentItinerary.find(d => d.day === selectedDay);
+      if (!selectedDayData) {
+        Alert.alert('Lỗi', 'Không tìm thấy ngày được chọn');
+        return;
       }
-    } catch (error) {
-      console.error('Error sharing trip:', error);
-      Alert.alert('Lỗi', 'Không thể chia sẻ chuyến đi. Vui lòng thử lại.');
+
+      if (editingActivityId) {
+        // Edit existing activity
+        const updatedItinerary = currentItinerary.map(day => ({
+          ...day,
+          activities: day.activities.map(activity => 
+            activity.id === editingActivityId
+              ? {
+                  ...activity,
+                  name: newActivity.name.trim(),
+                  type: newActivity.type,
+                  location: {
+                    name: newActivity.location.trim(),
+                    address: newActivity.location.trim(),
+                    coordinates: activity.location.coordinates,
+                  },
+                  time: newActivity.time.trim(),
+                  duration: parseInt(newActivity.duration),
+                  cost: newActivity.cost ? parseFloat(newActivity.cost) : undefined,
+                  description: newActivity.description.trim() || undefined,
+                }
+              : activity
+          ),
+        }));
+
+        await updateItineraryMutation({
+          tripId: trip._id as Id<'trips'>,
+          itinerary: updatedItinerary,
+        });
+
+        Alert.alert('Thành công', 'Hoạt động đã được cập nhật');
+      } else {
+        // Add new activity
+        const newActivityData = {
+          id: `activity_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
+          name: newActivity.name.trim(),
+          type: newActivity.type,
+          location: {
+            name: newActivity.location.trim(),
+            address: newActivity.location.trim(),
+            coordinates: {
+              lat: 0,
+              lng: 0,
+            },
+          },
+          time: newActivity.time.trim(),
+          duration: parseInt(newActivity.duration),
+          cost: newActivity.cost ? parseFloat(newActivity.cost) : undefined,
+          description: newActivity.description.trim() || undefined,
+        };
+
+        const updatedItinerary = currentItinerary.map(day => {
+          if (day.day === selectedDay) {
+            return {
+              ...day,
+              activities: [...day.activities, newActivityData],
+            };
+          }
+          return day;
+        });
+
+        await updateItineraryMutation({
+          tripId: trip._id as Id<'trips'>,
+          itinerary: updatedItinerary,
+        });
+
+        Alert.alert('Thành công', 'Hoạt động đã được thêm vào lịch trình');
+      }
+
+      // Reset form
+      setShowAddActivity(false);
+      setEditingActivityId(null);
+      setNewActivity({ name: '', type: 'attraction', location: '', time: '', duration: '', cost: '', description: '' });
+    } catch (error: any) {
+      console.error('Error adding/editing activity:', error);
+      Alert.alert('Lỗi', error?.message || 'Không thể thêm/cập nhật hoạt động. Vui lòng thử lại.');
     } finally {
-      setIsSharing(false);
+      setIsAddingActivity(false);
     }
   };
+
+  const handleEditActivity = (activity: Activity) => {
+    // Find which day this activity belongs to
+    const currentItinerary = getItinerary();
+    const dayIndex = currentItinerary.findIndex(day => 
+      day.activities.some(a => a.id === activity.id)
+    );
+    if (dayIndex >= 0) {
+      setSelectedDay(currentItinerary[dayIndex].day);
+    }
+    
+    setEditingActivityId(activity.id);
+    setNewActivity({
+      name: activity.name,
+      type: activity.type,
+      location: typeof activity.location === 'string' ? activity.location : activity.location?.name || '',
+      time: activity.time,
+      duration: activity.duration.toString(),
+      cost: activity.cost?.toString() || '',
+      description: activity.description || '',
+    });
+    setShowAddActivity(true);
+  };
+
+  const handleDeleteActivity = async (activityId: string) => {
+    if (!trip) {
+      Alert.alert('Lỗi', 'Không tìm thấy chuyến đi');
+      return;
+    }
+
+    // Tìm activity để hiển thị tên trong confirmation
+    const currentItinerary = getItinerary();
+    let activityName = 'hoạt động này';
+    for (const day of currentItinerary) {
+      const activity = day.activities.find(a => a.id === activityId);
+      if (activity) {
+        activityName = activity.name;
+        break;
+      }
+    }
+
+    // Trên web, sử dụng window.confirm
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const confirmed = window.confirm(
+        `Bạn có chắc chắn muốn xóa "${activityName}"?`
+      );
+      if (!confirmed) return;
+    } else {
+      // Trên mobile, sử dụng Alert.alert
+      return new Promise<void>((resolve) => {
+        Alert.alert(
+          'Xóa hoạt động',
+          `Bạn có chắc chắn muốn xóa "${activityName}"?`,
+          [
+            { text: 'Hủy', style: 'cancel', onPress: () => resolve() },
+            {
+              text: 'Xóa',
+              style: 'destructive',
+              onPress: async () => {
+                await performDeleteActivity(activityId);
+                resolve();
+              },
+            },
+          ]
+        );
+      });
+    }
+
+    await performDeleteActivity(activityId);
+  };
+
+  const performDeleteActivity = async (activityId: string) => {
+    if (!trip) return;
+
+    try {
+      const currentItinerary = getItinerary();
+      const updatedItinerary = currentItinerary.map(day => ({
+        ...day,
+        activities: day.activities.filter(a => a.id !== activityId),
+      }));
+
+      await updateItineraryMutation({
+        tripId: trip._id as Id<'trips'>,
+        itinerary: updatedItinerary,
+      });
+
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.alert('Thành công! Hoạt động đã được xóa khỏi lịch trình.');
+      } else {
+        Alert.alert('Thành công', 'Hoạt động đã được xóa khỏi lịch trình');
+      }
+    } catch (error: any) {
+      console.error('Error deleting activity:', error);
+      Alert.alert('Lỗi', error?.message || 'Không thể xóa hoạt động. Vui lòng thử lại.');
+    }
+  };
+
 
   return (
     <View style={styles.container}>
       {/* Top Navigation */}
       <View style={styles.topNav}>
         <View style={styles.topNavContent}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+          <TouchableOpacity onPress={() => router.push('/my-trips')} style={styles.backButton}>
             <Ionicons name="arrow-back" size={24} color={COLORS.text} />
           </TouchableOpacity>
           <View style={styles.topNavTitle}>
@@ -346,21 +727,39 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
             status={trip.status}
             onEdit={handleEdit}
             onDelete={isDeleting ? undefined : handleDelete}
-            onShare={isSharing ? undefined : handleShare}
           />
           
-          {/* Loading overlay for delete/share */}
-          {(isDeleting || isSharing) && (
+          {/* Loading overlay for delete */}
+          {isDeleting && (
             <View style={styles.loadingOverlay}>
               <ActivityIndicator size="large" color={COLORS.primary} />
-              <Text style={styles.loadingText}>
-                {isDeleting ? 'Đang xóa...' : 'Đang chia sẻ...'}
-              </Text>
+              <Text style={styles.loadingText}>Đang xóa...</Text>
             </View>
           )}
 
           {/* Day Timeline */}
-          <DayTimeline days={itinerary} />
+          <View style={styles.timelineContainer}>
+            <View style={styles.timelineHeader}>
+              <Text style={styles.sectionTitle}>Lịch trình</Text>
+              <TouchableOpacity
+                style={styles.addActivityButton}
+                onPress={() => {
+                  setEditingActivityId(null);
+                  setNewActivity({ name: '', type: 'attraction', location: '', time: '', duration: '', cost: '', description: '' });
+                  setSelectedDay(itinerary.length > 0 ? itinerary[0].day : 1);
+                  setShowAddActivity(true);
+                }}
+              >
+                <Ionicons name="add-circle" size={20} color={COLORS.primary} />
+                <Text style={styles.addActivityButtonText}>Thêm hoạt động</Text>
+              </TouchableOpacity>
+            </View>
+            <DayTimeline 
+              days={itinerary}
+              onActivityEdit={handleEditActivity}
+              onActivityDelete={handleDeleteActivity}
+            />
+          </View>
 
           {/* Bookings List */}
           <BookingsList 
@@ -400,6 +799,291 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
           }}
         />
       )}
+
+      {/* Edit Trip Modal */}
+      <Modal
+        visible={showEditTrip}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setShowEditTrip(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Chỉnh sửa chuyến đi</Text>
+              <TouchableOpacity
+                onPress={() => setShowEditTrip(false)}
+                style={styles.modalCloseButton}
+              >
+                <Ionicons name="close" size={24} color={COLORS.text} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.modalContent}>
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Tên chuyến đi</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: Du lịch Đà Nẵng"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={editTrip.title}
+                  onChangeText={(text) => setEditTrip(prev => ({ ...prev, title: text }))}
+                />
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Điểm đến</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: Đà Nẵng"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={editTrip.destination}
+                  onChangeText={(text) => setEditTrip(prev => ({ ...prev, destination: text }))}
+                />
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Ngày bắt đầu</Text>
+                <input
+                  type="date"
+                  style={styles.dateInput as any}
+                  value={editTrip.startDate}
+                  min={new Date().toISOString().split('T')[0]}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setEditTrip(prev => ({ ...prev, startDate: value }));
+                    if (value && editTrip.endDate && value > editTrip.endDate) {
+                      setEditTrip(prev => ({ ...prev, endDate: '' }));
+                    }
+                  }}
+                />
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Ngày kết thúc</Text>
+                <input
+                  type="date"
+                  style={styles.dateInput as any}
+                  value={editTrip.endDate}
+                  min={editTrip.startDate || new Date().toISOString().split('T')[0]}
+                  onChange={(e) => setEditTrip(prev => ({ ...prev, endDate: e.target.value }))}
+                />
+              </View>
+              
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Ngân sách (VND)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: 5000000"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={editTrip.budget}
+                  onChangeText={(text) => setEditTrip(prev => ({ ...prev, budget: text }))}
+                  keyboardType="numeric"
+                />
+              </View>
+            </ScrollView>
+
+            <View style={styles.modalFooter}>
+              <TouchableOpacity
+                style={[styles.modalButton, styles.modalButtonCancel]}
+                onPress={() => setShowEditTrip(false)}
+              >
+                <Text style={styles.modalButtonCancelText}>Hủy</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalButton, styles.modalButtonSave, isEditingTrip && styles.modalButtonDisabled]}
+                onPress={handleEditTrip}
+                disabled={isEditingTrip}
+              >
+                {isEditingTrip ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <Text style={styles.modalButtonSaveText}>Lưu</Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Add/Edit Activity Modal */}
+      <Modal
+        visible={showAddActivity}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => {
+          setShowAddActivity(false);
+          setEditingActivityId(null);
+        }}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                {editingActivityId ? 'Chỉnh sửa hoạt động' : 'Thêm hoạt động'}
+              </Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setShowAddActivity(false);
+                  setEditingActivityId(null);
+                  setNewActivity({ name: '', type: 'attraction', location: '', time: '', duration: '', cost: '', description: '' });
+                }}
+                style={styles.modalCloseButton}
+              >
+                <Ionicons name="close" size={24} color={COLORS.text} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.modalContent}>
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Chọn ngày</Text>
+                <View style={styles.daySelector}>
+                  {itinerary.map((day) => (
+                    <TouchableOpacity
+                      key={day.day}
+                      style={[
+                        styles.daySelectorButton,
+                        selectedDay === day.day && styles.daySelectorButtonActive,
+                      ]}
+                      onPress={() => setSelectedDay(day.day)}
+                    >
+                      <Text
+                        style={[
+                          styles.daySelectorText,
+                          selectedDay === day.day && styles.daySelectorTextActive,
+                        ]}
+                      >
+                        Ngày {day.day}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Tên hoạt động</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: Tham quan Bà Nà Hills"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={newActivity.name}
+                  onChangeText={(text) => setNewActivity(prev => ({ ...prev, name: text }))}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Loại hoạt động</Text>
+                <View style={styles.typeSelector}>
+                  {activityTypes.map((type) => (
+                    <TouchableOpacity
+                      key={type.id}
+                      style={[
+                        styles.typeButton,
+                        newActivity.type === type.id && styles.typeButtonActive,
+                      ]}
+                      onPress={() => setNewActivity(prev => ({ ...prev, type: type.id }))}
+                    >
+                      <Text style={styles.typeButtonIcon}>{type.icon}</Text>
+                      <Text
+                        style={[
+                          styles.typeButtonText,
+                          newActivity.type === type.id && styles.typeButtonTextActive,
+                        ]}
+                      >
+                        {type.name}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Địa điểm</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: Bà Nà Hills, Đà Nẵng"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={newActivity.location}
+                  onChangeText={(text) => setNewActivity(prev => ({ ...prev, location: text }))}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Thời gian</Text>
+                <input
+                  type="time"
+                  style={styles.timeInput as any}
+                  value={newActivity.time}
+                  onChange={(e) => setNewActivity(prev => ({ ...prev, time: e.target.value }))}
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Thời lượng (phút)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: 120"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={newActivity.duration}
+                  onChangeText={(text) => setNewActivity(prev => ({ ...prev, duration: text }))}
+                  keyboardType="numeric"
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Chi phí (VND) - Tùy chọn</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Ví dụ: 500000"
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={newActivity.cost}
+                  onChangeText={(text) => setNewActivity(prev => ({ ...prev, cost: text }))}
+                  keyboardType="numeric"
+                />
+              </View>
+
+              <View style={styles.inputGroup}>
+                <Text style={styles.inputLabel}>Mô tả - Tùy chọn</Text>
+                <TextInput
+                  style={[styles.input, styles.textArea]}
+                  placeholder="Thêm mô tả về hoạt động..."
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={newActivity.description}
+                  onChangeText={(text) => setNewActivity(prev => ({ ...prev, description: text }))}
+                  multiline
+                  numberOfLines={4}
+                />
+              </View>
+            </ScrollView>
+
+            <View style={styles.modalFooter}>
+              <TouchableOpacity
+                style={[styles.modalButton, styles.modalButtonCancel]}
+                onPress={() => {
+                  setShowAddActivity(false);
+                  setEditingActivityId(null);
+                  setNewActivity({ name: '', type: 'attraction', location: '', time: '', duration: '', cost: '', description: '' });
+                }}
+              >
+                <Text style={styles.modalButtonCancelText}>Hủy</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalButton, styles.modalButtonSave, isAddingActivity && styles.modalButtonDisabled]}
+                onPress={handleAddActivity}
+                disabled={isAddingActivity}
+              >
+                {isAddingActivity ? (
+                  <ActivityIndicator size="small" color={COLORS.white} />
+                ) : (
+                  <Text style={styles.modalButtonSaveText}>
+                    {editingActivityId ? 'Cập nhật' : 'Thêm'}
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -530,6 +1214,202 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.white,
     letterSpacing: 0.3,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalContainer: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    width: '90%',
+    maxWidth: 600,
+    maxHeight: '90%',
+    ...SHADOWS.large,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.surfaceLight,
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  modalCloseButton: {
+    padding: 4,
+  },
+  modalContent: {
+    padding: 20,
+    maxHeight: 500,
+  },
+  inputGroup: {
+    marginBottom: 20,
+  },
+  inputLabel: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.text,
+    marginBottom: 8,
+  },
+  input: {
+    backgroundColor: COLORS.background,
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 15,
+    color: COLORS.text,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+  },
+  dateInput: {
+    backgroundColor: COLORS.background,
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 15,
+    color: COLORS.text,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+    width: '100%',
+  },
+  modalFooter: {
+    flexDirection: 'row',
+    gap: 12,
+    padding: 20,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.surfaceLight,
+  },
+  modalButton: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalButtonCancel: {
+    backgroundColor: COLORS.surfaceLight,
+  },
+  modalButtonSave: {
+    backgroundColor: COLORS.primary,
+  },
+  modalButtonDisabled: {
+    opacity: 0.6,
+  },
+  modalButtonCancelText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  modalButtonSaveText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: COLORS.white,
+  },
+  timelineContainer: {
+    marginBottom: 32,
+  },
+  timelineHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  sectionTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  addActivityButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: COLORS.surface,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+  },
+  addActivityButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+  daySelector: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  daySelectorButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 8,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+  },
+  daySelectorButtonActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  daySelectorText: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: COLORS.text,
+  },
+  daySelectorTextActive: {
+    color: COLORS.white,
+  },
+  typeSelector: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  typeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+  },
+  typeButtonActive: {
+    backgroundColor: COLORS.primary + '20',
+    borderColor: COLORS.primary,
+  },
+  typeButtonIcon: {
+    fontSize: 20,
+  },
+  typeButtonText: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: COLORS.text,
+  },
+  typeButtonTextActive: {
+    color: COLORS.primary,
+    fontWeight: '600',
+  },
+  timeInput: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 15,
+    color: COLORS.text,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+    width: '100%',
+  },
+  textArea: {
+    minHeight: 100,
+    textAlignVertical: 'top',
   },
 });
 

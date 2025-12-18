@@ -2,9 +2,11 @@ import { COLORS, SPACING, RADIUS, SHADOWS } from '@/constants/theme';
 import { useUser, useAuth } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter, useSegments } from 'expo-router';
-import React, { useEffect } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View, Platform, Image } from 'react-native';
 import { useAuthStore } from '@/store/useAuthStore';
+import { useQuery, useMutation } from 'convex/react';
+import { api } from '@/convex/_generated/api';
 
 interface ProfileWebProps {
   user: any;
@@ -23,11 +25,69 @@ export default function ProfileWeb({ user: clerkUserProp, convexUser, trips = []
   
   const currentRoute = segments[segments.length - 1] || 'profile';
   
+  // Fallback: Query convexUser nếu không có từ props
+  const convexUserFromQuery = useQuery(
+    api.users.getUser,
+    (clerkUser?.id && !convexUser) ? { clerkId: clerkUser.id } : "skip"
+  );
+  
+  // Use convexUser from props if available, otherwise use from query
+  const finalConvexUser = convexUser || convexUserFromQuery;
+  
+  // Mutation to create user
+  const createUser = useMutation(api.users.createUser);
+  
+  // Auto-create user in Convex if not exists
+  useEffect(() => {
+    const syncUserToConvex = async () => {
+      if (clerkUser && !finalConvexUser) {
+        try {
+          const clerkId = clerkUser.id;
+          const email = clerkUser.emailAddresses?.[0]?.emailAddress || clerkUser.primaryEmailAddress?.emailAddress || "";
+          
+          // Xử lý name: ưu tiên fullName, nếu không có thì ghép firstName + lastName
+          let name = clerkUser.fullName || "";
+          if (!name && (clerkUser.firstName || clerkUser.lastName)) {
+            name = [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(" ").trim();
+          }
+          
+          // Lấy name từ unsafeMetadata nếu có
+          if (!name && clerkUser.unsafeMetadata?.fullName) {
+            name = String(clerkUser.unsafeMetadata.fullName);
+          }
+          
+          const avatar = clerkUser.imageUrl || undefined;
+          
+          if (clerkId && email) {
+            console.log('🔄 ProfileWeb - Creating Convex user with:', { clerkId, email });
+            await createUser({
+              clerkId,
+              email,
+              name: name || undefined,
+              avatar,
+            });
+            console.log('✅ ProfileWeb - Convex user đã được tạo thành công');
+          } else {
+            console.warn('⚠️ ProfileWeb - Cannot create Convex user: missing id or email', {
+              hasId: !!clerkId,
+              hasEmail: !!email,
+            });
+          }
+        } catch (error: any) {
+          // Ignore errors - có thể user đã tồn tại hoặc có lỗi khác
+          console.log('⚠️ ProfileWeb - Không thể tạo Convex user:', error?.message || error);
+        }
+      }
+    };
+    
+    syncUserToConvex();
+  }, [clerkUser, finalConvexUser, createUser]);
+  
   // Xử lý name: ưu tiên từ Convex, nếu không có thì lấy từ Clerk
   const getDisplayName = () => {
     // 1. Ưu tiên từ Convex - kiểm tra cả null, undefined và empty string
-    if (convexUser?.name && convexUser.name.trim() !== '') {
-      return convexUser.name;
+    if (finalConvexUser?.name && finalConvexUser.name.trim() !== '') {
+      return finalConvexUser.name;
     }
     
     // 2. Lấy từ Clerk fullName
@@ -57,12 +117,12 @@ export default function ProfileWeb({ user: clerkUserProp, convexUser, trips = []
   
   // Debug: Log để kiểm tra
   useEffect(() => {
-    if (convexUser) {
+    if (finalConvexUser) {
       console.log('Convex User:', {
-        name: convexUser.name,
-        hasName: !!convexUser.name,
-        nameLength: convexUser.name?.length,
-        fullUser: convexUser,
+        name: finalConvexUser.name,
+        hasName: !!finalConvexUser.name,
+        nameLength: finalConvexUser.name?.length,
+        fullUser: finalConvexUser,
       });
     }
     console.log('Clerk User:', {
@@ -72,10 +132,63 @@ export default function ProfileWeb({ user: clerkUserProp, convexUser, trips = []
       email: clerkUser?.emailAddresses?.[0]?.emailAddress,
     });
     console.log('Display Name:', displayName);
-  }, [convexUser, clerkUser, displayName]);
+  }, [finalConvexUser, clerkUser, displayName]);
   
   // Lấy chữ cái đầu cho avatar
   const avatarInitial = displayName.charAt(0).toUpperCase();
+
+  // Query trips trực tiếp từ Convex (luôn query để đảm bảo có dữ liệu mới nhất)
+  const tripsFromQuery = useQuery(
+    api.trips.getUserTrips,
+    finalConvexUser?._id ? { userId: finalConvexUser._id } : 'skip'
+  );
+  
+  // Ưu tiên dùng trips từ query (real-time), nếu không có thì dùng từ props
+  const allTrips = useMemo(() => {
+    // Nếu query đã có kết quả (không phải undefined), dùng query
+    if (tripsFromQuery !== undefined) {
+      return Array.isArray(tripsFromQuery) ? tripsFromQuery : [];
+    }
+    // Nếu query đang loading, dùng props nếu có
+    if (trips && Array.isArray(trips) && trips.length > 0) {
+      return trips;
+    }
+    // Fallback: empty array
+    return [];
+  }, [tripsFromQuery, trips]);
+  
+  // Query favorites để lấy số lượng
+  const favoritesList = useQuery(
+    api.favorites.getUserFavorites,
+    finalConvexUser?._id ? { userId: finalConvexUser._id } : 'skip'
+  );
+  
+  const favoritesCount = useMemo(() => {
+    if (favoritesList === undefined) return 0;
+    return Array.isArray(favoritesList) ? favoritesList.length : 0;
+  }, [favoritesList]);
+
+  // Debug: Log để kiểm tra dữ liệu
+  useEffect(() => {
+    console.log('🔍 Profile Data Debug:', {
+      hasConvexUser: !!finalConvexUser,
+      convexUserId: finalConvexUser?._id,
+      hasClerkUser: !!clerkUser,
+      clerkUserId: clerkUser?.id,
+      tripsFromProps: trips,
+      tripsFromPropsLength: trips?.length || 0,
+      tripsFromQuery: tripsFromQuery,
+      tripsFromQueryIsUndefined: tripsFromQuery === undefined,
+      tripsFromQueryLength: tripsFromQuery?.length || 0,
+      allTrips: allTrips,
+      allTripsLength: allTrips?.length || 0,
+      allTripsIsArray: Array.isArray(allTrips),
+      favoritesList: favoritesList,
+      favoritesListIsUndefined: favoritesList === undefined,
+      favoritesListLength: favoritesList?.length || 0,
+      favoritesCount: favoritesCount,
+    });
+  }, [finalConvexUser, clerkUser, trips, tripsFromQuery, allTrips, favoritesList, favoritesCount]);
 
   const handleLogout = async () => {
     try {
@@ -88,27 +201,59 @@ export default function ProfileWeb({ user: clerkUserProp, convexUser, trips = []
     }
   };
 
-  // Tính stats từ trips thật
-  const completedTrips = trips.filter(trip => trip.status === 'completed');
-  const uniqueDestinations = new Set(trips.map(trip => trip.destination)).size;
-  const averageRating = completedTrips.length > 0 
-    ? (completedTrips.reduce((sum, trip) => sum + (trip.rating || 0), 0) / completedTrips.length).toFixed(1)
-    : '0';
+  // Tính stats từ trips và favorites
+  const stats = useMemo(() => {
+    const tripsArray = Array.isArray(allTrips) ? allTrips : [];
+    
+    // 1. Đếm số chuyến đi
+    const tripsCount = tripsArray.length;
+    
+    // 2. Đếm số điểm đến unique từ trips
+    // Lấy destination từ mỗi trip, normalize và loại bỏ empty
+    const destinations = tripsArray
+      .map(trip => {
+        // Ưu tiên destination, nếu không có thì lấy location
+        const dest = trip.destination || trip.location || '';
+        // Normalize: trim và lowercase để so sánh
+        return dest.trim().toLowerCase();
+      })
+      .filter(dest => dest !== ''); // Loại bỏ empty strings
+    
+    // Đếm unique destinations
+    const uniqueDestinationsCount = new Set(destinations).size;
+    
+    // 3. Đếm số mục yêu thích (đã có từ favoritesList)
+    const favoritesCountValue = favoritesCount;
 
-  const stats = [
-    { label: 'Chuyến đi', value: trips.length.toString(), icon: 'airplane' },
-    { label: 'Điểm đến', value: uniqueDestinations.toString(), icon: 'location' },
-    { label: 'Đánh giá', value: averageRating, icon: 'star' },
-  ];
+    console.log('📊 Profile Stats:', {
+      tripsCount,
+      uniqueDestinationsCount,
+      destinations: Array.from(new Set(destinations)),
+      favoritesCount: favoritesCountValue,
+    });
+
+    return [
+      { label: 'Chuyến đi', value: tripsCount.toString(), icon: 'airplane' },
+      { label: 'Điểm đến', value: uniqueDestinationsCount.toString(), icon: 'location' },
+      { label: 'Yêu thích', value: favoritesCountValue.toString(), icon: 'heart' },
+    ];
+  }, [allTrips, favoritesCount]);
 
   // Lấy preferences từ Convex user
-  const preferences = convexUser?.preferences?.interests || ['Biển', 'Văn hóa', 'Ẩm thực', 'Thiên nhiên'];
+  const preferences = finalConvexUser?.preferences?.interests || ['Biển', 'Văn hóa', 'Ẩm thực', 'Thiên nhiên'];
 
   // Lấy recent trips (tối đa 2 trips gần nhất)
-  const recentTrips = trips
-    .filter(trip => trip.status === 'completed')
-    .sort((a, b) => new Date(b.endDate).getTime() - new Date(a.endDate).getTime())
-    .slice(0, 2);
+  const recentTrips = useMemo(() => {
+    const tripsArray = Array.isArray(allTrips) ? allTrips : [];
+    return tripsArray
+      .filter(trip => trip.status === 'completed')
+      .sort((a, b) => {
+        const dateA = a.endDate ? new Date(a.endDate).getTime() : 0;
+        const dateB = b.endDate ? new Date(b.endDate).getTime() : 0;
+        return dateB - dateA;
+      })
+      .slice(0, 2);
+  }, [allTrips]);
 
   const menuItems = [
     { id: 'trips', title: 'Chuyến đi của tôi', icon: 'airplane-outline', color: COLORS.primary },
@@ -175,10 +320,10 @@ export default function ProfileWeb({ user: clerkUserProp, convexUser, trips = []
             style={styles.profileIconButton}
             onPress={() => router.push('/(tabs)/profile')}
           >
-            {convexUser?.avatar ? (
+            {finalConvexUser?.avatar ? (
               <View style={styles.avatarContainer}>
                 <Image 
-                  source={{ uri: convexUser.avatar }} 
+                  source={{ uri: finalConvexUser.avatar }} 
                   style={styles.profileAvatar}
                 />
                 {currentRoute === 'profile' && <View style={styles.avatarActiveIndicator} />}
@@ -204,9 +349,9 @@ export default function ProfileWeb({ user: clerkUserProp, convexUser, trips = []
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.profileInfo}>
-              {convexUser?.avatar ? (
+              {finalConvexUser?.avatar ? (
                 <Image 
-                  source={{ uri: convexUser.avatar }} 
+                  source={{ uri: finalConvexUser.avatar }} 
                   style={styles.avatarImage}
                 />
               ) : (

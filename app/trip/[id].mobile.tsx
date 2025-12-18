@@ -292,7 +292,7 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
+        <TouchableOpacity onPress={() => router.push('/my-trips')} style={styles.backButton}>
           <Ionicons name="arrow-back" size={24} color={COLORS.text} />
         </TouchableOpacity>
         <Text style={styles.headerTitle}>Chi tiết chuyến đi</Text>
@@ -311,16 +311,13 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
             status={trip.status}
             onEdit={handleEdit}
             onDelete={isDeleting ? undefined : handleDelete}
-            onShare={isSharing ? undefined : handleShare}
           />
           
-          {/* Loading overlay for delete/share */}
-          {(isDeleting || isSharing) && (
+          {/* Loading overlay for delete */}
+          {isDeleting && (
             <View style={styles.loadingOverlay}>
               <ActivityIndicator size="large" color={COLORS.primary} />
-              <Text style={styles.loadingText}>
-                {isDeleting ? 'Đang xóa...' : 'Đang chia sẻ...'}
-              </Text>
+              <Text style={styles.loadingText}>Đang xóa...</Text>
             </View>
           )}
 
