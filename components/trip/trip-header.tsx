@@ -12,7 +12,6 @@ interface TripHeaderProps {
   status: 'planning' | 'confirmed' | 'ongoing' | 'completed' | 'cancelled';
   onEdit?: () => void;
   onDelete?: () => void;
-  onShare?: () => void;
 }
 
 const getStatusColor = (status: TripHeaderProps['status']) => {
@@ -58,7 +57,6 @@ export default function TripHeader({
   status,
   onEdit,
   onDelete,
-  onShare,
 }: TripHeaderProps) {
   const formatPrice = (amount: number) => {
     return new Intl.NumberFormat('vi-VN', {
@@ -93,11 +91,6 @@ export default function TripHeader({
           </View>
         </View>
         <View style={styles.actions}>
-          {onShare && (
-            <TouchableOpacity onPress={onShare} style={styles.actionButton}>
-              <Ionicons name="share-outline" size={20} color={COLORS.primary} />
-            </TouchableOpacity>
-          )}
           {onEdit && (
             <TouchableOpacity onPress={onEdit} style={styles.actionButton}>
               <Ionicons name="pencil-outline" size={20} color={COLORS.primary} />

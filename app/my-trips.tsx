@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Platform } from 'react-native';
 import { useUser } from '@clerk/clerk-expo';
 import { useQuery } from 'convex/react';
@@ -15,17 +15,72 @@ export default function MyTripsScreen() {
     user ? { clerkId: user.id } : 'skip'
   );
 
-  // Get user trips
+  // Determine if we should query trips
+  const shouldQueryTrips = convexUser && convexUser._id;
+  const tripsQueryArgs = useMemo(() => {
+    return shouldQueryTrips ? { userId: convexUser._id } : 'skip';
+  }, [shouldQueryTrips, convexUser?._id]);
+
+  // Get user trips - query từ Convex (cùng nguồn với planning page)
   const trips = useQuery(
     api.trips.getUserTrips,
-    convexUser ? { userId: convexUser._id } : 'skip'
+    tripsQueryArgs
   );
+
+  // Debug logs để kiểm tra
+  React.useEffect(() => {
+    console.log('🔍 MyTripsScreen - Query State:', {
+      hasUser: !!user,
+      userId: user?.id,
+      hasConvexUser: !!convexUser,
+      convexUserId: convexUser?._id,
+      shouldQueryTrips,
+      tripsQueryArgs,
+      tripsQueryArgsIsSkip: tripsQueryArgs === 'skip',
+      tripsIsUndefined: trips === undefined,
+      tripsIsArray: Array.isArray(trips),
+      tripsCount: trips?.length || 0,
+      tripsToPass,
+      tripsToPassIsUndefined: tripsToPass === undefined,
+      tripsToPassIsArray: Array.isArray(tripsToPass),
+      tripsToPassCount: tripsToPass?.length || 0,
+    });
+  }, [user, convexUser, shouldQueryTrips, tripsQueryArgs, trips, tripsToPass]);
+
+  // Determine trips array to pass
+  // - Nếu query đang loading → pass undefined (component sẽ xử lý)
+  // - Nếu query completed → pass result (có thể là empty array nếu không có trips)
+  // - Nếu không có user hoặc convexUser → pass empty array
+  const tripsToPass = useMemo(() => {
+    // Nếu chưa có user, không query
+    if (!user) {
+      return [];
+    }
+    
+    // Nếu convexUser đang loading, chưa thể query trips
+    if (convexUser === undefined) {
+      return undefined; // Loading state
+    }
+    
+    // Nếu không có convexUser (null), không query
+    if (!convexUser || !convexUser._id) {
+      return [];
+    }
+    
+    // Nếu query đang loading → return undefined
+    if (trips === undefined) {
+      return undefined;
+    }
+    
+    // Query completed, trả về kết quả (có thể là empty array nếu không có trips)
+    return Array.isArray(trips) ? trips : [];
+  }, [user, convexUser, trips]);
 
   // Render UI khác nhau cho Web và Mobile
   if (Platform.OS === 'web') {
-    return <MyTripsWeb trips={trips || []} />;
+    return <MyTripsWeb trips={tripsToPass} />;
   }
 
-  return <MyTripsMobile trips={trips || []} />;
+  return <MyTripsMobile trips={tripsToPass} />;
 }
 

@@ -6,7 +6,7 @@ import { User, useUser } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useAction, useMutation, useQuery } from 'convex/react';
 import { useRouter, useSegments } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
@@ -53,19 +53,6 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
   // Use convexUser from props if available, otherwise use from query
   const convexUser = convexUserProp || convexUserFromQuery;
   
-  // Debug: Log convexUser
-  useEffect(() => {
-    console.log('HomeWeb - convexUser state:', {
-      hasConvexUserProp: !!convexUserProp,
-      hasConvexUserFromQuery: !!convexUserFromQuery,
-      hasFinalConvexUser: !!convexUser,
-      convexUserId: convexUser?._id,
-      convexUserName: convexUser?.name,
-      hasClerkUser: !!finalUser,
-      clerkUserId: finalUser?.id,
-    });
-  }, [convexUserProp, convexUserFromQuery, convexUser, finalUser]);
-  
   // Get favorites list and count
   const favoritesList = useQuery(
     api.favorites.getUserFavorites,
@@ -73,10 +60,10 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
   );
   const favoritesCount = favoritesList?.length || 0;
   
-  // Create a Set of favorited itemIds for quick lookup
-  const favoritedItemIds = new Set(
-    favoritesList?.map((f: any) => f.itemId) || []
-  );
+  // Create a Set of favorited itemIds for quick lookup - tự động cập nhật khi favoritesList thay đổi
+  const favoritedItemIds = useMemo(() => {
+    return new Set(favoritesList?.map((f: any) => f.itemId) || []);
+  }, [favoritesList]);
   
   // Mutations for favorites
   const addToFavorites = useMutation(api.favorites.addToFavorites);
@@ -127,66 +114,38 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
   // Track processing state to prevent multiple clicks
   const processingRef = useRef<Set<string>>(new Set());
   
-  // Handle favorite toggle function
+  // Handle favorite toggle function - click vào nút heart để thêm/xóa khỏi yêu thích
   const handleToggleFavorite = async (destination: any) => {
-    console.log('handleToggleFavorite called:', destination.name);
-    console.log('convexUser check:', { hasConvexUser: !!convexUser, convexUser });
-    
     if (!convexUser) {
-      console.log('No convexUser, showing alert');
       Alert.alert('Lỗi', 'Vui lòng đăng nhập để thêm vào yêu thích');
       return;
     }
     
-    console.log('convexUser exists, continuing...');
-    
     // Create unique itemId from destination name
     const itemId = `destination_${destination.name.toLowerCase().replace(/\s+/g, '_')}`;
-    console.log('Generated itemId:', itemId);
     
     // Prevent multiple simultaneous clicks on the same item
     if (processingRef.current.has(itemId)) {
-      console.log('Already processing this item, skipping...');
       return;
     }
     
-    console.log('Adding to processing set');
     processingRef.current.add(itemId);
     
     try {
-      console.log('Checking favoritedItemIds:', {
-        itemId,
-        favoritedItemIdsSize: favoritedItemIds.size,
-        favoritedItemIdsArray: Array.from(favoritedItemIds),
-      });
-      
       const isFavorited = favoritedItemIds.has(itemId);
-      console.log('isFavorited result:', isFavorited);
-      
-      console.log('Toggle favorite:', { 
-        itemId, 
-        isFavorited, 
-        hasConvexUser: !!convexUser, 
-        convexUserId: convexUser._id,
-        favoritesListLength: favoritesList?.length || 0,
-        favoritedItemIdsSize: favoritedItemIds.size
-      });
       
       if (isFavorited) {
         // Remove from favorites
-        console.log('Removing from favorites...');
-        const removeResult = await removeFavoriteByItemId({
+        await removeFavoriteByItemId({
           userId: convexUser._id,
           itemId: itemId,
         });
-        console.log('Remove result:', removeResult);
-        console.log('Removed successfully');
         Alert.alert('Thành công', 'Đã xóa khỏi yêu thích');
       } else {
         // Add to favorites
         // Parse price (e.g., "2.5M" -> 2500000)
-        const priceStr = destination.price.replace(/[^\d.]/g, '');
-        const priceValue = parseFloat(priceStr) * (destination.price.includes('M') ? 1000000 : 1);
+        const priceStr = destination.price?.replace(/[^\d.]/g, '') || '0';
+        const priceValue = parseFloat(priceStr) * (destination.price?.includes('M') ? 1000000 : 1);
         
         // Ensure image is a valid URL (not emoji)
         const imageUrl = destination.image && typeof destination.image === 'string' && destination.image.startsWith('http') 
@@ -205,19 +164,11 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
           description: `Điểm đến tuyệt vời tại ${destination.name}`,
         };
         
-        console.log('Adding to favorites:', favoriteData);
-        const result = await addToFavorites(favoriteData);
-        console.log('Add result:', result);
+        await addToFavorites(favoriteData);
         Alert.alert('Thành công', 'Đã thêm vào yêu thích');
       }
     } catch (error: any) {
       console.error('Error toggling favorite:', error);
-      console.error('Error details:', {
-        message: error?.message,
-        stack: error?.stack,
-        name: error?.name,
-        data: error?.data,
-      });
       Alert.alert('Lỗi', error?.message || 'Không thể cập nhật yêu thích. Vui lòng thử lại.');
     } finally {
       // Remove from processing set after a short delay
@@ -323,12 +274,12 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
   
   // Popular destinations - will be loaded from API
   const [popularDestinations, setPopularDestinations] = useState([
-    { name: "Đà Nẵng", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop", price: "2.5M", days: "3 ngày", oldPrice: "3.5M", discount: 30 },
-    { name: "Phú Quốc", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop", price: "3M", days: "4 ngày", oldPrice: "4.2M", discount: 28 },
-    { name: "Hạ Long", image: "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=800&q=80&auto=format&fit=crop", price: "1.8M", days: "2 ngày", oldPrice: "2.5M", discount: 28 },
-    { name: "Hội An", image: "https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=800&q=80&auto=format&fit=crop", price: "2M", days: "3 ngày", oldPrice: "2.8M", discount: 28 },
-    { name: "Sapa", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop", price: "2.2M", days: "3 ngày", oldPrice: "3M", discount: 27 },
-    { name: "Nha Trang", image: "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop", price: "2.8M", days: "4 ngày", oldPrice: "3.8M", discount: 26 },
+    { name: "Đà Nẵng", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=1920&q=95&auto=format&fit=crop", price: "2.5M", days: "3 ngày", oldPrice: "3.5M", discount: 30 },
+    { name: "Phú Quốc", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1920&q=95&auto=format&fit=crop", price: "3M", days: "4 ngày", oldPrice: "4.2M", discount: 28 },
+    { name: "Hạ Long", image: "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=1920&q=95&auto=format&fit=crop", price: "1.8M", days: "2 ngày", oldPrice: "2.5M", discount: 28 },
+    { name: "Hội An", image: "https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=1920&q=95&auto=format&fit=crop", price: "2M", days: "3 ngày", oldPrice: "2.8M", discount: 28 },
+    { name: "Sapa", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1920&q=95&auto=format&fit=crop", price: "2.2M", days: "3 ngày", oldPrice: "3M", discount: 27 },
+    { name: "Nha Trang", image: "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=1920&q=95&auto=format&fit=crop", price: "2.8M", days: "4 ngày", oldPrice: "3.8M", discount: 26 },
   ]);
   const [isLoadingDestinations, setIsLoadingDestinations] = useState(false);
 
@@ -341,12 +292,12 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
       const defaultOldPrices = ["3.5M", "4.2M", "2.5M", "2.8M", "3M", "3.8M"];
       const defaultDiscounts = [30, 28, 28, 28, 27, 26];
       const defaultImages = [
-        "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=800&q=80&auto=format&fit=crop", // Đà Nẵng
-        "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop", // Phú Quốc
-        "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=800&q=80&auto=format&fit=crop", // Hạ Long
-        "https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=800&q=80&auto=format&fit=crop", // Hội An
-        "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=800&q=80&auto=format&fit=crop", // Sapa
-        "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80&auto=format&fit=crop", // Nha Trang
+        "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=1920&q=95&auto=format&fit=crop", // Đà Nẵng
+        "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1920&q=95&auto=format&fit=crop", // Phú Quốc
+        "https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=1920&q=95&auto=format&fit=crop", // Hạ Long
+        "https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=1920&q=95&auto=format&fit=crop", // Hội An
+        "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1920&q=95&auto=format&fit=crop", // Sapa
+        "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=1920&q=95&auto=format&fit=crop", // Nha Trang
       ];
       const destinations: any[] = [];
 

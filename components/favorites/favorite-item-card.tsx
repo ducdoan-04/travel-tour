@@ -2,7 +2,7 @@ import { COLORS } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 interface FavoriteItem {
   id: string;
@@ -80,15 +80,41 @@ export default function FavoriteItemCard({
             <Text style={styles.imagePlaceholderIcon}>{getTypeIcon(item.type)}</Text>
           </View>
         )}
-        <TouchableOpacity
-          style={styles.removeButton}
-          onPress={(e) => {
-            e.stopPropagation();
-            onRemove?.(item);
-          }}
-        >
-          <Ionicons name="heart" size={20} color="#FF6B6B" />
-        </TouchableOpacity>
+        {Platform.OS === 'web' ? (
+          <View
+            style={styles.removeButton}
+            onClick={(e: any) => {
+              e?.stopPropagation?.();
+              e?.preventDefault?.();
+              onRemove?.(item);
+            }}
+            onMouseEnter={(e: any) => {
+              if (e?.currentTarget) {
+                e.currentTarget.style.transform = 'scale(1.1)';
+                e.currentTarget.style.backgroundColor = '#ffffff';
+              }
+            }}
+            onMouseLeave={(e: any) => {
+              if (e?.currentTarget) {
+                e.currentTarget.style.transform = 'scale(1)';
+                e.currentTarget.style.backgroundColor = COLORS.surface;
+              }
+            }}
+          >
+            <Ionicons name="heart" size={20} color="#FF6B6B" />
+          </View>
+        ) : (
+          <TouchableOpacity
+            style={styles.removeButton}
+            onPress={(e) => {
+              e.stopPropagation();
+              onRemove?.(item);
+            }}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="heart" size={20} color="#FF6B6B" />
+          </TouchableOpacity>
+        )}
         {item.rating && (
           <View style={styles.ratingBadge}>
             <Ionicons name="star" size={14} color="#FFD700" />

@@ -76,7 +76,22 @@ export default function TripCard({ trip, onPress, onEdit, onDelete }: TripCardPr
     if (onPress) {
       onPress(trip);
     } else {
-      router.push(`/trip/${trip._id}`);
+      // Ensure trip._id is a string
+      const tripId = String(trip._id || '');
+      console.log('🔍 TripCard - Navigating to trip:', {
+        tripId,
+        tripIdType: typeof tripId,
+        tripIdLength: tripId.length,
+        trip: { _id: trip._id, title: trip.title },
+      });
+      
+      if (!tripId || tripId.length < 10) {
+        console.error('❌ TripCard - Invalid trip ID:', tripId);
+        return;
+      }
+      
+      // Use query params instead of dynamic route (more reliable)
+      router.push(`/trip?id=${encodeURIComponent(tripId)}`);
     }
   };
 
