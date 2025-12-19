@@ -1,7 +1,9 @@
 import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
+import { Id } from '@/convex/_generated/dataModel';
 import { useItemStore } from '@/store/useItemStore';
 import { useTripStore } from '@/store/useTripStore';
+import TripSelectorModal from '@/components/trip/trip-selector-modal';
 import { User, useUser } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useAction, useMutation, useQuery } from 'convex/react';
@@ -71,6 +73,13 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
   const removeFavoriteByItemId = useMutation(api.favorites.removeFavoriteByItemId);
   const createUser = useMutation(api.users.createUser);
   
+  // Mutations for bookings
+  const createBooking = useMutation(api.bookings.createBooking);
+  
+  // State for trip selector modal
+  const [showTripSelector, setShowTripSelector] = useState(false);
+  const [selectedItemForTrip, setSelectedItemForTrip] = useState<any>(null);
+  
   // Auto-create user in Convex if not exists
   useEffect(() => {
     const syncUserToConvex = async () => {
@@ -114,6 +123,81 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
   
   // Track processing state to prevent multiple clicks
   const processingRef = useRef<Set<string>>(new Set());
+  
+  // Handle add to itinerary
+  const handleAddToItinerary = (item: any, e?: any) => {
+    if (e) {
+      e.stopPropagation?.();
+      e.preventDefault?.();
+    }
+    
+    if (!convexUser) {
+      Alert.alert('Lỗi', 'Vui lòng đăng nhập để thêm vào lịch trình');
+      return;
+    }
+    
+    setSelectedItemForTrip(item);
+    setShowTripSelector(true);
+  };
+  
+  // Handle trip selection from modal
+  const handleSelectTrip = async (tripId: Id<'trips'>) => {
+    if (!selectedItemForTrip || !convexUser) {
+      return;
+    }
+
+    try {
+      // Map item type
+      const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
+        'hotel': 'hotel',
+        'flight': 'flight',
+        'attraction': 'attraction',
+        'restaurant': 'restaurant',
+        'destination': 'attraction',
+      };
+      const bookingType = itemTypeMap[selectedItemForTrip.type] || 'attraction';
+
+      // Parse location - handle null/undefined
+      const locationStr = selectedItemForTrip.location || 'N/A';
+      const locationParts = locationStr.split(',');
+      const locationName = locationParts[0]?.trim() || locationStr;
+      const address = locationStr;
+
+      // Create booking from search result (giống như favorites page)
+      const bookingData: any = {
+        tripId,
+        userId: convexUser._id,
+        type: bookingType,
+        provider: 'search',
+        externalId: String(selectedItemForTrip.id || ''),
+        name: selectedItemForTrip.name || 'Unnamed',
+        description: selectedItemForTrip.description || undefined,
+        location: {
+          name: locationName,
+          address: address,
+          coordinates: {
+            lat: 0, // Would need geocoding to get real coordinates
+            lng: 0,
+          },
+        },
+        price: selectedItemForTrip.price || 0,
+        currency: selectedItemForTrip.currency || 'VND',
+      };
+
+      await createBooking(bookingData);
+      
+      setShowTripSelector(false);
+      setSelectedItemForTrip(null);
+      
+      Alert.alert(
+        'Thành công',
+        `Đã thêm "${selectedItemForTrip.name}" vào chuyến đi thành công!`
+      );
+    } catch (error: any) {
+      console.error('Error adding to trip:', error);
+      Alert.alert('Lỗi', error.message || 'Không thể thêm vào chuyến đi. Vui lòng thử lại.');
+    }
+  };
   
   // Handle favorite toggle function - click vào nút heart để thêm/xóa khỏi yêu thích
   const handleToggleFavorite = async (destination: any) => {
@@ -1527,8 +1611,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                                   style={styles.addToItineraryButton}
                                   onPress={(e) => {
                                     e.stopPropagation();
-                                    // TODO: Implement add to itinerary functionality
-                                    alert(`Đã thêm "${item.name}" vào lịch trình của bạn!`);
+                                    handleAddToItinerary(item, e);
                                   }}
                                 >
                                   <Ionicons name="calendar-outline" size={16} color={COLORS.white} />
@@ -1645,6 +1728,17 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
           )}
         </View>
       </ScrollView>
+      
+      {/* Trip Selector Modal */}
+      <TripSelectorModal
+        visible={showTripSelector}
+        onClose={() => {
+          setShowTripSelector(false);
+          setSelectedItemForTrip(null);
+        }}
+        onSelectTrip={handleSelectTrip}
+        title="Chọn chuyến đi để thêm"
+      />
     </View>
   );
 }

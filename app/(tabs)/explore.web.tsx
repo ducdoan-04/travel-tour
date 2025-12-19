@@ -1,6 +1,8 @@
 import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
+import { Id } from '@/convex/_generated/dataModel';
 import { useItemStore } from '@/store/useItemStore';
+import TripSelectorModal from '@/components/trip/trip-selector-modal';
 import { User, useUser } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useAction, useMutation, useQuery } from 'convex/react';
@@ -141,8 +143,15 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
   const addToFavorites = useMutation(api.favorites.addToFavorites);
   const removeFavoriteByItemId = useMutation(api.favorites.removeFavoriteByItemId);
   
+  // Mutations for trips
+  const createBooking = useMutation(api.bookings.createBooking);
+  
   // Track processing state to prevent multiple clicks
   const processingRef = useRef<Set<string>>(new Set());
+  
+  // State for trip selector modal
+  const [showTripSelector, setShowTripSelector] = useState(false);
+  const [selectedItemForTrip, setSelectedItemForTrip] = useState<SearchResult | null>(null);
 
   const popularDestinations = [
     { name: "Đà Nẵng", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=400&q=80&auto=format&fit=crop", type: "destination", categories: ["beach", "city"] },
@@ -353,6 +362,81 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
     router.push(`/item-details?itemId=${encodeURIComponent(String(item.id))}&itemType=${encodeURIComponent(itemType)}${locationParam}`);
   };
 
+  // Handle add to itinerary
+  const handleAddToItinerary = (item: SearchResult, e?: any) => {
+    if (e) {
+      e.stopPropagation?.();
+      e.preventDefault?.();
+    }
+    
+    if (!convexUser) {
+      Alert.alert('Lỗi', 'Vui lòng đăng nhập để thêm vào lịch trình');
+      return;
+    }
+    
+    setSelectedItemForTrip(item);
+    setShowTripSelector(true);
+  };
+  
+  // Handle trip selection from modal
+  const handleSelectTrip = async (tripId: Id<'trips'>) => {
+    if (!selectedItemForTrip || !convexUser) {
+      return;
+    }
+
+    try {
+      // Map item type
+      const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
+        'hotel': 'hotel',
+        'flight': 'flight',
+        'attraction': 'attraction',
+        'restaurant': 'restaurant',
+        'destination': 'attraction',
+      };
+      const bookingType = itemTypeMap[selectedItemForTrip.type] || 'attraction';
+
+      // Parse location - handle null/undefined
+      const locationStr = selectedItemForTrip.location || 'N/A';
+      const locationParts = locationStr.split(',');
+      const locationName = locationParts[0]?.trim() || locationStr;
+      const address = locationStr;
+
+      // Create booking from search result (giống như favorites page)
+      const bookingData: any = {
+        tripId,
+        userId: convexUser._id,
+        type: bookingType,
+        provider: 'search',
+        externalId: String(selectedItemForTrip.id || ''),
+        name: selectedItemForTrip.name || 'Unnamed',
+        description: selectedItemForTrip.description || undefined,
+        location: {
+          name: locationName,
+          address: address,
+          coordinates: {
+            lat: 0, // Would need geocoding to get real coordinates
+            lng: 0,
+          },
+        },
+        price: selectedItemForTrip.price || 0,
+        currency: selectedItemForTrip.currency || 'VND',
+      };
+
+      await createBooking(bookingData);
+      
+      setShowTripSelector(false);
+      setSelectedItemForTrip(null);
+      
+      Alert.alert(
+        'Thành công',
+        `Đã thêm "${selectedItemForTrip.name}" vào chuyến đi thành công!`
+      );
+    } catch (error: any) {
+      console.error('Error adding to trip:', error);
+      Alert.alert('Lỗi', error.message || 'Không thể thêm vào chuyến đi. Vui lòng thử lại.');
+    }
+  };
+  
   // Handle favorite toggle
   const handleToggleFavorite = async (item: SearchResult, e?: any) => {
     console.log('❤️ handleToggleFavorite called', { itemId: item.id, itemName: item.name });
@@ -632,6 +716,34 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
               )}
             </View>
           )}
+          <View style={styles.resultActions}>
+            <TouchableOpacity
+              style={styles.detailButton}
+              onPress={(e) => {
+                if (e) {
+                  e.stopPropagation?.();
+                  e.preventDefault?.();
+                }
+                handleItemClick(item);
+              }}
+            >
+              <Ionicons name="information-circle-outline" size={16} color={COLORS.primary} />
+              <Text style={styles.detailButtonText}>Chi tiết</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.addToItineraryButton}
+              onPress={(e) => {
+                if (e) {
+                  e.stopPropagation?.();
+                  e.preventDefault?.();
+                }
+                handleAddToItinerary(item, e);
+              }}
+            >
+              <Ionicons name="calendar-outline" size={16} color={COLORS.white} />
+              <Text style={styles.addToItineraryButtonText}>Thêm lịch trình</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </TouchableOpacity>
     );
@@ -1057,6 +1169,17 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
           </View>
         )}
       </ScrollView>
+      
+      {/* Trip Selector Modal */}
+      <TripSelectorModal
+        visible={showTripSelector}
+        onClose={() => {
+          setShowTripSelector(false);
+          setSelectedItemForTrip(null);
+        }}
+        onSelectTrip={handleSelectTrip}
+        title="Chọn chuyến đi để thêm"
+      />
     </View>
   );
 }
@@ -1546,6 +1669,67 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: COLORS.textSecondary,
     fontWeight: '500',
+  },
+  resultActions: {
+    flexDirection: 'row',
+    gap: 12,
+    marginTop: 16,
+  },
+  detailButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    backgroundColor: COLORS.surfaceLight,
+    borderRadius: RADIUS.lg,
+    gap: SPACING.xs,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          backgroundColor: COLORS.surface,
+          borderColor: COLORS.primaryLight,
+        },
+      },
+    }),
+  },
+  detailButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+  addToItineraryButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    backgroundColor: COLORS.primary,
+    borderRadius: RADIUS.lg,
+    gap: SPACING.xs,
+    ...SHADOWS.sm,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          backgroundColor: COLORS.primaryDark,
+          transform: 'translateY(-1px)',
+          ...SHADOWS.md,
+        },
+      },
+    }),
+  },
+  addToItineraryButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.white,
   },
   loadingContainer: {
     alignItems: 'center',
