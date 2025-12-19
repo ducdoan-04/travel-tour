@@ -21,13 +21,12 @@ const backendVars = [
   'GEOAPIFY_API_KEY',
   'WIKIPEDIA_ACCESS_TOKEN',
   'SERPAPI_KEY',
-  'GOONG_API_KEY',
   'CLOUDINARY_CLOUD_NAME',
   'CLOUDINARY_API_KEY',
   'CLOUDINARY_API_SECRET',
   'CLOUDINARY_UPLOAD_PRESET',
 ];
-
+//done
 function parseEnvFile(filePath) {
   if (!fs.existsSync(filePath)) {
     console.error(`❌ File not found: ${filePath}`);
