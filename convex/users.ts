@@ -82,10 +82,59 @@ export const updateAvatar = mutation({
     avatar: v.string(),
   },
   handler: async (ctx, args) => {
-    await ctx.db.patch(args.userId, {
-      avatar: args.avatar,
-      updatedAt: Date.now(),
+    console.log(`[updateAvatar] 📥 Received update request for user ${args.userId}`, {
+      avatarLength: args.avatar?.length || 0,
+      avatarPreview: args.avatar ? args.avatar.substring(0, 50) + '...' : 'empty/undefined',
+      avatarType: typeof args.avatar,
+      isString: typeof args.avatar === 'string',
+      isEmpty: !args.avatar || args.avatar.trim().length === 0,
     });
+    
+    const user = await ctx.db.get(args.userId);
+    if (!user) {
+      console.error(`[updateAvatar] ❌ User not found: ${args.userId}`);
+      throw new Error("User not found");
+    }
+    
+    console.log(`[updateAvatar] 📋 Current user state:`, {
+      currentAvatar: user.avatar ? user.avatar.substring(0, 50) + '...' : 'none',
+      hasCurrentAvatar: !!user.avatar,
+    });
+    
+    // Save avatar - ensure it's saved correctly
+    const updateData: any = {
+      updatedAt: Date.now(),
+    };
+    
+    // Set avatar: if args.avatar is provided and not empty, use it
+    // If args.avatar is empty string or undefined, set to undefined to clear avatar
+    if (args.avatar && args.avatar.trim().length > 0) {
+      updateData.avatar = args.avatar.trim();
+      console.log(`[updateAvatar] ✅ Setting avatar to:`, {
+        avatarLength: updateData.avatar.length,
+        avatarPreview: updateData.avatar.substring(0, 50) + '...',
+      });
+    } else {
+      // Clear avatar by setting to undefined
+      updateData.avatar = undefined;
+      console.log(`[updateAvatar] 🗑️ Clearing avatar (setting to undefined)`);
+    }
+    
+    await ctx.db.patch(args.userId, updateData);
+    console.log(`[updateAvatar] 💾 Database patch completed`);
+    
+    // Return updated user to verify - query again to ensure it's saved
+    const updatedUser = await ctx.db.get(args.userId);
+    console.log(`[updateAvatar] ✅ Verification after save:`, {
+      hasAvatar: !!updatedUser?.avatar,
+      avatar: updatedUser?.avatar ? updatedUser.avatar.substring(0, 50) + '...' : 'none',
+      avatarLength: updatedUser?.avatar?.length || 0,
+    });
+    
+    return {
+      success: true,
+      avatar: updatedUser?.avatar || '',
+    };
   },
 });
 
@@ -93,10 +142,24 @@ export const updateAvatar = mutation({
 export const getUser = query({
   args: { clerkId: v.string() },
   handler: async (ctx, args) => {
-    return await ctx.db
+    const user = await ctx.db
       .query("users")
       .withIndex("by_clerk_id", (q) => q.eq("clerkId", args.clerkId))
       .first();
+    
+    // Debug: Log user data including avatar
+    if (user) {
+      console.log(`[getUser] Found user for clerkId ${args.clerkId}:`, {
+        userId: user._id,
+        hasAvatar: !!user.avatar,
+        avatar: user.avatar ? user.avatar.substring(0, 50) + '...' : 'none',
+        name: user.name,
+      });
+    } else {
+      console.log(`[getUser] No user found for clerkId ${args.clerkId}`);
+    }
+    
+    return user;
   },
 });
 

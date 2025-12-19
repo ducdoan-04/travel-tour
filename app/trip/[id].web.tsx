@@ -5,13 +5,14 @@ import DayTimeline, { Day, Activity } from '@/components/trip/day-timeline';
 import TripHeader from '@/components/trip/trip-header';
 import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
+import { showToast, showConfirm } from '@/utils/toast';
 import { Id } from '@/convex/_generated/dataModel';
 import { useUser } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 
 interface TripDetailsWebProps {
   tripId: string;
@@ -271,7 +272,7 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
       <View style={[styles.container, styles.centerContent]}>
         <Ionicons name="alert-circle-outline" size={48} color={COLORS.textSecondary} />
         <Text style={styles.errorText}>ID chuyến đi không hợp lệ</Text>
-        <Text style={styles.errorSubtext}>Trip ID: {normalizedTripId || tripId || '(empty)'}</Text>
+        <Text style={styles.errorSubtext}>ID chuyến đi: {normalizedTripId || tripId || '(empty)'}</Text>
         <TouchableOpacity onPress={() => router.push('/(tabs)/planning')} style={styles.errorBackButton}>
           <Text style={styles.errorBackButtonText}>Quay lại danh sách</Text>
         </TouchableOpacity>
@@ -338,33 +339,33 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
   
   const handleEditTrip = async () => {
     if (!trip) {
-      Alert.alert('Lỗi', 'Không tìm thấy chuyến đi');
+      showToast.error('Không tìm thấy chuyến đi');
       return;
     }
 
     // Validation
     if (!editTrip.title.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập tên chuyến đi');
+      showToast.warning('Vui lòng nhập tên chuyến đi');
       return;
     }
     if (!editTrip.destination.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập điểm đến');
+      showToast.warning('Vui lòng nhập điểm đến');
       return;
     }
     if (!editTrip.startDate) {
-      Alert.alert('Lỗi', 'Vui lòng chọn ngày bắt đầu');
+      showToast.warning('Vui lòng chọn ngày bắt đầu');
       return;
     }
     if (!editTrip.endDate) {
-      Alert.alert('Lỗi', 'Vui lòng chọn ngày kết thúc');
+      showToast.warning('Vui lòng chọn ngày kết thúc');
       return;
     }
     if (new Date(editTrip.startDate) > new Date(editTrip.endDate)) {
-      Alert.alert('Lỗi', 'Ngày kết thúc phải sau ngày bắt đầu');
+      showToast.warning('Ngày kết thúc phải sau ngày bắt đầu');
       return;
     }
     if (!editTrip.budget || parseFloat(editTrip.budget) <= 0) {
-      Alert.alert('Lỗi', 'Vui lòng nhập ngân sách hợp lệ');
+      showToast.warning('Vui lòng nhập ngân sách hợp lệ');
       return;
     }
 
@@ -382,50 +383,44 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
 
       console.log('✅ Trip updated successfully!');
       setShowEditTrip(false);
-      Alert.alert('Thành công', 'Chuyến đi đã được cập nhật');
+      showToast.success('Chuyến đi đã được cập nhật');
       // Trip data will automatically update via Convex real-time subscription
     } catch (error: any) {
       console.error('❌ Error updating trip:', error);
-      Alert.alert('Lỗi', error?.message || 'Không thể cập nhật chuyến đi. Vui lòng thử lại.');
+      showToast.error(error?.message || 'Không thể cập nhật chuyến đi. Vui lòng thử lại.');
     } finally {
       setIsEditingTrip(false);
     }
   };
 
   const handleDelete = async () => {
+    console.log('🗑️ handleDelete called - trip:', trip?._id);
+    
     if (!trip) {
-      Alert.alert('Lỗi', 'Không tìm thấy chuyến đi');
+      showToast.error('Không tìm thấy chuyến đi');
       return;
     }
 
-    // On web, use window.confirm for better UX
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const confirmed = window.confirm(
-        `Bạn có chắc chắn muốn xóa chuyến đi "${trip.title}"?\n\nHành động này không thể hoàn tác và sẽ xóa tất cả bookings liên quan.`
+    try {
+      const confirmed = await showConfirm(
+        `Bạn có chắc chắn muốn xóa chuyến đi "${trip.title}"?\n\nHành động này không thể hoàn tác và sẽ xóa tất cả bookings liên quan.`,
+        'Xóa chuyến đi',
+        'danger'
       );
-      if (!confirmed) return;
-    } else {
-      // On mobile, use Alert.alert
-      return new Promise<void>((resolve) => {
-        Alert.alert(
-          'Xóa chuyến đi',
-          `Bạn có chắc chắn muốn xóa "${trip.title}"? Hành động này không thể hoàn tác.`,
-          [
-            { text: 'Hủy', style: 'cancel', onPress: () => resolve() },
-            {
-              text: 'Xóa',
-              style: 'destructive',
-              onPress: async () => {
-                await performDelete();
-                resolve();
-              },
-            },
-          ]
-        );
-      });
+      
+      console.log('🔍 Confirmation result:', confirmed);
+      
+      if (!confirmed) {
+        console.log('❌ Delete cancelled by user');
+        return;
+      }
+      
+      console.log('✅ User confirmed, proceeding with delete');
+      await performDelete();
+    } catch (error: any) {
+      console.error('❌ Error in handleDelete:', error);
+      showToast.error('Có lỗi xảy ra khi xác nhận xóa. Vui lòng thử lại.');
     }
-
-    await performDelete();
   };
 
   const performDelete = async () => {
@@ -453,60 +448,58 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
       
       // Show success message after navigation
       setTimeout(() => {
-        if (Platform.OS === 'web' && typeof window !== 'undefined') {
-          window.alert('Thành công! Chuyến đi và tất cả bookings liên quan đã được xóa.');
-        } else {
-          Alert.alert('Thành công', 'Chuyến đi và tất cả bookings liên quan đã được xóa');
-        }
+        showToast.success('Chuyến đi và tất cả bookings liên quan đã được xóa');
       }, 300);
       
     } catch (error: any) {
       console.error('❌ Error deleting trip:', error);
-      Alert.alert('Lỗi', error?.message || 'Không thể xóa chuyến đi. Vui lòng thử lại.');
+      showToast.error(error?.message || 'Không thể xóa chuyến đi. Vui lòng thử lại.');
     } finally {
       setIsDeleting(false);
     }
   };
 
   const handleDeleteBooking = async (booking: any) => {
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const bookingPrice = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(booking.price);
-      const confirmed = window.confirm(
-        `Bạn có chắc chắn muốn xóa đặt chỗ "${booking.name}"? Hành động này không thể hoàn tác.\n\nSố tiền ${bookingPrice} sẽ được cộng lại vào ngân sách.`
-      );
-      if (!confirmed) return;
-    }
+    const bookingPrice = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(booking.price);
+    const confirmed = await showConfirm(
+      `Bạn có chắc chắn muốn xóa đặt chỗ "${booking.name}"?\n\nSố tiền ${bookingPrice} sẽ được cộng lại vào ngân sách.\n\nHành động này không thể hoàn tác.`,
+      'Xóa đặt chỗ',
+      'danger'
+    );
+    
+    if (!confirmed) return;
 
     try {
       await deleteBooking({ bookingId: booking.id as Id<'bookings'> });
+      showToast.success('Đã xóa đặt chỗ thành công. Ngân sách đã được cập nhật.');
       // Danh sách bookings và budget sẽ tự động cập nhật nhờ Convex real-time subscription
       // Budget breakdown sẽ tự động tính lại và hiển thị số tiền còn lại đã tăng lên
     } catch (error: any) {
-      Alert.alert('Lỗi', error.message || 'Không thể xóa đặt chỗ. Vui lòng thử lại.');
+      showToast.error(error.message || 'Không thể xóa đặt chỗ. Vui lòng thử lại.');
     }
   };
 
   const handleAddActivity = async () => {
     if (!trip) {
-      Alert.alert('Lỗi', 'Không tìm thấy chuyến đi');
+      showToast.error('Không tìm thấy chuyến đi');
       return;
     }
 
     // Validation
     if (!newActivity.name.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập tên hoạt động');
+      showToast.warning('Vui lòng nhập tên hoạt động');
       return;
     }
     if (!newActivity.location.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập địa điểm');
+      showToast.warning('Vui lòng nhập địa điểm');
       return;
     }
     if (!newActivity.time.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập thời gian');
+      showToast.warning('Vui lòng nhập thời gian');
       return;
     }
     if (!newActivity.duration || parseInt(newActivity.duration) <= 0) {
-      Alert.alert('Lỗi', 'Vui lòng nhập thời lượng hợp lệ');
+      showToast.warning('Vui lòng nhập thời lượng hợp lệ');
       return;
     }
 
@@ -519,7 +512,7 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
       // Tìm day được chọn
       const selectedDayData = currentItinerary.find(d => d.day === selectedDay);
       if (!selectedDayData) {
-        Alert.alert('Lỗi', 'Không tìm thấy ngày được chọn');
+        showToast.error('Không tìm thấy ngày được chọn');
         return;
       }
 
@@ -552,7 +545,7 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
           itinerary: updatedItinerary,
         });
 
-        Alert.alert('Thành công', 'Hoạt động đã được cập nhật');
+        showToast.success('Hoạt động đã được cập nhật');
       } else {
         // Add new activity
         const newActivityData = {
@@ -588,7 +581,7 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
           itinerary: updatedItinerary,
         });
 
-        Alert.alert('Thành công', 'Hoạt động đã được thêm vào lịch trình');
+        showToast.success('Hoạt động đã được thêm vào lịch trình');
       }
 
       // Reset form
@@ -597,7 +590,7 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
       setNewActivity({ name: '', type: 'attraction', location: '', time: '', duration: '', cost: '', description: '' });
     } catch (error: any) {
       console.error('Error adding/editing activity:', error);
-      Alert.alert('Lỗi', error?.message || 'Không thể thêm/cập nhật hoạt động. Vui lòng thử lại.');
+      showToast.error(error?.message || 'Không thể thêm/cập nhật hoạt động. Vui lòng thử lại.');
     } finally {
       setIsAddingActivity(false);
     }
@@ -628,7 +621,7 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
 
   const handleDeleteActivity = async (activityId: string) => {
     if (!trip) {
-      Alert.alert('Lỗi', 'Không tìm thấy chuyến đi');
+      showToast.error('Không tìm thấy chuyến đi');
       return;
     }
 
@@ -643,33 +636,14 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
       }
     }
 
-    // Trên web, sử dụng window.confirm
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const confirmed = window.confirm(
-        `Bạn có chắc chắn muốn xóa "${activityName}"?`
-      );
-      if (!confirmed) return;
-    } else {
-      // Trên mobile, sử dụng Alert.alert
-      return new Promise<void>((resolve) => {
-        Alert.alert(
-          'Xóa hoạt động',
-          `Bạn có chắc chắn muốn xóa "${activityName}"?`,
-          [
-            { text: 'Hủy', style: 'cancel', onPress: () => resolve() },
-            {
-              text: 'Xóa',
-              style: 'destructive',
-              onPress: async () => {
-                await performDeleteActivity(activityId);
-                resolve();
-              },
-            },
-          ]
-        );
-      });
-    }
-
+    const confirmed = await showConfirm(
+      `Bạn có chắc chắn muốn xóa "${activityName}"?`,
+      'Xóa hoạt động',
+      'danger'
+    );
+    
+    if (!confirmed) return;
+    
     await performDeleteActivity(activityId);
   };
 
@@ -688,36 +662,24 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
         itinerary: updatedItinerary,
       });
 
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        window.alert('Thành công! Hoạt động đã được xóa khỏi lịch trình.');
-      } else {
-        Alert.alert('Thành công', 'Hoạt động đã được xóa khỏi lịch trình');
-      }
+      showToast.success('Hoạt động đã được xóa khỏi lịch trình');
     } catch (error: any) {
       console.error('Error deleting activity:', error);
-      Alert.alert('Lỗi', error?.message || 'Không thể xóa hoạt động. Vui lòng thử lại.');
+      showToast.error(error?.message || 'Không thể xóa hoạt động. Vui lòng thử lại.');
     }
   };
 
 
   return (
     <View style={styles.container}>
-      {/* Top Navigation */}
-      <View style={styles.topNav}>
-        <View style={styles.topNavContent}>
-          <TouchableOpacity onPress={() => router.push('/my-trips')} style={styles.backButton}>
-            <Ionicons name="arrow-back" size={24} color={COLORS.text} />
-          </TouchableOpacity>
-          <View style={styles.topNavTitle}>
-            <Text style={styles.topNavTitleText}>Chi tiết chuyến đi</Text>
-          </View>
-          <View style={styles.topNavActions} />
-        </View>
+      {/* Header */}
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>Chi tiết chuyến đi</Text>
       </View>
 
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         <View style={styles.content}>
-          {/* Trip Header */}
+          {/* Chi tiết chuyến đi Header */}
           <TripHeader
             title={trip.title}
             destination={trip.destination}
@@ -800,7 +762,7 @@ export default function TripDetailsWeb({ tripId }: TripDetailsWebProps) {
         />
       )}
 
-      {/* Edit Trip Modal */}
+      {/* Modal chỉnh sửa chuyến đi */}
       <Modal
         visible={showEditTrip}
         animationType="slide"
@@ -1093,35 +1055,18 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: COLORS.background,
   },
-  topNav: {
+  header: {
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.surfaceLight,
-    paddingVertical: 12,
+    paddingVertical: 16,
     paddingHorizontal: 24,
-  },
-  topNavContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    maxWidth: 1200,
-    width: '100%',
-    alignSelf: 'center',
-  },
-  backButton: {
-    padding: 8,
-  },
-  topNavTitle: {
-    flex: 1,
     alignItems: 'center',
   },
-  topNavTitleText: {
-    fontSize: 18,
-    fontWeight: '600',
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: '700',
     color: COLORS.text,
-  },
-  topNavActions: {
-    width: 40,
   },
   scrollView: {
     flex: 1,

@@ -70,6 +70,7 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
   const createConversation = useMutation(api.ai.createConversation);
   const updateItinerary = useMutation(api.trips.updateItinerary);
   const createTrip = useMutation(api.trips.createTrip);
+  const generateItinerary = useAction(api.aiActions.generateItineraryFromConversation);
   
   // Get user trips for adding recommendations
   const userTrips = useQuery(api.trips.getUserTrips, 
@@ -83,6 +84,12 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
     api.ai.getConversation,
     currentConversationId ? { conversationId: currentConversationId } : 'skip'
   );
+  
+  // Get quick suggestions from API
+  const quickSuggestionsData = useQuery(
+    api.ai.getQuickSuggestions,
+    convexUser?._id ? { userId: convexUser._id } : { userId: undefined }
+  );
 
   // Transform conversations for UI
   const conversations: Conversation[] = (getUserConversations || []).map((conv: any) => ({
@@ -93,8 +100,8 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
     unread: false,
   }));
 
-  // Mock quick suggestions
-  const quickSuggestions = [
+  // Use quick suggestions from API, fallback to default if loading
+  const quickSuggestions = quickSuggestionsData || [
     'Gợi ý điểm đến cho kỳ nghỉ 3 ngày ở Đà Nẵng',
     'Lập kế hoạch du lịch Phú Quốc',
     'Khách sạn tốt ở Hà Nội giá dưới 2 triệu',
@@ -410,26 +417,88 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
     setShowConversations(false);
   };
 
-  const quickActions = [
-    {
-      id: '1',
-      label: 'Thêm vào chuyến đi',
-      icon: 'add-circle-outline' as const,
-      onPress: () => console.log('Add to trip'),
-    },
-    {
-      id: '2',
-      label: 'Tạo lịch trình',
-      icon: 'calendar-outline' as const,
-      onPress: () => console.log('Create itinerary'),
-    },
-    {
-      id: '3',
-      label: 'Tìm kiếm tương tự',
-      icon: 'search-outline' as const,
-      onPress: () => console.log('Search similar'),
-    },
-  ];
+  // Generate quick actions based on message recommendations
+  const getQuickActions = (recommendations?: Recommendation[]) => {
+    const actions = [];
+    
+    if (recommendations && recommendations.length > 0) {
+      actions.push({
+        id: '1',
+        label: 'Thêm vào chuyến đi',
+        icon: 'add-circle-outline' as const,
+        onPress: () => {
+          if (recommendations.length === 1) {
+            handleAddToTrip(recommendations[0]);
+          } else {
+            Alert.alert(
+              'Thêm vào chuyến đi',
+              'Chọn một gợi ý để thêm vào chuyến đi',
+              recommendations.map((rec) => ({
+                text: rec.name,
+                onPress: () => handleAddToTrip(rec),
+              })).concat([{ text: 'Hủy', style: 'cancel' as const }])
+            );
+          }
+        },
+      });
+    }
+    
+    if (currentConversationId && convexUser?._id) {
+      actions.push({
+        id: '2',
+        label: 'Tạo lịch trình',
+        icon: 'calendar-outline' as const,
+        onPress: async () => {
+          try {
+            await generateItinerary({
+              conversationId: currentConversationId,
+            });
+            Alert.alert('Thành công', 'Lịch trình đã được tạo. Kiểm tra trong tab Planning.');
+          } catch (error: any) {
+            Alert.alert('Lỗi', error.message || 'Không thể tạo lịch trình.');
+          }
+        },
+      });
+    }
+    
+    if (recommendations && recommendations.length > 0) {
+      actions.push({
+        id: '3',
+        label: 'Tìm kiếm tương tự',
+        icon: 'search-outline' as const,
+        onPress: () => {
+          const firstRec = recommendations[0];
+          setInputText(`Tìm ${firstRec.type === 'hotel' ? 'khách sạn' : firstRec.type === 'restaurant' ? 'nhà hàng' : 'điểm tham quan'} tương tự ${firstRec.name}`);
+        },
+      });
+    }
+    
+    // Default actions if no recommendations
+    if (actions.length === 0) {
+      actions.push(
+        {
+          id: '1',
+          label: 'Gợi ý điểm đến',
+          icon: 'location-outline' as const,
+          onPress: () => setInputText('Gợi ý điểm đến du lịch phù hợp với tôi'),
+        },
+        {
+          id: '2',
+          label: 'Tìm khách sạn',
+          icon: 'bed-outline' as const,
+          onPress: () => setInputText('Tìm khách sạn tốt giá rẻ'),
+        },
+        {
+          id: '3',
+          label: 'Lập kế hoạch',
+          icon: 'calendar-outline' as const,
+          onPress: () => setInputText('Lập kế hoạch chuyến đi cho tôi'),
+        }
+      );
+    }
+    
+    return actions;
+  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -479,8 +548,8 @@ export default function AIChatMobile({ user, convexUser }: AIChatMobileProps) {
                   onBook={(rec) => handleBook(rec)}
                 />
               )}
-              {message.isUser === false && message.recommendations && (
-                <QuickActions actions={quickActions} />
+              {message.isUser === false && (
+                <QuickActions actions={getQuickActions(message.recommendations)} />
               )}
             </View>
           ))}

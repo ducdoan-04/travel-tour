@@ -16,6 +16,7 @@ import type {
 import type * as ai from "../ai.js";
 import type * as aiActions from "../aiActions.js";
 import type * as api_ from "../api.js";
+import type * as blog from "../blog.js";
 import type * as bookings from "../bookings.js";
 import type * as favorites from "../favorites.js";
 import type * as items from "../items.js";
@@ -23,6 +24,7 @@ import type * as payments from "../payments.js";
 import type * as paymentsActions from "../paymentsActions.js";
 import type * as searchCache from "../searchCache.js";
 import type * as trips from "../trips.js";
+import type * as upload from "../upload.js";
 import type * as users from "../users.js";
 
 /**
@@ -37,6 +39,7 @@ declare const fullApi: ApiFromModules<{
   ai: typeof ai;
   aiActions: typeof aiActions;
   api: typeof api_;
+  blog: typeof blog;
   bookings: typeof bookings;
   favorites: typeof favorites;
   items: typeof items;
@@ -44,6 +47,7 @@ declare const fullApi: ApiFromModules<{
   paymentsActions: typeof paymentsActions;
   searchCache: typeof searchCache;
   trips: typeof trips;
+  upload: typeof upload;
   users: typeof users;
 }>;
 export declare const api: FilterApi<

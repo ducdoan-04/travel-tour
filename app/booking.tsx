@@ -1,8 +1,8 @@
 import { COLORS, SPACING, RADIUS, SHADOWS } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import React, { useState, useEffect } from 'react';
-import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, Linking, Platform } from 'react-native';
+import { Alert, Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, Linking, Platform, ActivityIndicator } from 'react-native';
 import { useUser } from '@clerk/clerk-expo';
 import { useQuery, useMutation, useAction } from 'convex/react';
 import { api } from '@/convex/_generated/api';
@@ -20,22 +20,47 @@ interface BookingItem {
   checkIn?: string;
   checkOut?: string;
   guests?: number;
+  // Additional fields from API
+  coordinates?: { lat: number; lng: number };
+  address?: string;
+  rating?: number;
+  provider?: string;
+  externalId?: string;
+  images?: string[];
+  amenities?: string[];
+  [key: string]: any; // Allow additional fields from API
+}
+
+function firstParam(v?: string | string[]) {
+  return Array.isArray(v) ? v[0] : v;
 }
 
 export default function BookingScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{
+    itemId?: string;
+    itemType?: string;
+    location?: string;
+  }>();
   const { user: clerkUser } = useUser();
   const { currentTrip } = useTripStore();
   const [selectedItems, setSelectedItems] = useState<BookingItem[]>([]);
+  const [bookingItems, setBookingItems] = useState<BookingItem[]>([]);
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<'vnpay' | 'momo' | 'bank'>('vnpay');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isLoadingItem, setIsLoadingItem] = useState(false);
   const [customerInfo, setCustomerInfo] = useState({
     name: '',
     email: '',
     phone: '',
     notes: '',
   });
+
+  // Get params from URL
+  const itemId = firstParam(params.itemId);
+  const itemType = (firstParam(params.itemType) || 'hotel') as 'hotel' | 'flight' | 'attraction' | 'restaurant';
+  const locationParam = firstParam(params.location);
 
   // Get Convex user
   const convexUser = useQuery(
@@ -47,18 +72,20 @@ export default function BookingScreen() {
   const createBooking = useMutation(api.bookings.createBooking);
   const createPayment = useMutation(api.payments.createPayment);
   const generateVNPayUrl = useAction(api.paymentsActions.generateVNPayUrl);
+  const getItemDetails = useAction(api.items.getItemDetails);
 
-  // Pre-fill customer info from user
-  useEffect(() => {
-    if (convexUser && clerkUser) {
-      setCustomerInfo(prev => ({
-        ...prev,
-        name: prev.name || convexUser.name || clerkUser.fullName || '',
-        email: prev.email || convexUser.email || clerkUser.primaryEmailAddress?.emailAddress || '',
-      }));
+  // Helper function to get type icon
+  const getTypeIcon = (type: BookingItem['type']) => {
+    switch (type) {
+      case 'hotel': return '🏨';
+      case 'flight': return '✈️';
+      case 'attraction': return '🏛️';
+      case 'restaurant': return '🍽️';
+      default: return '📍';
     }
-  }, [convexUser, clerkUser]);
+  };
 
+  // Mock booking items
   const mockBookingItems: BookingItem[] = [
     {
       id: '1',
@@ -101,6 +128,218 @@ export default function BookingScreen() {
     },
   ];
 
+  // Pre-fill customer info from user
+  useEffect(() => {
+    if (convexUser && clerkUser) {
+      setCustomerInfo(prev => ({
+        ...prev,
+        name: prev.name || convexUser.name || clerkUser.fullName || '',
+        email: prev.email || convexUser.email || clerkUser.primaryEmailAddress?.emailAddress || '',
+      }));
+    }
+  }, [convexUser, clerkUser]);
+
+  // Fetch item details from API if itemId is provided
+  useEffect(() => {
+    const fetchItemFromAPI = async () => {
+      if (!itemId || !itemType) {
+        // No itemId provided, use mock items
+        setBookingItems(mockBookingItems);
+        return;
+      }
+
+      setIsLoadingItem(true);
+      try {
+        console.log(`[Booking] 🔍 Fetching item details:`, {
+          itemId,
+          itemType,
+          location: locationParam || 'Đà Nẵng',
+        });
+        
+        const itemData = await getItemDetails({
+          itemId,
+          itemType,
+          location: locationParam || 'Đà Nẵng',
+        });
+
+        // Log raw itemData from API to verify name and price
+        console.log(`[Booking] 📦 Raw itemData from API:`, {
+          id: itemData.id,
+          name: itemData.name,
+          price: itemData.price,
+          priceType: typeof itemData.price,
+          location: itemData.location,
+          provider: itemData.provider,
+          externalId: itemData.externalId,
+        });
+
+        // Extract coordinates from various API formats
+        let coordinates: { lat: number; lng: number } | undefined = undefined;
+        if (itemData.coordinates) {
+          // Direct coordinates object
+          coordinates = itemData.coordinates;
+        } else if (itemData.lat && itemData.lng) {
+          // Separate lat/lng fields
+          coordinates = { lat: itemData.lat, lng: itemData.lng };
+        } else if (itemData.geoCode) {
+          // Amadeus format: geoCode.latitude/longitude
+          coordinates = {
+            lat: itemData.geoCode.latitude || 0,
+            lng: itemData.geoCode.longitude || 0,
+          };
+        } else if (itemData.geometry?.coordinates) {
+          // GeoJSON format: geometry.coordinates[0] = lng, [1] = lat
+          const [lng, lat] = itemData.geometry.coordinates;
+          if (lat && lng) {
+            coordinates = { lat, lng };
+          }
+        } else if (itemData.gps_coordinates) {
+          // Some APIs use gps_coordinates
+          coordinates = itemData.gps_coordinates;
+        }
+
+        // Transform API data to BookingItem format - preserve ALL data from API
+        // Use unique ID to avoid conflicts with mock items
+        
+        // Ensure image is always a valid URL string
+        let itemImage = itemData.image;
+        if (!itemImage || typeof itemImage !== 'string') {
+          // Try to get from images array
+          if (Array.isArray(itemData.images) && itemData.images.length > 0) {
+            itemImage = itemData.images[0];
+          }
+        }
+        
+        // If still no valid image, use fallback
+        if (!itemImage || typeof itemImage !== 'string' || !itemImage.startsWith('http')) {
+          itemImage = "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1200&q=95&auto=format&fit=crop";
+          console.log(`[Booking] ⚠️ No valid image found, using fallback for ${itemData.name}`);
+        }
+        
+        // Ensure images array exists
+        const itemImages = Array.isArray(itemData.images) && itemData.images.length > 0 
+          ? itemData.images 
+          : (itemImage ? [itemImage] : []);
+        
+        // CRITICAL: Preserve name and price EXACTLY from API - DO NOT transform or estimate
+        // Name: Use exactly as from API
+        const apiName = itemData.name || 'Dịch vụ';
+        console.log(`[Booking] 📝 Name:`, {
+          fromAPI: itemData.name,
+          preserved: apiName,
+          unchanged: apiName === itemData.name,
+        });
+        
+        // Price: Convert to number but preserve the exact value from API
+        const rawPrice = itemData.price;
+        const apiPrice = (rawPrice !== null && rawPrice !== undefined && rawPrice !== '') 
+          ? Number(rawPrice) 
+          : 0;
+        
+        console.log(`[Booking] 💰 Price:`, {
+          fromAPI: rawPrice,
+          parsed: apiPrice,
+          unchanged: apiPrice === Number(rawPrice),
+        });
+        
+        // Verify we're not changing the data
+        if (apiName !== itemData.name) {
+          console.error(`[Booking] ❌ ERROR: Name changed from "${itemData.name}" to "${apiName}"`);
+        }
+        if (rawPrice !== null && rawPrice !== undefined && apiPrice !== Number(rawPrice)) {
+          console.error(`[Booking] ❌ ERROR: Price changed from ${rawPrice} to ${apiPrice}`);
+        }
+        
+        const apiItem: BookingItem = {
+          id: `api_${itemId}_${itemData.id || Date.now()}`, // Unique ID for API items
+          name: apiName, // EXACT name from API - no transformation
+          type: itemType,
+          location: itemData.location || itemData.address || locationParam || 'N/A',
+          price: apiPrice, // EXACT price from API - no estimation
+          image: itemImage, // Use validated image
+          description: itemData.description || 'Không có mô tả',
+          checkIn: itemData.checkIn,
+          checkOut: itemData.checkOut,
+          guests: itemData.guests,
+          // Preserve all additional data from API
+          coordinates: coordinates,
+          address: itemData.address || itemData.location,
+          rating: itemData.rating,
+          provider: itemData.provider || 'api',
+          externalId: itemData.externalId || itemData.id || itemId,
+          images: itemImages, // Use validated images array
+          amenities: itemData.amenities,
+          // Store all other fields from API (preserve everything)
+          ...Object.keys(itemData).reduce((acc, key) => {
+            // Don't duplicate fields we've already extracted
+            const excludedKeys = ['id', 'name', 'type', 'location', 'price', 'image', 'description', 'checkIn', 'checkOut', 'guests', 'coordinates', 'address', 'rating', 'provider', 'externalId', 'images', 'amenities', 'lat', 'lng', 'geoCode', 'geometry', 'gps_coordinates'];
+            if (!excludedKeys.includes(key)) {
+              acc[key] = itemData[key];
+            }
+            return acc;
+          }, {} as any),
+        };
+        
+        console.log(`[Booking] ✅ Transformed item with image: ${apiItem.image?.substring(0, 50)}...`);
+
+        // Log to verify all data is captured - especially name and price
+        console.log('[Booking] ✅ Fetched item from API:', {
+          id: apiItem.id,
+          name: apiItem.name,
+          nameMatches: apiItem.name === itemData.name,
+          price: apiItem.price,
+          priceMatches: apiItem.price === apiPrice,
+          priceFormatted: apiItem.price.toLocaleString('vi-VN') + ' VND',
+          location: apiItem.location,
+          coordinates: apiItem.coordinates,
+          rating: apiItem.rating,
+          provider: apiItem.provider,
+        });
+        
+        // Verify name and price are preserved correctly
+        if (apiItem.name !== itemData.name) {
+          console.warn(`[Booking] ⚠️ WARNING: Name changed from "${itemData.name}" to "${apiItem.name}"`);
+        }
+        if (apiItem.price !== apiPrice) {
+          console.warn(`[Booking] ⚠️ WARNING: Price changed from ${apiPrice} to ${apiItem.price}`);
+        }
+
+        // When booking from item-details, only show the selected service (no mock items)
+        setBookingItems([apiItem]);
+        setSelectedItems([apiItem]);
+        
+        // Log after setting state to verify price is preserved
+        console.log('[Booking] ✅ Set booking items with price:', {
+          bookingItemsCount: 1,
+          selectedItemsCount: 1,
+          price: apiItem.price,
+        });
+      } catch (error: any) {
+        console.error('Error fetching item details:', error);
+        const errorMessage = error?.message || 'Không thể tải thông tin dịch vụ';
+        Alert.alert(
+          'Lỗi', 
+          `${errorMessage}. Vui lòng quay lại trang trước và thử lại.`,
+          [
+            {
+              text: 'Quay lại',
+              onPress: () => router.back(),
+            },
+            {
+              text: 'OK',
+            },
+          ]
+        );
+        // Don't show mock items when there's an error - user should go back
+        setBookingItems([]);
+      } finally {
+        setIsLoadingItem(false);
+      }
+    };
+
+    fetchItemFromAPI();
+  }, [itemId, itemType, locationParam, getItemDetails]);
+
   const paymentMethods = [
     { id: 'vnpay', name: 'VNPAY', icon: '💳', description: 'Thanh toán qua VNPAY' },
     { id: 'momo', name: 'MoMo', icon: '📱', description: 'Ví điện tử MoMo' },
@@ -119,7 +358,12 @@ export default function BookingScreen() {
   };
 
   const getTotalPrice = () => {
-    return selectedItems.reduce((total, item) => total + item.price, 0);
+    const total = selectedItems.reduce((total, item) => {
+      console.log(`[Booking] 💰 Adding to total: ${item.name} = ${item.price} VND`);
+      return total + item.price;
+    }, 0);
+    console.log(`[Booking] 💰 Total price calculated: ${total} VND`);
+    return total;
   };
 
   const handlePayment = () => {
@@ -145,37 +389,58 @@ export default function BookingScreen() {
     setIsProcessing(true);
     try {
       const totalPrice = getTotalPrice();
+      
+      // Log price information for debugging
+      console.log('[Booking] 💰 Payment Processing:', {
+        selectedItems: selectedItems.map(item => ({
+          name: item.name,
+          price: item.price,
+          type: item.type,
+        })),
+        totalPrice,
+        paymentMethod,
+      });
 
       // Create bookings for each selected item
       const bookingIds: Id<'bookings'>[] = [];
       for (const item of selectedItems) {
-        // Parse location (simple parsing, can be improved)
-        const locationParts = item.location.split(',');
-        const locationName = locationParts[0]?.trim() || item.location;
-        const address = item.location;
+        // Use actual data from API item if available
+        const locationName = item.address || item.location.split(',')[0]?.trim() || item.location;
+        const address = item.address || item.location;
+        const coordinates = item.coordinates || { lat: 0, lng: 0 };
 
-        // Build booking data - only include tripId if currentTrip exists
+        // Build booking data using ALL information from API
+        // Extract original ID from unique ID if needed (api_itemId_originalId -> originalId)
+        const originalExternalId = item.externalId || (item.id.startsWith('api_') ? item.id.split('_').slice(2).join('_') : item.id);
+        
         const bookingData: any = {
           userId: convexUser._id,
           type: item.type,
-          provider: 'mock', // Mock provider
-          externalId: item.id,
-          name: item.name,
-          description: item.description,
+          provider: item.provider || 'api', // Use provider from API (not 'mock')
+          externalId: originalExternalId, // Use original externalId from API
+          name: item.name, // Actual name from API
+          description: item.description, // Actual description from API
           location: {
-            name: locationName,
-            address: address,
-            coordinates: {
-              lat: 0, // Mock coordinates
-              lng: 0,
-            },
+            name: locationName, // Actual location name
+            address: address, // Actual address from API
+            coordinates: coordinates, // Use actual coordinates from API (not 0,0)
           },
-          checkIn: item.checkIn,
-          checkOut: item.checkOut,
-          guests: item.guests,
-          price: item.price,
+          checkIn: item.checkIn, // Actual check-in time if available
+          checkOut: item.checkOut, // Actual check-out time if available
+          guests: item.guests, // Actual guests if available
+          price: item.price, // Use actual price from API (not mock price)
           currency: 'VND',
         };
+
+        // Log booking data to verify all information is correct
+        console.log('[Booking] 📝 Creating booking with data:', {
+          name: bookingData.name,
+          price: bookingData.price,
+          provider: bookingData.provider,
+          externalId: bookingData.externalId,
+          coordinates: bookingData.location.coordinates,
+          location: bookingData.location,
+        });
 
         // Only add tripId if currentTrip exists
         if (currentTrip?._id) {
@@ -190,6 +455,14 @@ export default function BookingScreen() {
       const mainBookingId = bookingIds[0];
       const orderId = `ORDER_${Date.now()}_${mainBookingId}`;
       
+      console.log('[Booking] 💳 Creating payment:', {
+        bookingId: mainBookingId,
+        amount: totalPrice,
+        currency: 'VND',
+        paymentMethod,
+        orderId,
+      });
+      
       const paymentId = await createPayment({
         bookingId: mainBookingId,
         userId: convexUser._id,
@@ -200,6 +473,8 @@ export default function BookingScreen() {
         externalTransactionId: orderId,
       });
 
+      console.log('[Booking] ✅ Payment created:', { paymentId, amount: totalPrice });
+
       setShowPaymentModal(false);
 
       // Process payment based on method
@@ -208,18 +483,34 @@ export default function BookingScreen() {
         const returnUrl = Platform.OS === 'web' 
           ? `${typeof window !== 'undefined' ? window.location.origin : ''}/payment-callback`
           : 'https://your-app.com/payment-callback'; // Replace with your actual callback URL
+        
+        console.log('[Booking] 🔗 Generating VNPay URL:', {
+          paymentId,
+          returnUrl,
+          amount: totalPrice,
+        });
+        
         const result = await generateVNPayUrl({
           paymentId,
           returnUrl,
         });
 
+        console.log('[Booking] ✅ VNPay URL generated:', {
+          paymentUrl: result.paymentUrl?.substring(0, 100) + '...',
+          transactionId: result.transactionId,
+        });
+
         // Open VNPay payment page
         if (result.paymentUrl) {
           if (Platform.OS === 'web' && typeof window !== 'undefined') {
+            console.log('[Booking] 🌐 Redirecting to VNPay...');
             window.location.href = result.paymentUrl;
           } else {
+            console.log('[Booking] 📱 Opening VNPay URL...');
             await Linking.openURL(result.paymentUrl);
           }
+        } else {
+          throw new Error('Không thể tạo URL thanh toán VNPay');
         }
       } else if (paymentMethod === 'momo' || paymentMethod === 'bank') {
         // For MoMo and Bank Transfer, simulate success (mock)
@@ -238,15 +529,6 @@ export default function BookingScreen() {
     }
   };
 
-  const getTypeIcon = (type: BookingItem['type']) => {
-    switch (type) {
-      case 'hotel': return '🏨';
-      case 'flight': return '✈️';
-      case 'attraction': return '🏛️';
-      case 'restaurant': return '🍽️';
-      default: return '📍';
-    }
-  };
 
   // TODO: Use this for booking type color coding
   // const getTypeColor = (type: BookingItem['type']) => {
@@ -321,46 +603,97 @@ export default function BookingScreen() {
 
         {/* Booking Items */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Dịch vụ đặt chỗ</Text>
-          {mockBookingItems.map((item) => (
-            <TouchableOpacity
-              key={item.id}
-              style={[
-                styles.bookingItem,
-                selectedItems.some(selected => selected.id === item.id) && styles.bookingItemSelected
-              ]}
-              onPress={() => toggleItem(item)}
-            >
-              <View style={styles.itemHeader}>
-                <View style={styles.itemIcon}>
-                  <Text style={styles.itemEmoji}>{getTypeIcon(item.type)}</Text>
-                </View>
-                <View style={styles.itemInfo}>
-                  <Text style={styles.itemName}>{item.name}</Text>
-                  <Text style={styles.itemLocation}>{item.location}</Text>
-                  <Text style={styles.itemDescription}>{item.description}</Text>
-                  {item.checkIn && (
-                    <Text style={styles.itemDate}>
-                      {item.checkIn} - {item.checkOut} • {item.guests} người
-                    </Text>
-                  )}
-                </View>
-                <View style={styles.itemRight}>
-                  <Text style={styles.itemPrice}>
-                    {item.price.toLocaleString('vi-VN')} VND
-                  </Text>
-                  <View style={[
-                    styles.checkbox,
-                    selectedItems.some(selected => selected.id === item.id) && styles.checkboxSelected
-                  ]}>
-                    {selectedItems.some(selected => selected.id === item.id) && (
-                      <Ionicons name="checkmark" size={16} color={COLORS.white} />
+          <Text style={styles.sectionTitle}>
+            {itemId ? 'Dịch vụ đặt chỗ' : 'Chọn dịch vụ đặt chỗ'}
+          </Text>
+          {isLoadingItem ? (
+            <View style={styles.loadingContainer}>
+              <ActivityIndicator size="large" color={COLORS.primary} />
+              <Text style={styles.loadingText}>Đang tải thông tin dịch vụ...</Text>
+            </View>
+          ) : itemId ? (
+            // When booking from item-details, only show the selected service
+            bookingItems.length > 0 ? bookingItems.map((item, index) => (
+              <TouchableOpacity
+                key={`${item.id}_${index}_${item.provider || 'default'}`}
+                style={[
+                  styles.bookingItem,
+                  selectedItems.some(selected => selected.id === item.id) && styles.bookingItemSelected
+                ]}
+                onPress={() => toggleItem(item)}
+              >
+                <View style={styles.itemHeader}>
+                  <View style={styles.itemIcon}>
+                    <Text style={styles.itemEmoji}>{getTypeIcon(item.type)}</Text>
+                  </View>
+                  <View style={styles.itemInfo}>
+                    <Text style={styles.itemName}>{item.name}</Text>
+                    <Text style={styles.itemLocation}>{item.location}</Text>
+                    <Text style={styles.itemDescription}>{item.description}</Text>
+                    {item.checkIn && (
+                      <Text style={styles.itemDate}>
+                        {item.checkIn} - {item.checkOut} • {item.guests} người
+                      </Text>
                     )}
                   </View>
+                  <View style={styles.itemRight}>
+                    <Text style={styles.itemPrice}>
+                      {item.price.toLocaleString('vi-VN')} VND
+                    </Text>
+                    <View style={[
+                      styles.checkbox,
+                      selectedItems.some(selected => selected.id === item.id) && styles.checkboxSelected
+                    ]}>
+                      {selectedItems.some(selected => selected.id === item.id) && (
+                        <Ionicons name="checkmark" size={16} color={COLORS.white} />
+                      )}
+                    </View>
+                  </View>
                 </View>
-              </View>
-            </TouchableOpacity>
-          ))}
+              </TouchableOpacity>
+            )) : null
+          ) : (
+            // When no itemId, show mock items for selection
+            mockBookingItems.map((item) => (
+              <TouchableOpacity
+                key={item.id}
+                style={[
+                  styles.bookingItem,
+                  selectedItems.some(selected => selected.id === item.id) && styles.bookingItemSelected
+                ]}
+                onPress={() => toggleItem(item)}
+              >
+                <View style={styles.itemHeader}>
+                  <View style={styles.itemIcon}>
+                    <Text style={styles.itemEmoji}>{getTypeIcon(item.type)}</Text>
+                  </View>
+                  <View style={styles.itemInfo}>
+                    <Text style={styles.itemName}>{item.name}</Text>
+                    <Text style={styles.itemLocation}>{item.location}</Text>
+                    <Text style={styles.itemDescription}>{item.description}</Text>
+                    {item.checkIn && (
+                      <Text style={styles.itemDate}>
+                        {item.checkIn} - {item.checkOut} • {item.guests} người
+                      </Text>
+                    )}
+                  </View>
+                  <View style={styles.itemRight}>
+                    <Text style={styles.itemPrice}>
+                      {item.price.toLocaleString('vi-VN')} VND
+                    </Text>
+                    <View style={[
+                      styles.checkbox,
+                      selectedItems.some(selected => selected.id === item.id) && styles.checkboxSelected
+                    ]}>
+                      {selectedItems.some(selected => selected.id === item.id) && (
+                        <Ionicons name="checkmark" size={16} color={COLORS.white} />
+                      )}
+                    </View>
+                  </View>
+                </View>
+              </TouchableOpacity>
+            ))
+          )}
         </View>
 
         {/* Summary */}
@@ -905,5 +1238,15 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: COLORS.white,
     letterSpacing: 0.3,
+  },
+  loadingContainer: {
+    padding: SPACING.xl,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingText: {
+    marginTop: SPACING.md,
+    fontSize: 14,
+    color: COLORS.textSecondary,
   },
 });

@@ -120,7 +120,9 @@ export default function BookingCTA({
     if (onBook) {
       onBook();
     } else {
-      router.push(`/booking?itemId=${itemId}&type=${itemType}`);
+      // Encode location for URL
+      const locationParam = itemLocation ? `&location=${encodeURIComponent(itemLocation)}` : '';
+      router.push(`/booking?itemId=${itemId}&type=${itemType}${locationParam}`);
     }
   };
 

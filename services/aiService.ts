@@ -64,7 +64,7 @@ export async function sendMessageToAI(
       return getFallbackResponse(lastMessageContent);
     }
     
-    const model = genAI.getGenerativeModel({ model: 'gemini-pro' });
+    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
 
     // Build system prompt with user context
     let contextInfo = '';
@@ -118,9 +118,12 @@ Hãy trả lời bằng tiếng Việt, chi tiết và thực tế.`;
     const currentMessage = messages[messages.length - 1]?.content || '';
 
     // Start chat with history
+    // systemInstruction needs to be in the correct format for Gemini API
     const chat = model.startChat({
       history: chatHistory,
-      systemInstruction: systemPrompt,
+      systemInstruction: {
+        parts: [{ text: systemPrompt }],
+      },
     });
 
     // Send message
@@ -136,6 +139,13 @@ Hãy trả lời bằng tiếng Việt, chi tiết và thực tế.`;
     };
   } catch (error: any) {
     console.error('Gemini API error:', error);
+    
+    // Handle quota exceeded error (429) - retry with delay or use fallback
+    if (error.status === 429) {
+      console.warn('Quota exceeded, using fallback response');
+      const lastMessageContent = messages[messages.length - 1]?.content.toLowerCase() || '';
+      return getFallbackResponse(lastMessageContent);
+    }
     
     // Enhanced fallback recommendations based on user message
     const lastMessageContent = messages[messages.length - 1]?.content.toLowerCase() || '';
@@ -351,7 +361,7 @@ export async function generateItinerary(
 ): Promise<any> {
   try {
     const genAI = getGeminiClient();
-    const model = genAI.getGenerativeModel({ model: 'gemini-pro' });
+    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
 
     const prompt = `Tạo một lịch trình du lịch chi tiết cho chuyến đi với thông tin sau:
 - Điểm đến: ${preferences?.destination || 'Đà Nẵng'}

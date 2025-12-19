@@ -28,7 +28,7 @@ export default function TabLayout() {
       };
 
   // Danh sách các tabs được phép hiển thị
-  const allowedTabs = ['index', 'explore', 'planning', 'ai-chat', 'profile'];
+  const allowedTabs = ['index', 'explore', 'planning', 'ai-chat', 'blog', 'profile'];
 
   return (
     <Tabs
@@ -77,6 +77,13 @@ export default function TabLayout() {
         options={{
           title: 'AI',
           tabBarIcon: ({ color }) => <IconSymbol size={22} name="sparkles" color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="blog"
+        options={{
+          title: 'Blog',
+          tabBarIcon: ({ color }) => <IconSymbol size={22} name="book.fill" color={color} />,
         }}
       />
       <Tabs.Screen

@@ -5,6 +5,7 @@ import DayTimeline, { Day } from '@/components/trip/day-timeline';
 import TripHeader from '@/components/trip/trip-header';
 import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
+import { showToast, showConfirm } from '@/utils/toast';
 import { Id } from '@/convex/_generated/dataModel';
 import { useTripStore } from '@/store/useTripStore';
 import { User, useUser } from '@clerk/clerk-expo';
@@ -14,7 +15,6 @@ import { useMutation, useQuery } from 'convex/react';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     Modal,
     Platform,
     ScrollView,
@@ -318,19 +318,19 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
     });
 
     if (!newTrip.title.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập tên chuyến đi');
+      showToast.warning('Vui lòng nhập tên chuyến đi');
       return;
     }
     if (!newTrip.destination.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập điểm đến');
+      showToast.warning('Vui lòng nhập điểm đến');
       return;
     }
     if (!newTrip.startDate) {
-      Alert.alert('Lỗi', 'Vui lòng chọn ngày bắt đầu');
+      showToast.warning('Vui lòng chọn ngày bắt đầu');
       return;
     }
     if (!newTrip.endDate) {
-      Alert.alert('Lỗi', 'Vui lòng chọn ngày kết thúc');
+      showToast.warning('Vui lòng chọn ngày kết thúc');
       return;
     }
     if (new Date(newTrip.startDate) > new Date(newTrip.endDate)) {
@@ -540,19 +540,19 @@ export default function PlanningMobile({ user, convexUser }: PlanningMobileProps
     }
 
     if (!editTrip.title.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập tên chuyến đi');
+      showToast.warning('Vui lòng nhập tên chuyến đi');
       return;
     }
     if (!editTrip.destination.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập điểm đến');
+      showToast.warning('Vui lòng nhập điểm đến');
       return;
     }
     if (!editTrip.startDate) {
-      Alert.alert('Lỗi', 'Vui lòng chọn ngày bắt đầu');
+      showToast.warning('Vui lòng chọn ngày bắt đầu');
       return;
     }
     if (!editTrip.endDate) {
-      Alert.alert('Lỗi', 'Vui lòng chọn ngày kết thúc');
+      showToast.warning('Vui lòng chọn ngày kết thúc');
       return;
     }
     if (new Date(editTrip.startDate) > new Date(editTrip.endDate)) {

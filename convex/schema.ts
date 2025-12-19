@@ -137,7 +137,7 @@ export default defineSchema({
       description: v.string(),
       category: v.optional(v.string()),
       tags: v.optional(v.array(v.string())),
-      // Store any additional provider-specific fields (SerpAPI, etc.)
+      // Store any additional provider-specific fields (Goong API, etc.)
       metadata: v.optional(v.any()),
     })),
     expiresAt: v.number(),
@@ -247,5 +247,46 @@ export default defineSchema({
   })
     .index("by_conversation", ["conversationId"])
     .index("by_type", ["type"]),
+
+  // Blog Posts - Bài đánh giá du lịch
+  blogPosts: defineTable({
+    userId: v.id("users"),
+    title: v.string(),
+    slug: v.optional(v.string()), // URL-friendly slug từ title (optional để backward compatible)
+    content: v.string(),
+    rating: v.optional(v.number()), // 1-5 sao
+    location: v.optional(v.string()), // Địa điểm được đánh giá (text fallback)
+    category: v.union(
+      v.literal("hotel"),
+      v.literal("restaurant"),
+      v.literal("attraction"),
+      v.literal("destination"),
+      v.literal("general")
+    ),
+    // Liên kết với item cụ thể
+    itemId: v.optional(v.string()), // ID của item được đánh giá (hotel/restaurant/destination)
+    itemType: v.optional(v.union(
+      v.literal("hotel"),
+      v.literal("restaurant"),
+      v.literal("attraction"),
+      v.literal("destination")
+    )),
+    itemName: v.optional(v.string()), // Tên item để hiển thị
+    itemImage: v.optional(v.string()), // Hình ảnh item
+    itemLocation: v.optional(v.string()), // Địa chỉ item
+    images: v.optional(v.array(v.string())), // URLs của hình ảnh
+    tags: v.optional(v.array(v.string())),
+    likes: v.number(), // Số lượt thích
+    views: v.number(), // Số lượt xem
+    isPublished: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_category", ["category"])
+    .index("by_published", ["isPublished"])
+    .index("by_created", ["createdAt"])
+    .index("by_item", ["itemId", "itemType"])
+    .index("by_slug", ["slug"]),
 });
 

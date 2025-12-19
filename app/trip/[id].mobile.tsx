@@ -5,12 +5,13 @@ import DayTimeline, { Day } from '@/components/trip/day-timeline';
 import TripHeader from '@/components/trip/trip-header';
 import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
+import { showToast, showConfirm } from '@/utils/toast';
 import { Id } from '@/convex/_generated/dataModel';
 import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, SafeAreaView, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, SafeAreaView, ScrollView, Share, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 interface TripDetailsMobileProps {
   tripId: string;
@@ -168,7 +169,7 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
       <SafeAreaView style={[styles.container, styles.centerContent]}>
         <Ionicons name="alert-circle-outline" size={48} color={COLORS.textSecondary} />
         <Text style={styles.errorText}>ID chuyến đi không hợp lệ</Text>
-        <Text style={styles.errorSubtext}>Trip ID: {tripId || '(empty)'}</Text>
+        <Text style={styles.errorSubtext}>ID chuyến đi: {tripId || '(empty)'}</Text>
         <TouchableOpacity onPress={() => router.push('/(tabs)/planning')} style={styles.errorBackButton}>
           <Text style={styles.errorBackButtonText}>Quay lại danh sách</Text>
         </TouchableOpacity>
@@ -210,54 +211,52 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
   };
 
   const handleDelete = async () => {
-    Alert.alert(
-      'Xóa chuyến đi',
-      'Bạn có chắc chắn muốn xóa chuyến đi này? Hành động này không thể hoàn tác.',
-      [
-        { text: 'Hủy', style: 'cancel' },
-        {
-          text: 'Xóa',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              setIsDeleting(true);
-              await deleteTrip({ tripId: tripId as Id<'trips'> });
-              // Navigate back after successful deletion
-              router.back();
-            } catch (error) {
-              console.error('Error deleting trip:', error);
-              Alert.alert('Lỗi', 'Không thể xóa chuyến đi. Vui lòng thử lại.');
-            } finally {
-              setIsDeleting(false);
-            }
-          },
-        },
-      ]
-    );
+    console.log('🗑️ handleDelete called - tripId:', tripId);
+    
+    try {
+      const confirmed = await showConfirm(
+        'Bạn có chắc chắn muốn xóa chuyến đi này?\n\nHành động này không thể hoàn tác.',
+        'Xóa chuyến đi',
+        'danger'
+      );
+      
+      console.log('🔍 Confirmation result:', confirmed);
+      
+      if (!confirmed) {
+        console.log('❌ Delete cancelled by user');
+        return;
+      }
+      
+      console.log('✅ User confirmed, proceeding with delete');
+      setIsDeleting(true);
+      await deleteTrip({ tripId: tripId as Id<'trips'> });
+      showToast.success('Chuyến đi đã được xóa thành công');
+      // Navigate back after successful deletion
+      router.back();
+    } catch (error: any) {
+      console.error('❌ Error deleting trip:', error);
+      showToast.error(error?.message || 'Không thể xóa chuyến đi. Vui lòng thử lại.');
+    } finally {
+      setIsDeleting(false);
+    }
   };
 
   const handleDeleteBooking = async (booking: any) => {
     const bookingPrice = new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(booking.price);
-    Alert.alert(
+    const confirmed = await showConfirm(
+      `Bạn có chắc chắn muốn xóa đặt chỗ "${booking.name}"?\n\nSố tiền ${bookingPrice} sẽ được cộng lại vào ngân sách.\n\nHành động này không thể hoàn tác.`,
       'Xóa đặt chỗ',
-      `Bạn có chắc chắn muốn xóa đặt chỗ "${booking.name}"? Hành động này không thể hoàn tác.\n\nSố tiền ${bookingPrice} sẽ được cộng lại vào ngân sách.`,
-      [
-        { text: 'Không', style: 'cancel' },
-        {
-          text: 'Xóa',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await deleteBooking({ bookingId: booking.id as Id<'bookings'> });
-              // Danh sách bookings và budget sẽ tự động cập nhật nhờ Convex real-time subscription
-              Alert.alert('Thành công', 'Đã xóa đặt chỗ thành công. Ngân sách đã được cập nhật.');
-            } catch (error: any) {
-              Alert.alert('Lỗi', error.message || 'Không thể xóa đặt chỗ. Vui lòng thử lại.');
-            }
-          },
-        },
-      ]
+      'danger'
     );
+    
+    if (!confirmed) return;
+    
+    try {
+      await deleteBooking({ bookingId: booking.id as Id<'bookings'> });
+      showToast.success('Đã xóa đặt chỗ thành công. Ngân sách đã được cập nhật.');
+    } catch (error: any) {
+      showToast.error(error.message || 'Không thể xóa đặt chỗ. Vui lòng thử lại.');
+    }
   };
 
   const handleShare = async () => {
@@ -279,11 +278,11 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
         });
       } catch (shareError) {
         // Fallback: show alert with link
-        Alert.alert('Chia sẻ', `Link: ${shareLink}`);
+        showToast.info(`Link: ${shareLink}`, 'Chia sẻ');
       }
     } catch (error) {
       console.error('Error sharing trip:', error);
-      Alert.alert('Lỗi', 'Không thể chia sẻ chuyến đi. Vui lòng thử lại.');
+      showToast.error('Không thể chia sẻ chuyến đi. Vui lòng thử lại.');
     } finally {
       setIsSharing(false);
     }
@@ -291,17 +290,14 @@ export default function TripDetailsMobile({ tripId }: TripDetailsMobileProps) {
 
   return (
     <SafeAreaView style={styles.container}>
+      {/* Header */}
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.push('/my-trips')} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={COLORS.text} />
-        </TouchableOpacity>
         <Text style={styles.headerTitle}>Chi tiết chuyến đi</Text>
-        <View style={styles.backButton} />
       </View>
 
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         <View style={styles.content}>
-          {/* Trip Header */}
+          {/* Chi tiết chuyến đi Header */}
           <TripHeader
             title={trip.title}
             destination={trip.destination}
@@ -372,22 +368,16 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.surfaceLight,
-  },
-  backButton: {
-    width: 40,
-    padding: 8,
+    paddingVertical: 16,
+    paddingHorizontal: 16,
+    alignItems: 'center',
   },
   headerTitle: {
-    fontSize: 18,
-    fontWeight: '600',
+    fontSize: 20,
+    fontWeight: '700',
     color: COLORS.text,
   },
   scrollView: {

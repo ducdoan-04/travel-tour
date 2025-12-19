@@ -76,10 +76,11 @@ export default function AIChatScreen() {
             name = String(user.unsafeMetadata.fullName);
           }
           
-          const avatar = user.imageUrl || undefined;
+          // Use convexUser avatar if exists, otherwise fallback to Clerk imageUrl
+          const avatar = convexUser?.avatar || user.imageUrl || undefined;
           
           if (user.id && email) {
-            console.log('🔄 AIChatScreen - Creating Convex user with:', { clerkId: user.id, email });
+            console.log('🔄 AIChatScreen - Creating/Updating Convex user with:', { clerkId: user.id, email, avatar: avatar ? 'has avatar' : 'no avatar' });
             await createUser({
               clerkId: user.id,
               email,

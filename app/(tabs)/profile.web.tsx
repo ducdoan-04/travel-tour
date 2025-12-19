@@ -25,14 +25,32 @@ export default function ProfileWeb({ user: clerkUserProp, convexUser, trips = []
   
   const currentRoute = segments[segments.length - 1] || 'profile';
   
-  // Fallback: Query convexUser nếu không có từ props
+  // ALWAYS query convexUser from Convex to ensure we get the latest data (including avatar)
+  // This ensures avatar persists after page refresh
   const convexUserFromQuery = useQuery(
     api.users.getUser,
-    (clerkUser?.id && !convexUser) ? { clerkId: clerkUser.id } : "skip"
+    clerkUser?.id ? { clerkId: clerkUser.id } : "skip"
   );
   
-  // Use convexUser from props if available, otherwise use from query
-  const finalConvexUser = convexUser || convexUserFromQuery;
+  // Always prioritize query result over props to ensure real-time updates
+  // Props might be stale, but query result is always fresh from Convex
+  const finalConvexUser = convexUserFromQuery || convexUser;
+  
+  // Debug: Log avatar state - log every time convexUser changes
+  useEffect(() => {
+    console.log('🖼️ Profile Avatar Debug:', {
+      hasConvexUser: !!finalConvexUser,
+      convexUserId: finalConvexUser?._id,
+      convexUserFromQuery: convexUserFromQuery ? 'loaded' : 'not loaded',
+      convexUserFromProps: convexUser ? 'loaded' : 'not loaded',
+      convexAvatar: finalConvexUser?.avatar ? finalConvexUser.avatar.substring(0, 50) + '...' : 'none',
+      convexAvatarFull: finalConvexUser?.avatar || 'none',
+      clerkAvatar: clerkUser?.imageUrl ? clerkUser.imageUrl.substring(0, 50) + '...' : 'none',
+      finalAvatar: finalConvexUser?.avatar || clerkUser?.imageUrl || 'none',
+      willUseConvexAvatar: !!finalConvexUser?.avatar,
+      willUseClerkAvatar: !finalConvexUser?.avatar && !!clerkUser?.imageUrl,
+    });
+  }, [finalConvexUser, clerkUser, convexUserFromQuery, convexUser]);
   
   // Mutation to create user
   const createUser = useMutation(api.users.createUser);
@@ -56,10 +74,11 @@ export default function ProfileWeb({ user: clerkUserProp, convexUser, trips = []
             name = String(clerkUser.unsafeMetadata.fullName);
           }
           
-          const avatar = clerkUser.imageUrl || undefined;
+          // Use convexUser avatar if exists, otherwise fallback to Clerk imageUrl
+          const avatar = finalConvexUser?.avatar || clerkUser.imageUrl || undefined;
           
           if (clerkId && email) {
-            console.log('🔄 ProfileWeb - Creating Convex user with:', { clerkId, email });
+            console.log('🔄 ProfileWeb - Creating/Updating Convex user with:', { clerkId, email, avatar: avatar ? 'has avatar' : 'no avatar' });
             await createUser({
               clerkId,
               email,
@@ -313,6 +332,15 @@ export default function ProfileWeb({ user: clerkUserProp, convexUser, trips = []
                 currentRoute === 'ai-chat' && styles.navLinkTextActive
               ]}>Travel Assistant</Text>
             </TouchableOpacity>
+            <TouchableOpacity 
+              style={styles.navLink}
+              onPress={() => router.push('/(tabs)/blog')}
+            >
+              <Text style={[
+                styles.navLinkText,
+                currentRoute === 'blog' && styles.navLinkTextActive
+              ]}>Blog</Text>
+            </TouchableOpacity>
           </View>
         </View>
         <View style={styles.navRight}>
@@ -320,26 +348,32 @@ export default function ProfileWeb({ user: clerkUserProp, convexUser, trips = []
             style={styles.profileIconButton}
             onPress={() => router.push('/(tabs)/profile')}
           >
-            {finalConvexUser?.avatar ? (
-              <View style={styles.avatarContainer}>
-                <Image 
-                  source={{ uri: finalConvexUser.avatar }} 
-                  style={styles.profileAvatar}
-                />
-                {currentRoute === 'profile' && <View style={styles.avatarActiveIndicator} />}
-              </View>
-            ) : (
-              <View style={[
-                styles.profileAvatarPlaceholder,
-                currentRoute === 'profile' && styles.profileAvatarActive
-              ]}>
-                <Ionicons 
-                  name="person" 
-                  size={22} 
-                  color={currentRoute === 'profile' ? COLORS.white : COLORS.text} 
-                />
-              </View>
-            )}
+            {(() => {
+              const avatarUrl = finalConvexUser?.avatar || clerkUser?.imageUrl;
+              return avatarUrl ? (
+                <View style={styles.avatarContainer}>
+                  <Image 
+                    source={{ uri: avatarUrl }} 
+                    style={styles.profileAvatar}
+                    onError={(e) => {
+                      console.error('❌ Error loading nav avatar:', e.nativeEvent.error);
+                    }}
+                  />
+                  {currentRoute === 'profile' && <View style={styles.avatarActiveIndicator} />}
+                </View>
+              ) : (
+                <View style={[
+                  styles.profileAvatarPlaceholder,
+                  currentRoute === 'profile' && styles.profileAvatarActive
+                ]}>
+                  <Ionicons 
+                    name="person" 
+                    size={22} 
+                    color={currentRoute === 'profile' ? COLORS.white : COLORS.text} 
+                  />
+                </View>
+              );
+            })()}
           </TouchableOpacity>
         </View>
       </View>
@@ -349,18 +383,33 @@ export default function ProfileWeb({ user: clerkUserProp, convexUser, trips = []
           {/* Header */}
           <View style={styles.header}>
             <View style={styles.profileInfo}>
-              {finalConvexUser?.avatar ? (
-                <Image 
-                  source={{ uri: finalConvexUser.avatar }} 
-                  style={styles.avatarImage}
-                />
-              ) : (
-                <View style={styles.avatar}>
-                  <Text style={styles.avatarText}>
-                    {avatarInitial}
-                  </Text>
-                </View>
-              )}
+              {(() => {
+                const avatarUrl = finalConvexUser?.avatar || clerkUser?.imageUrl;
+                console.log('🖼️ Profile avatar check:', {
+                  hasConvexAvatar: !!finalConvexUser?.avatar,
+                  convexAvatar: finalConvexUser?.avatar ? finalConvexUser.avatar.substring(0, 50) + '...' : 'none',
+                  hasClerkAvatar: !!clerkUser?.imageUrl,
+                  finalAvatar: avatarUrl ? avatarUrl.substring(0, 50) + '...' : 'none',
+                });
+                return avatarUrl ? (
+                  <Image 
+                    source={{ uri: avatarUrl }} 
+                    style={styles.avatarImage}
+                    onError={(e) => {
+                      console.error('❌ Error loading avatar image:', e.nativeEvent.error);
+                    }}
+                    onLoad={() => {
+                      console.log('✅ Avatar image loaded successfully');
+                    }}
+                  />
+                ) : (
+                  <View style={styles.avatar}>
+                    <Text style={styles.avatarText}>
+                      {avatarInitial}
+                    </Text>
+                  </View>
+                );
+              })()}
               <View style={styles.userInfo}>
                 <Text style={styles.userName}>
                   {displayName}

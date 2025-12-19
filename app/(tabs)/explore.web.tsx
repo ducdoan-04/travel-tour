@@ -48,14 +48,14 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
   const { user: clerkUser } = useUser();
   const finalUser = user || clerkUser;
   
-  // Fallback: Query convexUser if not provided from props
+  // ALWAYS query convexUser from Convex to ensure we get the latest data (including avatar)
   const convexUserFromQuery = useQuery(
     api.users.getUser,
-    (finalUser?.id && !convexUserProp) ? { clerkId: finalUser.id } : "skip"
+    finalUser?.id ? { clerkId: finalUser.id } : "skip"
   );
   
-  // Use convexUser from props if available, otherwise use from query
-  const convexUser = convexUserProp || convexUserFromQuery;
+  // Always prioritize query result over props to ensure real-time updates
+  const convexUser = convexUserFromQuery || convexUserProp;
   
   // Mutation to create user
   const createUser = useMutation(api.users.createUser);
@@ -692,6 +692,15 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
                 currentRoute === 'ai-chat' && styles.navLinkTextActive
               ]}>Travel Assistant</Text>
             </TouchableOpacity>
+            <TouchableOpacity 
+              style={styles.navLink}
+              onPress={() => router.push('/(tabs)/blog')}
+            >
+              <Text style={[
+                styles.navLinkText,
+                currentRoute === 'blog' && styles.navLinkTextActive
+              ]}>Blog</Text>
+            </TouchableOpacity>
           </View>
         </View>
         <View style={styles.navRight}>
@@ -699,29 +708,35 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
             style={styles.profileIconButton}
             onPress={() => router.push('/(tabs)/profile')}
           >
-            {convexUser?.avatar ? (
-              <View style={styles.avatarContainer}>
-                <Image 
-                  source={{ uri: convexUser.avatar }} 
-                  style={[
-                    styles.profileAvatar,
-                    currentRoute === 'profile' && { borderColor: COLORS.primary }
-                  ]}
-                />
-                {currentRoute === 'profile' && <View style={styles.avatarActiveIndicator} />}
-              </View>
-            ) : (
-              <View style={[
-                styles.profileAvatarPlaceholder,
-                currentRoute === 'profile' && styles.profileAvatarActive
-              ]}>
-                <Ionicons 
-                  name="person" 
-                  size={22} 
-                  color={currentRoute === 'profile' ? COLORS.white : COLORS.text} 
-                />
-              </View>
-            )}
+            {(() => {
+              const avatarUrl = convexUser?.avatar || user?.imageUrl;
+              return avatarUrl ? (
+                <View style={styles.avatarContainer}>
+                  <Image 
+                    source={{ uri: avatarUrl }} 
+                    style={[
+                      styles.profileAvatar,
+                      currentRoute === 'profile' && { borderColor: COLORS.primary }
+                    ]}
+                    onError={(e) => {
+                      console.error('❌ Error loading nav avatar:', e.nativeEvent.error);
+                    }}
+                  />
+                  {currentRoute === 'profile' && <View style={styles.avatarActiveIndicator} />}
+                </View>
+              ) : (
+                <View style={[
+                  styles.profileAvatarPlaceholder,
+                  currentRoute === 'profile' && styles.profileAvatarActive
+                ]}>
+                  <Ionicons 
+                    name="person" 
+                    size={22} 
+                    color={currentRoute === 'profile' ? COLORS.white : COLORS.text} 
+                  />
+                </View>
+              );
+            })()}
           </TouchableOpacity>
         </View>
       </View>
