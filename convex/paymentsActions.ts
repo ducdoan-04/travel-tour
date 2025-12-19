@@ -20,6 +20,13 @@ export const generateVNPayUrl = action({
       throw new Error("Payment not found");
     }
 
+    console.log(`[generateVNPayUrl] 💰 Payment details:`, {
+      paymentId: payment._id,
+      amount: payment.amount,
+      currency: payment.currency,
+      bookingId: payment.bookingId,
+    });
+
     // Get VNPay config from environment (in production, use Convex environment variables)
     const vnp_TmnCode = process.env.VNPAY_TMN_CODE || "YOUR_TMN_CODE";
     const vnp_HashSecret = process.env.VNPAY_HASH_SECRET || "YOUR_HASH_SECRET";
@@ -28,12 +35,21 @@ export const generateVNPayUrl = action({
     // Generate transaction reference from payment ID
     const vnp_TxnRef = payment.externalTransactionId || `TXN_${Date.now()}_${payment._id}`;
 
+    // VNPay requires amount in cents (multiply by 100)
+    const vnp_Amount = Math.round(payment.amount * 100).toString();
+
+    console.log(`[generateVNPayUrl] 🔢 Amount conversion:`, {
+      originalAmount: payment.amount,
+      vnp_Amount,
+      currency: payment.currency,
+    });
+
     // Prepare parameters
     const params = new URLSearchParams({
       vnp_Version: "2.1.0",
       vnp_Command: "pay",
       vnp_TmnCode: vnp_TmnCode,
-      vnp_Amount: (payment.amount * 100).toString(), // VNPay requires amount in cents
+      vnp_Amount: vnp_Amount, // VNPay requires amount in cents
       vnp_CurrCode: payment.currency || "VND",
       vnp_TxnRef: vnp_TxnRef,
       vnp_OrderInfo: `Payment for booking ${payment.bookingId}`,
@@ -66,8 +82,17 @@ export const generateVNPayUrl = action({
       externalTransactionId: vnp_TxnRef,
     });
 
+    const paymentUrl = `${vnp_Url}?${params.toString()}`;
+    
+    console.log(`[generateVNPayUrl] ✅ VNPay URL generated:`, {
+      transactionId: vnp_TxnRef,
+      amount: payment.amount,
+      vnp_Amount,
+      urlLength: paymentUrl.length,
+    });
+
     return {
-      paymentUrl: `${vnp_Url}?${params.toString()}`,
+      paymentUrl,
       transactionId: vnp_TxnRef,
     };
   },

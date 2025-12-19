@@ -62,10 +62,11 @@ export default function PlanningScreen() {
             name = String(user.unsafeMetadata.fullName);
           }
           
-          const avatar = user.imageUrl || "";
+          // Use convexUser avatar if exists, otherwise fallback to Clerk imageUrl
+          const avatar = convexUser?.avatar || user.imageUrl || "";
           
           if (clerkId && email) {
-            console.log('🔄 PlanningScreen - Auto-creating user in Convex...', { clerkId, email, name });
+            console.log('🔄 PlanningScreen - Auto-creating/updating user in Convex...', { clerkId, email, name, avatar: avatar ? 'has avatar' : 'no avatar' });
             await createUser({
               clerkId,
               email,

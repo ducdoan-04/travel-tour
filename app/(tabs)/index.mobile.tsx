@@ -77,7 +77,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
     trip.status === 'confirmed' || trip.status === 'planning'
   );
 
-  // Convex actions - Use unifiedSearch for all searches (SerpAPI for attractions)
+  // Convex actions - Use unifiedSearch for all searches (Goong API for attractions)
   const unifiedSearchAction = useAction(api.api.unifiedSearch);
   
   // Search state
@@ -115,7 +115,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
       const destinations: any[] = [];
 
       try {
-        // Load attractions for each city using unifiedSearch (SerpAPI)
+        // Load attractions for each city using unifiedSearch (Goong API)
         for (let i = 0; i < vietnamCities.length; i++) {
           const city = vietnamCities[i];
           try {
@@ -124,7 +124,7 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
               filters: { destination: city },
               limit: 1,
             });
-            // Filter to get only attractions (SerpAPI)
+            // Filter to get only attractions (Goong API)
             const attractions = (result.results || []).filter((item: any) => item.type === 'attraction');
             if (attractions.length > 0) {
               const attraction = attractions[0];

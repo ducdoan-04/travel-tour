@@ -107,18 +107,27 @@ export default function ProfileMobile({ user: clerkUserProp, convexUser, trips =
         {/* Header */}
         <View style={styles.header}>
           <View style={styles.profileInfo}>
-            {convexUser?.avatar ? (
-              <Image 
-                source={{ uri: convexUser.avatar }} 
-                style={styles.avatarImage}
-              />
-            ) : (
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>
-                  {avatarInitial}
-                </Text>
-              </View>
-            )}
+            {(() => {
+              const avatarUrl = convexUser?.avatar || clerkUser?.imageUrl;
+              return avatarUrl ? (
+                <Image 
+                  source={{ uri: avatarUrl }} 
+                  style={styles.avatarImage}
+                  onError={(e) => {
+                    console.error('❌ Error loading avatar image:', e.nativeEvent.error);
+                  }}
+                  onLoad={() => {
+                    console.log('✅ Avatar image loaded successfully');
+                  }}
+                />
+              ) : (
+                <View style={styles.avatar}>
+                  <Text style={styles.avatarText}>
+                    {avatarInitial}
+                  </Text>
+                </View>
+              );
+            })()}
             <View style={styles.userInfo}>
               <Text style={styles.userName}>
                 {displayName}

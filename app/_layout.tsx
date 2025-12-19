@@ -5,8 +5,13 @@ import Constants from 'expo-constants';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Platform } from 'react-native';
+import Toast from 'react-native-toast-message';
+import React, { useRef } from 'react';
 
+import ConfirmDialogProvider, { ConfirmDialogRef } from '@/components/ConfirmDialogProvider';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { toastConfig } from '@/components/ToastConfig';
+import { setConfirmDialogRef } from '@/utils/toast';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 
 // Only import reanimated on native platforms
@@ -343,6 +348,7 @@ export const unstable_settings = {
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
+  const confirmDialogRef = useRef<ConfirmDialogRef>(null);
 
   // Warn if env vars are missing (only in dev)
   if (__DEV__) {
@@ -353,6 +359,30 @@ export default function RootLayout() {
       console.warn('⚠️ EXPO_PUBLIC_CONVEX_URL is not set');
     }
   }
+
+  // Set confirm dialog ref for global access
+  // This will be set by ConfirmDialogProvider itself, but we also set it here as backup
+  React.useEffect(() => {
+    const checkAndSetRef = () => {
+      if (confirmDialogRef.current) {
+        console.log('✅ Setting ConfirmDialog ref from _layout');
+        setConfirmDialogRef(confirmDialogRef.current);
+        return true;
+      }
+      return false;
+    };
+
+    // Try immediately
+    if (!checkAndSetRef()) {
+      // If not ready, try with a small delay
+      const timer = setTimeout(() => {
+        if (!checkAndSetRef()) {
+          console.warn('⚠️ ConfirmDialog ref is still null after delay');
+        }
+      }, 50);
+      return () => clearTimeout(timer);
+    }
+  }, []);
 
   const content = (
     <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
@@ -365,6 +395,7 @@ export default function RootLayout() {
         <Stack.Screen name="payment-success" options={{ headerShown: false }} />
         <Stack.Screen name="payment-callback" options={{ headerShown: false }} />
         <Stack.Screen name="trip/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="blog/[slug]" options={{ headerShown: false }} />
         <Stack.Screen name="my-trips" options={{ headerShown: false }} />
         <Stack.Screen name="my-bookings" options={{ headerShown: false }} />
         <Stack.Screen name="favorites" options={{ headerShown: false }} />
@@ -381,9 +412,15 @@ export default function RootLayout() {
         {convex ? (
           <ConvexProvider client={convex}>
             {content}
+            <Toast config={toastConfig} />
+            <ConfirmDialogProvider ref={confirmDialogRef} />
           </ConvexProvider>
         ) : (
-          content
+          <>
+            {content}
+            <Toast config={toastConfig} />
+            <ConfirmDialogProvider ref={confirmDialogRef} />
+          </>
         )}
       </ClerkProvider>
     </ErrorBoundary>

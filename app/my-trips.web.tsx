@@ -1,8 +1,9 @@
 import { COLORS } from '@/constants/theme';
+import { showToast, showConfirm } from '@/utils/toast';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useMutation, useQuery } from 'convex/react';
 import { useUser } from '@clerk/clerk-expo';
 import { api } from '@/convex/_generated/api';
@@ -155,33 +156,33 @@ export default function MyTripsWeb({ trips: tripsFromProps }: MyTripsWebProps) {
 
   const handleEditTrip = async () => {
     if (!editingTrip) {
-      Alert.alert('Lỗi', 'Không tìm thấy chuyến đi');
+      showToast.error('Không tìm thấy chuyến đi');
       return;
     }
 
     // Validation
     if (!editTrip.title.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập tên chuyến đi');
+      showToast.warning('Vui lòng nhập tên chuyến đi');
       return;
     }
     if (!editTrip.destination.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập điểm đến');
+      showToast.warning('Vui lòng nhập điểm đến');
       return;
     }
     if (!editTrip.startDate) {
-      Alert.alert('Lỗi', 'Vui lòng chọn ngày bắt đầu');
+      showToast.warning('Vui lòng chọn ngày bắt đầu');
       return;
     }
     if (!editTrip.endDate) {
-      Alert.alert('Lỗi', 'Vui lòng chọn ngày kết thúc');
+      showToast.warning('Vui lòng chọn ngày kết thúc');
       return;
     }
     if (new Date(editTrip.startDate) > new Date(editTrip.endDate)) {
-      Alert.alert('Lỗi', 'Ngày kết thúc phải sau ngày bắt đầu');
+      showToast.warning('Ngày kết thúc phải sau ngày bắt đầu');
       return;
     }
     if (!editTrip.budget || parseFloat(editTrip.budget) <= 0) {
-      Alert.alert('Lỗi', 'Vui lòng nhập ngân sách hợp lệ');
+      showToast.warning('Vui lòng nhập ngân sách hợp lệ');
       return;
     }
 
@@ -200,44 +201,25 @@ export default function MyTripsWeb({ trips: tripsFromProps }: MyTripsWebProps) {
       console.log('✅ Trip updated successfully!');
       setShowEditTrip(false);
       setEditingTrip(null);
-      Alert.alert('Thành công', 'Chuyến đi đã được cập nhật');
+      showToast.success('Chuyến đi đã được cập nhật');
       // Trip data will automatically update via Convex real-time subscription
     } catch (error: any) {
       console.error('❌ Error updating trip:', error);
-      Alert.alert('Lỗi', error?.message || 'Không thể cập nhật chuyến đi. Vui lòng thử lại.');
+      showToast.error(error?.message || 'Không thể cập nhật chuyến đi. Vui lòng thử lại.');
     } finally {
       setIsEditingTrip(false);
     }
   };
 
   const handleDelete = async (trip: Trip) => {
-    // On web, use window.confirm for better UX
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const confirmed = window.confirm(
-        `Bạn có chắc chắn muốn xóa chuyến đi "${trip.title}"?\n\nHành động này không thể hoàn tác và sẽ xóa tất cả bookings liên quan.`
-      );
-      if (!confirmed) return;
-    } else {
-      // On mobile, use Alert.alert
-      return new Promise<void>((resolve) => {
-        Alert.alert(
-          'Xóa chuyến đi',
-          `Bạn có chắc chắn muốn xóa "${trip.title}"? Hành động này không thể hoàn tác.`,
-          [
-            { text: 'Hủy', style: 'cancel', onPress: () => resolve() },
-            {
-              text: 'Xóa',
-              style: 'destructive',
-              onPress: async () => {
-                await performDelete(trip);
-                resolve();
-              },
-            },
-          ]
-        );
-      });
-    }
-
+    const confirmed = await showConfirm(
+      `Bạn có chắc chắn muốn xóa chuyến đi "${trip.title}"?\n\nHành động này không thể hoàn tác và sẽ xóa tất cả bookings liên quan.`,
+      'Xóa chuyến đi',
+      'danger'
+    );
+    
+    if (!confirmed) return;
+    
     await performDelete(trip);
   };
 
@@ -257,16 +239,12 @@ export default function MyTripsWeb({ trips: tripsFromProps }: MyTripsWebProps) {
       await new Promise(resolve => setTimeout(resolve, 200));
       
       // Show success message
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        window.alert('Thành công! Chuyến đi và tất cả bookings liên quan đã được xóa.');
-      } else {
-        Alert.alert('Thành công', 'Chuyến đi và tất cả bookings liên quan đã được xóa');
-      }
+      showToast.success('Chuyến đi và tất cả bookings liên quan đã được xóa');
       
       // Trip will automatically disappear from list via Convex real-time subscription
     } catch (error: any) {
       console.error('❌ Error deleting trip:', error);
-      Alert.alert('Lỗi', error?.message || 'Không thể xóa chuyến đi. Vui lòng thử lại.');
+      showToast.error(error?.message || 'Không thể xóa chuyến đi. Vui lòng thử lại.');
     } finally {
       setIsDeleting(false);
     }

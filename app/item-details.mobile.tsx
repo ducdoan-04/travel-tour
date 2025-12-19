@@ -143,11 +143,15 @@ export default function ItemDetailsMobile() {
         });
 
         // Transform data to match UI format
-        let price = itemData.price || 0;
+        // IMPORTANT: Preserve price from API - only estimate if price is 0 or missing
+        let price = Number(itemData.price) || 0;
         const rating = itemData.rating || 0;
         
-        // Estimate price if not available
-        if (price === 0) {
+        console.log(`[ItemDetails] 💰 Price from API: ${itemData.price}, parsed: ${price}, rating: ${rating}`);
+        
+        // Estimate price ONLY if price is 0 or missing (don't override valid prices from API)
+        if (price === 0 || !itemData.price) {
+          console.log(`[ItemDetails] ⚠️ Price is 0 or missing, estimating based on rating...`);
           if (itemType === 'hotel') {
             if (rating >= 4.5) {
               price = 5000000;
@@ -175,6 +179,73 @@ export default function ItemDetailsMobile() {
           }
         }
         
+        // Validate and process images - prioritize Goong API photos
+        let validImages: string[] = [];
+        
+        // Priority 1: Check itemData.photos (from Goong API)
+        if (itemData.photos && Array.isArray(itemData.photos) && itemData.photos.length > 0) {
+          console.log(`[ItemDetails] 📸 Found ${itemData.photos.length} photos from Goong API`);
+          validImages = itemData.photos
+            .map((photo: any) => {
+              if (typeof photo === 'string' && photo.startsWith('http')) {
+                return photo;
+              }
+              if (typeof photo === 'object' && photo.url) {
+                return photo.url;
+              }
+              return null;
+            })
+            .filter(Boolean);
+          console.log(`[ItemDetails] 📸 Processed ${validImages.length} valid photos from Goong API`);
+        }
+        
+        // Priority 2: Check itemData.images array
+        if (validImages.length === 0 && Array.isArray(itemData.images) && itemData.images.length > 0) {
+          validImages = itemData.images.filter((img: any) => 
+            img && typeof img === 'string' && img.startsWith('http')
+          );
+          console.log(`[ItemDetails] 📸 Found ${validImages.length} valid images from images array`);
+        }
+        
+        // Priority 3: Check itemData.metadata.photos or metadata.all_photos
+        if (validImages.length === 0 && itemData.metadata) {
+          const metadataPhotos = itemData.metadata.photos || itemData.metadata.all_photos || [];
+          if (Array.isArray(metadataPhotos) && metadataPhotos.length > 0) {
+            validImages = metadataPhotos
+              .map((photo: any) => {
+                if (typeof photo === 'string' && photo.startsWith('http')) {
+                  return photo;
+                }
+                if (typeof photo === 'object' && photo.url) {
+                  return photo.url;
+                }
+                return null;
+              })
+              .filter(Boolean);
+            console.log(`[ItemDetails] 📸 Found ${validImages.length} valid images from metadata`);
+          }
+        }
+        
+        // Priority 4: Check itemData.image (single image)
+        if (validImages.length === 0 && itemData.image) {
+          if (typeof itemData.image === 'string' && itemData.image.startsWith('http')) {
+            validImages = [itemData.image];
+            console.log(`[ItemDetails] 📸 Using single image from itemData.image`);
+          }
+        }
+        
+        // Fallback: Use default images if still no valid images
+        if (validImages.length === 0) {
+          validImages = [
+            'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1200&q=95&auto=format&fit=crop',
+            'https://images.unsplash.com/photo-1571896349842-33c89424de2d?w=1200&q=95&auto=format&fit=crop',
+            'https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=1200&q=95&auto=format&fit=crop',
+          ];
+          console.log(`[ItemDetails] ⚠️ No valid images found for ${itemData.name}, using fallback images`);
+        } else {
+          console.log(`[ItemDetails] ✅ Final: ${validImages.length} valid images for ${itemData.name}`);
+        }
+        
         const transformedItem = {
           id: itemData.id || itemId,
           name: itemData.name,
@@ -182,13 +253,7 @@ export default function ItemDetailsMobile() {
           address: itemData.address || itemData.location || 'N/A',
           price: price,
           rating: rating,
-          images: itemData.image
-            ? [itemData.image]
-            : [
-                'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800',
-                'https://images.unsplash.com/photo-1571896349842-33c89424de2d?w=800',
-                'https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=800',
-              ],
+          images: validImages, // Use validated images array
           description: itemData.description || 'Không có mô tả.',
           amenities: itemData.amenities || [],
           checkIn: itemData.checkIn || '14:00',
@@ -392,7 +457,10 @@ export default function ItemDetailsMobile() {
         itemDescription={item.description}
         itemRating={item.rating}
         userId={convexUser?._id}
-        onBook={() => router.push(`/booking?itemId=${itemId}&type=${itemType}`)}
+        onBook={() => {
+          const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
+          router.push(`/booking?itemId=${itemId}&type=${itemType}${locationParam}`);
+        }}
       />
     </SafeAreaView>
   );

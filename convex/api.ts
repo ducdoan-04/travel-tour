@@ -342,6 +342,186 @@ export const searchHotels = action({
   },
 });
 
+// Get hotel details by hotelId from Amadeus API
+export const getHotelById = action({
+  args: {
+    hotelId: v.string(),
+    cityName: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const AMADEUS_API_KEY = process.env.AMADEUS_API_KEY;
+    const AMADEUS_API_SECRET = process.env.AMADEUS_API_SECRET;
+
+    if (!AMADEUS_API_KEY || !AMADEUS_API_SECRET) {
+      console.warn("Amadeus API credentials not configured, using mock data");
+      const mockHotels = await ctx.runAction(api.api.getMockHotels, {
+        city: args.cityName || "Đà Nẵng",
+      });
+      return mockHotels.find((h: any) => String(h.id) === String(args.hotelId)) || null;
+    }
+
+    try {
+      // Get access token
+      const tokenResponse = await fetch("https://test.api.amadeus.com/v1/security/oauth2/token", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          grant_type: "client_credentials",
+          client_id: AMADEUS_API_KEY,
+          client_secret: AMADEUS_API_SECRET,
+        }),
+      });
+
+      if (!tokenResponse.ok) {
+        throw new Error(`Failed to get Amadeus token: ${tokenResponse.status}`);
+      }
+
+      const tokenData = await tokenResponse.json();
+      const accessToken = tokenData.access_token;
+
+      if (!accessToken) {
+        throw new Error("No access token received from Amadeus");
+      }
+
+      // Get hotel offers to get price and details
+      const checkInDate = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const checkOutDate = new Date(Date.now() + 9 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      
+      const hotelSearchUrl = `https://test.api.amadeus.com/v3/shopping/hotel-offers?hotelIds=${args.hotelId}&checkInDate=${checkInDate}&checkOutDate=${checkOutDate}&adults=1`;
+      const hotelSearchResponse = await fetch(hotelSearchUrl, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+        },
+      });
+
+      if (hotelSearchResponse.ok) {
+        const hotelOffersData = await hotelSearchResponse.json();
+        if (hotelOffersData.data && hotelOffersData.data.length > 0) {
+          const hotelOffer = hotelOffersData.data[0];
+          const hotel = hotelOffer.hotel;
+          const offers = hotelOffer.offers || [];
+          
+          // Get price from offers
+          let hotelPrice = 0;
+          if (offers.length > 0) {
+            const cheapestOffer = offers.reduce((min: any, offer: any) => {
+              const minPrice = parseFloat(min.price?.total || '0');
+              const offerPrice = parseFloat(offer.price?.total || '0');
+              return offerPrice > 0 && (minPrice === 0 || offerPrice < minPrice) ? offer : min;
+            }, offers[0]);
+            
+            if (cheapestOffer?.price?.total) {
+              const priceInUSD = parseFloat(cheapestOffer.price.total);
+              hotelPrice = Math.round(priceInUSD * 25000); // Convert to VND
+            }
+          }
+
+          // If no price, estimate based on location
+          if (hotelPrice === 0) {
+            const cityName = args.cityName || hotel.address?.cityName || "Đà Nẵng";
+            const cityNameLower = cityName.toLowerCase();
+            let basePrice = 1500000; // Default
+            
+            if (cityNameLower.includes('phú quốc') || cityNameLower.includes('phu quoc')) {
+              basePrice = 2000000;
+            } else if (cityNameLower.includes('nha trang') || cityNameLower.includes('nhatrang')) {
+              basePrice = 1500000;
+            } else if (cityNameLower.includes('hạ long') || cityNameLower.includes('ha long')) {
+              basePrice = 1200000;
+            }
+            hotelPrice = basePrice;
+          }
+
+          const hotelName = hotel.name || "Hotel";
+          const hotelLocation = hotel.address?.cityName || args.cityName || "Đà Nẵng";
+          
+          // Try to get Wikipedia image
+          let hotelImage = "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1200&q=95&auto=format&fit=crop";
+          const WIKIPEDIA_ACCESS_TOKEN = process.env.WIKIPEDIA_ACCESS_TOKEN;
+          if (WIKIPEDIA_ACCESS_TOKEN) {
+            try {
+              const cityNameMap: Record<string, string> = {
+                'Đà Nẵng': 'Danang',
+                'Phú Quốc': 'Phu Quoc',
+                'Hạ Long': 'Ha Long',
+                'Hội An': 'Hoi An',
+                'Sapa': 'Sa Pa',
+                'Nha Trang': 'Nha Trang',
+              };
+              const englishLocation = cityNameMap[hotelLocation] || hotelLocation;
+              const searchVariations = [
+                `${hotelName} ${englishLocation}`,
+                `${hotelName}, ${englishLocation}`,
+                hotelName,
+              ];
+              
+              for (const searchTerm of searchVariations) {
+                const wikiImage = await getWikipediaImage(searchTerm, WIKIPEDIA_ACCESS_TOKEN);
+                if (wikiImage && typeof wikiImage === 'string' && wikiImage.startsWith('http')) {
+                  hotelImage = wikiImage;
+                  console.log(`[getHotelById] ✅ Found Wikipedia image for ${hotelName}`);
+                  break;
+                }
+              }
+            } catch (error) {
+              console.log(`[getHotelById] ⚠️ Wikipedia search failed for ${hotelName}:`, error);
+            }
+          }
+          
+          // Ensure image is always a valid URL
+          if (!hotelImage || typeof hotelImage !== 'string' || !hotelImage.startsWith('http')) {
+            hotelImage = "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=1200&q=95&auto=format&fit=crop";
+            console.log(`[getHotelById] ⚠️ Using fallback image for ${hotelName}`);
+          }
+
+          const hotelData = {
+            id: hotel.hotelId || args.hotelId,
+            hotelId: hotel.hotelId || args.hotelId,
+            name: hotelName,
+            location: hotelLocation,
+            address: hotel.address?.lines?.[0] || hotel.address?.cityName || "",
+            price: hotelPrice,
+            rating: 0,
+            image: hotelImage,
+            images: [hotelImage], // Ensure images array exists
+            description: hotel.description?.text || hotel.name || "Khách sạn",
+            category: hotel.category || "hotel",
+            tags: [],
+            amenities: [],
+            checkIn: "14:00",
+            checkOut: "12:00",
+            coordinates: hotel.geoCode ? {
+              lat: hotel.geoCode.latitude || 0,
+              lng: hotel.geoCode.longitude || 0,
+            } : undefined,
+            provider: "amadeus",
+            externalId: hotel.hotelId || args.hotelId,
+          };
+          
+          console.log(`[getHotelById] ✅ Returning hotel data:`, {
+            id: hotelData.id,
+            name: hotelData.name,
+            image: hotelData.image?.substring(0, 50) + '...',
+            imagesCount: hotelData.images?.length || 0,
+            price: hotelData.price,
+          });
+          
+          return hotelData;
+        }
+      }
+
+      // If not found, return null
+      console.log(`[getHotelById] ⚠️ Hotel ${args.hotelId} not found in Amadeus API`);
+      return null;
+    } catch (error: any) {
+      console.error(`[getHotelById] ❌ Error:`, error.message || error);
+      return null;
+    }
+  },
+});
+
 export const searchFlights = action({
   args: {
     origin: v.string(),
@@ -921,8 +1101,8 @@ async function searchOpenStreetMapPlaces(
   }
 }
 
-// Helper function to get place details from SerpAPI (Google Maps)
-async function getSerpApiPlaceDetails(placeName: string, location: string, apiKey: string): Promise<any | null> {
+// Helper function to get place details from Goong API
+async function getGoongPlaceDetails(placeName: string, location: string, apiKey: string): Promise<any | null> {
   try {
     // Encode place name and location for search (add Vietnam context if missing)
     const baseQuery = `${placeName}${location ? `, ${location}` : ""}`.trim();
@@ -930,129 +1110,896 @@ async function getSerpApiPlaceDetails(placeName: string, location: string, apiKe
       /vietnam|việt\s*nam/i.test(baseQuery) ? baseQuery : `${baseQuery}, Vietnam`;
     const encodedQuery = encodeURIComponent(searchQuery);
     
-    // SerpAPI Google Maps search endpoint
-    const serpApiUrl = `https://serpapi.com/search.json?engine=google_maps&q=${encodedQuery}&api_key=${apiKey}`;
+    // Try multiple endpoints
+    const endpoints = [
+      `https://rsapi.goong.io/Place/Autocomplete?input=${encodedQuery}&api_key=${apiKey}`,
+      `https://rsapi.goong.io/Place/Search?input=${encodedQuery}&api_key=${apiKey}`,
+    ];
     
-    console.log(`[SerpAPI] Searching for: "${searchQuery}"`);
+    console.log(`[Goong API] Searching for: "${searchQuery}"`);
     
-    const response = await fetch(serpApiUrl, {
-      headers: {
-        "Accept": "application/json",
-        "User-Agent": "TravelTourApp/1.0",
-      },
-    });
+    let searchResponse: Response | null = null;
+    let goongSearchUrl = "";
     
-    if (!response.ok) {
-      console.log(`[SerpAPI] ⚠️ API error: ${response.status}`);
+    for (const url of endpoints) {
+      goongSearchUrl = url;
+      console.log(`[Goong API] 🔍 Trying endpoint: ${url.replace(apiKey, "***")}`);
+      
+      try {
+        searchResponse = await fetch(url, {
+          headers: {
+            "Accept": "application/json",
+            "User-Agent": "TravelTourApp/1.0",
+          },
+        });
+        
+        if (searchResponse.ok) {
+          console.log(`[Goong API] ✅ Success with endpoint`);
+          break;
+        } else {
+          const errorText = await searchResponse.text().catch(() => "Unknown error");
+          console.log(`[Goong API] ⚠️ Endpoint failed: ${searchResponse.status} - ${errorText.substring(0, 200)}`);
+          searchResponse = null;
+        }
+      } catch (error: any) {
+        console.log(`[Goong API] ⚠️ Endpoint error: ${error.message}`);
+        searchResponse = null;
+      }
+    }
+    
+    if (!searchResponse || !searchResponse.ok) {
+      console.log(`[Goong API] ⚠️ All search endpoints failed`);
       return null;
     }
     
-    const data = await response.json();
+    const searchData = await searchResponse.json();
     
-    // Check for place_results
-    if (data.place_results) {
-      const place = data.place_results;
-      console.log(`[SerpAPI] ✅ Found place: ${place.title || placeName}`);
-      
-      return {
-        title: place.title,
-        address: place.address,
-        rating: place.rating,
-        reviews: place.reviews,
-        photos: place.photos || [],
-        thumbnail: place.thumbnail,
-        website: place.website,
-        phone: place.phone,
-        hours: place.hours,
-        description: place.description,
-        coordinates: place.gps_coordinates,
-        type: place.type,
-        price: place.price,
-        menu: place.menu,
-      };
+    // Debug: Log full response structure
+    console.log(`[Goong API] 🔍 Search response structure:`, JSON.stringify(searchData, null, 2).substring(0, 1000));
+    
+    // Check for errors in response
+    if (searchData.error_message || searchData.error) {
+      const errorMsg = searchData.error_message || searchData.error?.message || JSON.stringify(searchData.error);
+      console.log(`[Goong API] ⚠️ API error message: ${errorMsg}`);
+      return null;
     }
     
-    // Check for local_results
-    if (data.local_results && data.local_results.length > 0) {
-      const place = data.local_results[0];
-      console.log(`[SerpAPI] ✅ Found in local_results: ${place.title || placeName}`);
+    // Check if response has predictions or results
+    const predictions = searchData.predictions || searchData.results || searchData.data || [];
+    
+    // Filter predictions - prioritize establishments (hotels, restaurants, attractions) over administrative areas
+    // Establishments have more detailed info (photos, price, rating, reviews)
+    const establishmentTypes = [
+      'lodging', 'hotel', 'restaurant', 'food', 'cafe', 'bar', 
+      'tourist_attraction', 'point_of_interest', 'establishment',
+      'amusement_park', 'museum', 'park', 'beach', 'temple', 'church'
+    ];
+    
+    const administrativeTypes = [
+      'administrative_area_level_1', 'administrative_area_level_2', 
+      'locality', 'sublocality', 'commune', 'village', 'street'
+    ];
+    
+    // Separate establishments from administrative areas
+    const establishments = predictions.filter((p: any) => 
+      p.types && p.types.some((t: string) => establishmentTypes.includes(t))
+    );
+    
+    const administrativeAreas = predictions.filter((p: any) => 
+      !establishments.includes(p)
+    );
+    
+    console.log(`[Goong API] 🔍 Found ${establishments.length} establishments and ${administrativeAreas.length} administrative areas`);
+    
+    // Prioritize establishments, fallback to administrative areas
+    const sortedPredictions = establishments.length > 0 ? establishments : administrativeAreas;
+    
+    // Get first result's place_id for detail lookup
+    if (sortedPredictions.length > 0) {
+      const firstResult = sortedPredictions[0];
+      const placeId = firstResult.place_id;
       
-      return {
-        title: place.title,
-        address: place.address,
-        rating: place.rating,
-        reviews: place.reviews,
-        photos: place.photos || [],
-        thumbnail: place.thumbnail,
-        website: place.website,
-        phone: place.phone,
-        hours: place.hours,
-        description: place.description,
-        coordinates: place.gps_coordinates,
-        type: place.type,
-        price: place.price,
-      };
+      console.log(`[Goong API] 🔍 Selected result:`, {
+        description: firstResult.description,
+        types: firstResult.types,
+        compound: firstResult.compound,
+        place_id: placeId,
+      });
+      
+      if (placeId) {
+        // Get place details using place_id
+        const detailUrl = `https://rsapi.goong.io/Place/Detail?place_id=${placeId}&api_key=${apiKey}`;
+        const detailResponse = await fetch(detailUrl, {
+          headers: {
+            "Accept": "application/json",
+            "User-Agent": "TravelTourApp/1.0",
+          },
+        });
+        
+        if (!detailResponse.ok) {
+          const errorText = await detailResponse.text().catch(() => "Unknown error");
+          console.log(`[Goong API] ⚠️ Detail API error: ${detailResponse.status} - ${errorText.substring(0, 200)}`);
+          return null;
+        }
+        
+        const detailData = await detailResponse.json();
+        
+        // Debug: Log full detail response
+        console.log(`[Goong API] 🔍 Detail response structure:`, JSON.stringify(detailData, null, 2).substring(0, 2000));
+        
+        // Check for errors in detail response
+        if (detailData.error_message || detailData.error) {
+          const errorMsg = detailData.error_message || detailData.error?.message || JSON.stringify(detailData.error);
+          console.log(`[Goong API] ⚠️ Detail API error message: ${errorMsg}`);
+          return null;
+        }
+        
+        // Get place data - could be in result, data, or directly
+        const place = detailData.result || detailData.data || detailData;
+        
+        if (place) {
+          console.log(`[Goong API] ✅ Found place: ${place.name || placeName}`);
+          
+          // Parse all photos and create full URLs
+          const photos = place.photos || [];
+          const photoUrls = photos.map((photo: any, index: number) => {
+            if (photo.photo_reference) {
+              return {
+                url: `https://rsapi.goong.io/Place/Photo?photo_reference=${photo.photo_reference}&maxwidth=1920&api_key=${apiKey}`,
+                thumbnail: `https://rsapi.goong.io/Place/Photo?photo_reference=${photo.photo_reference}&maxwidth=400&api_key=${apiKey}`,
+                reference: photo.photo_reference,
+                width: photo.width,
+                height: photo.height,
+              };
+            }
+            return null;
+          }).filter((p: any) => p !== null);
+          
+          // Get primary image (first photo or thumbnail)
+          const primaryImage = photoUrls.length > 0 
+            ? photoUrls[0].url 
+            : (place.photos?.[0]?.photo_reference 
+              ? `https://rsapi.goong.io/Place/Photo?photo_reference=${place.photos[0].photo_reference}&maxwidth=1920&api_key=${apiKey}`
+              : null);
+          
+          const thumbnail = photoUrls.length > 0 
+            ? photoUrls[0].thumbnail 
+            : (place.photos?.[0]?.photo_reference 
+              ? `https://rsapi.goong.io/Place/Photo?photo_reference=${place.photos[0].photo_reference}&maxwidth=400&api_key=${apiKey}`
+              : null);
+          
+          // Parse price from price_level or other fields
+          let price = null;
+          if (place.price_level !== undefined && place.price_level !== null) {
+            // price_level: 0 = free, 1 = inexpensive, 2 = moderate, 3 = expensive, 4 = very expensive
+            const priceLevels: Record<number, number> = {
+              0: 0,        // Free
+              1: 100000,   // Inexpensive: ~100k VND
+              2: 500000,   // Moderate: ~500k VND
+              3: 1500000,  // Expensive: ~1.5M VND
+              4: 3000000,  // Very expensive: ~3M VND
+            };
+            price = priceLevels[place.price_level] || null;
+          }
+          
+          // Build comprehensive description
+          let description = place.name || "";
+          if (place.editorial_summary?.overview) {
+            description = place.editorial_summary.overview;
+          } else if (place.description) {
+            description = place.description;
+          } else if (place.name) {
+            description = `${place.name}${place.formatted_address ? ` tại ${place.formatted_address}` : ""}`;
+          }
+          
+          // Get all available information
+          return {
+            title: place.name,
+            name: place.name,
+            address: place.formatted_address || place.vicinity || place.address || place.formatted_phone_number,
+            rating: place.rating,
+            reviews: place.user_ratings_total || place.reviews || 0,
+            photos: photoUrls, // All photos with full URLs
+            photo_references: photos.map((p: any) => p.photo_reference).filter(Boolean),
+            thumbnail: thumbnail,
+            image: primaryImage, // Primary image URL
+            website: place.website || place.url,
+            phone: place.formatted_phone_number || place.international_phone_number || place.phone,
+            hours: place.opening_hours || place.current_opening_hours,
+            opening_hours_text: place.opening_hours?.weekday_text || place.current_opening_hours?.weekday_text,
+            description: description,
+            editorial_summary: place.editorial_summary,
+            coordinates: place.geometry?.location ? {
+              latitude: place.geometry.location.lat,
+              longitude: place.geometry.location.lng,
+            } : null,
+            geometry: place.geometry,
+            type: place.types?.[0] || place.types?.[1] || "establishment",
+            types: place.types || [],
+            price: price,
+            price_level: place.price_level,
+            price_text: place.price_level !== undefined 
+              ? ["Miễn phí", "Rẻ", "Trung bình", "Đắt", "Rất đắt"][place.price_level] || null
+              : null,
+            place_id: place.place_id,
+            plus_code: place.plus_code,
+            business_status: place.business_status,
+            permanently_closed: place.permanently_closed,
+            // Additional metadata
+            metadata: {
+              ...place,
+              all_photos: photoUrls,
+            },
+          };
+        }
+      }
     }
     
-    console.log(`[SerpAPI] ⚠️ No place results found for "${searchQuery}"`);
+    console.log(`[Goong API] ⚠️ No place results found for "${searchQuery}"`);
+    console.log(`[Goong API] 🔍 Full search response:`, JSON.stringify(searchData, null, 2).substring(0, 1000));
     return null;
   } catch (error: any) {
-    console.error(`[SerpAPI] ❌ Error fetching place details:`, error.message);
+    console.error(`[Goong API] ❌ Error fetching place details:`, error.message);
     return null;
   }
 }
 
-// Helper function to get an image from SerpAPI (Google Images) as a fallback
-async function getSerpApiImage(placeName: string, location: string, apiKey: string): Promise<string | null> {
+// Helper function to get an image from Goong API as a fallback
+async function getGoongImage(placeName: string, location: string, apiKey: string): Promise<string | null> {
   try {
     const baseQuery = `${placeName}${location ? ` ${location}` : ""}`.trim();
     const searchQuery =
       /vietnam|việt\s*nam/i.test(baseQuery) ? baseQuery : `${baseQuery} Vietnam`;
     const encodedQuery = encodeURIComponent(searchQuery);
-    const serpApiUrl = `https://serpapi.com/search.json?engine=google_images&q=${encodedQuery}&api_key=${apiKey}`;
+    
+    // Try multiple endpoints to find the place
+    const endpoints = [
+      `https://rsapi.goong.io/Place/Autocomplete?input=${encodedQuery}&api_key=${apiKey}`,
+      `https://rsapi.goong.io/Place/Search?input=${encodedQuery}&api_key=${apiKey}`,
+    ];
+    
+    let response: Response | null = null;
+    
+    for (const url of endpoints) {
+      try {
+        response = await fetch(url, {
+          headers: {
+            "Accept": "application/json",
+            "User-Agent": "TravelTourApp/1.0",
+          },
+        });
+        
+        if (response.ok) break;
+        response = null;
+      } catch (error) {
+        response = null;
+      }
+    }
 
-    const response = await fetch(serpApiUrl, {
-      headers: {
-        "Accept": "application/json",
-        "User-Agent": "TravelTourApp/1.0",
-      },
-    });
-
-    if (!response.ok) {
+    if (!response || !response.ok) {
       return null;
     }
 
     const data = await response.json();
-    const first = data?.images_results?.[0];
-    return first?.original || first?.thumbnail || null;
+    
+    // Check for errors
+    if (data.error_message) {
+      console.log(`[Goong API] ⚠️ Image search error: ${data.error_message}`);
+      return null;
+    }
+    
+    // Filter to get establishments (hotels, attractions) which have photos
+    const predictions = data.predictions || [];
+    const establishmentTypes = ['lodging', 'hotel', 'restaurant', 'tourist_attraction', 'point_of_interest', 'establishment'];
+    
+    // Find establishments first
+    const establishments = predictions.filter((p: any) => 
+      p.types && p.types.some((t: string) => establishmentTypes.includes(t))
+    );
+    
+    // Use establishments if found, otherwise use first prediction
+    const targetPredictions = establishments.length > 0 ? establishments : predictions;
+    
+    console.log(`[Goong API] 🔍 Image search: Found ${establishments.length} establishments from ${predictions.length} predictions`);
+    
+    // Get first result and fetch its details for photo
+    if (targetPredictions.length > 0) {
+      const firstPrediction = targetPredictions[0];
+      const placeId = firstPrediction.place_id;
+      
+      if (placeId) {
+        console.log(`[Goong API] 🔍 Fetching image for place_id: ${placeId} (${firstPrediction.description})`);
+        
+        const detailUrl = `https://rsapi.goong.io/Place/Detail?place_id=${placeId}&api_key=${apiKey}`;
+        const detailResponse = await fetch(detailUrl, {
+          headers: {
+            "Accept": "application/json",
+            "User-Agent": "TravelTourApp/1.0",
+          },
+        });
+        
+        if (detailResponse.ok) {
+          const detailData = await detailResponse.json();
+          
+          if (detailData.error_message) {
+            console.log(`[Goong API] ⚠️ Detail error: ${detailData.error_message}`);
+            return null;
+          }
+          
+          const place = detailData.result || detailData.data || detailData;
+          
+          console.log(`[Goong API] 🔍 Place has photos: ${!!(place?.photos && place.photos.length > 0)}, count: ${place?.photos?.length || 0}`);
+          
+          if (place?.photos && Array.isArray(place.photos) && place.photos.length > 0) {
+            const photoRef = place.photos[0].photo_reference;
+            if (photoRef) {
+              const photoUrl = `https://rsapi.goong.io/Place/Photo?photo_reference=${photoRef}&maxwidth=1920&api_key=${apiKey}`;
+              console.log(`[Goong API] ✅ Found photo URL`);
+              return photoUrl;
+            }
+          } else {
+            console.log(`[Goong API] ⚠️ No photos found in place detail`);
+          }
+        } else {
+          console.log(`[Goong API] ⚠️ Detail API error: ${detailResponse.status}`);
+        }
+      }
+    }
+    
+    return null;
   } catch {
     return null;
   }
 }
 
-// SerpAPI Google Maps search (returns local_results list)
-async function serpApiMapsSearch(query: string, apiKey: string): Promise<any[]> {
+// Goong API Place Search (returns predictions list)
+// Try multiple endpoints to find the correct one
+async function goongMapsSearch(query: string, apiKey: string): Promise<any[]> {
   const encodedQuery = encodeURIComponent(query);
-  const serpApiUrl = `https://serpapi.com/search.json?engine=google_maps&q=${encodedQuery}&api_key=${apiKey}`;
-
-  const response = await fetch(serpApiUrl, {
-    headers: {
-      "Accept": "application/json",
-      "User-Agent": "TravelTourApp/1.0",
-    },
-  });
+  
+  // Try different possible endpoints
+  const endpoints = [
+    `https://rsapi.goong.io/Place/Autocomplete?input=${encodedQuery}&api_key=${apiKey}`,
+    `https://rsapi.goong.io/Place/Search?input=${encodedQuery}&api_key=${apiKey}`,
+    `https://rsapi.goong.io/Geocode?address=${encodedQuery}&api_key=${apiKey}`,
+  ];
+  
+  let response: Response | null = null;
+  let goongSearchUrl = "";
+  let lastError = "";
+  
+  // Try each endpoint until one works
+  for (const url of endpoints) {
+    goongSearchUrl = url;
+    console.log(`[Goong API] 🔍 Trying endpoint: ${url.replace(apiKey, "***")}`);
+    
+    try {
+      response = await fetch(url, {
+        headers: {
+          "Accept": "application/json",
+          "User-Agent": "TravelTourApp/1.0",
+        },
+      });
+      
+      if (response.ok) {
+        console.log(`[Goong API] ✅ Success with endpoint: ${url.replace(apiKey, "***")}`);
+        break;
+      } else {
+        const errorText = await response.text().catch(() => "Unknown error");
+        lastError = `Status ${response.status}: ${errorText.substring(0, 200)}`;
+        console.log(`[Goong API] ⚠️ Endpoint failed: ${lastError}`);
+        response = null;
+      }
+    } catch (error: any) {
+      lastError = error.message || error.toString();
+      console.log(`[Goong API] ⚠️ Endpoint error: ${lastError}`);
+      response = null;
+    }
+  }
+  
+  if (!response || !response.ok) {
+    const errorText = await response?.text().catch(() => lastError || "Unknown error") || lastError;
+    console.log(`[Goong API] ⚠️ All endpoints failed. Last error: ${errorText}`);
+    console.log(`[Goong API] 🔍 API Key (first 10 chars): ${apiKey.substring(0, 10)}...`);
+    return [];
+  }
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => "Unknown error");
-    console.log(`[SerpAPI] ⚠️ Maps search error: ${response.status} - ${errorText.substring(0, 200)}`);
+    console.log(`[Goong API] ⚠️ Maps search error: ${response.status} - ${errorText}`);
+    console.log(`[Goong API] 🔍 Request URL: ${goongSearchUrl.replace(apiKey, "***")}`);
+    // Try to parse error response
+    try {
+      const errorData = JSON.parse(errorText);
+      console.log(`[Goong API] 🔍 Error details:`, JSON.stringify(errorData, null, 2));
+    } catch (e) {
+      console.log(`[Goong API] 🔍 Error text: ${errorText}`);
+    }
     return [];
   }
 
   const data = await response.json();
-  if (data?.local_results && Array.isArray(data.local_results)) return data.local_results;
-  if (data?.place_results) return [data.place_results];
+  
+  // Debug: Log response structure
+  console.log(`[Goong API] 🔍 Maps search response:`, JSON.stringify(data, null, 2).substring(0, 1000));
+  
+  // Check for errors
+  if (data.error_message || data.error) {
+    const errorMsg = data.error_message || data.error?.message || JSON.stringify(data.error);
+    console.log(`[Goong API] ⚠️ Maps search error message: ${errorMsg}`);
+    return [];
+  }
+  
+  // Get predictions - Goong API returns predictions array
+  const predictions = data.predictions || data.results || data.data || [];
+  
+  // Filter predictions - prioritize establishments (hotels, restaurants, attractions) 
+  // Establishments have detailed info (photos, price, rating, reviews)
+  const establishmentTypes = [
+    'lodging', 'hotel', 'restaurant', 'food', 'cafe', 'bar', 
+    'tourist_attraction', 'point_of_interest', 'establishment',
+    'amusement_park', 'museum', 'park', 'beach', 'temple', 'church',
+    'shopping_mall', 'store', 'gas_station', 'bank', 'hospital'
+  ];
+  
+  // Separate establishments from administrative areas
+  const establishments = predictions.filter((p: any) => 
+    p.types && p.types.some((t: string) => establishmentTypes.includes(t))
+  );
+  
+  const administrativeAreas = predictions.filter((p: any) => 
+    !establishments.includes(p)
+  );
+  
+  console.log(`[Goong API] 🔍 Found ${establishments.length} establishments and ${administrativeAreas.length} administrative areas from ${predictions.length} total`);
+  
+  // Prioritize establishments, include some administrative areas as fallback
+  const sortedPredictions = [
+    ...establishments.slice(0, 10), // Top 10 establishments
+    ...administrativeAreas.slice(0, 2) // Top 2 administrative areas as fallback
+  ];
+  
+  console.log(`[Goong API] 🔍 Using ${sortedPredictions.length} predictions (${establishments.length} establishments + ${Math.min(2, administrativeAreas.length)} admin areas)`);
+  
+  // Convert Goong predictions to a format similar to Goong API results
+  if (sortedPredictions.length > 0) {
+    // Fetch details for each prediction to get full information
+    const results = await Promise.all(
+      sortedPredictions.map(async (prediction: any) => {
+        const placeId = prediction.place_id;
+        if (!placeId) {
+          console.log(`[Goong API] ⚠️ No place_id found in prediction:`, JSON.stringify(prediction, null, 2).substring(0, 200));
+          return null;
+        }
+        
+        try {
+          const detailUrl = `https://rsapi.goong.io/Place/Detail?place_id=${placeId}&api_key=${apiKey}`;
+          console.log(`[Goong API] 🔍 Fetching detail for place_id: ${placeId}`);
+          
+          const detailResponse = await fetch(detailUrl, {
+            headers: {
+              "Accept": "application/json",
+              "User-Agent": "TravelTourApp/1.0",
+            },
+          });
+          
+          if (detailResponse.ok) {
+            const detailData = await detailResponse.json();
+            
+            // Debug: Log FULL detail response to see what we get
+            console.log(`[Goong API] 🔍 FULL Detail response for ${placeId}:`, JSON.stringify(detailData, null, 2));
+            
+            // Skip if error in detail response
+            if (detailData.error_message || detailData.error) {
+              const errorMsg = detailData.error_message || detailData.error?.message || JSON.stringify(detailData.error);
+              console.log(`[Goong API] ⚠️ Detail error for ${placeId}: ${errorMsg}`);
+              // Fallback to prediction data
+              return {
+                title: prediction.structured_formatting?.main_text || prediction.description || "Unknown",
+                name: prediction.structured_formatting?.main_text || prediction.description || "Unknown",
+                address: prediction.description || 
+                  (prediction.compound ? `${prediction.compound.commune || ''} ${prediction.compound.district || ''} ${prediction.compound.province || ''}`.trim() : '') ||
+                  "Unknown",
+                description: prediction.description,
+                place_id: placeId,
+              };
+            }
+            
+            // Get place data - Goong API returns data in 'result' field
+            const place = detailData.result || detailData.data || detailData;
+            
+            console.log(`[Goong API] 🔍 Parsed place data:`, {
+              name: place?.name,
+              hasPhotos: !!(place?.photos && place.photos.length > 0),
+              photosCount: place?.photos?.length || 0,
+              hasPriceLevel: place?.price_level !== undefined,
+              priceLevel: place?.price_level,
+              hasRating: place?.rating !== undefined,
+              rating: place?.rating,
+              hasReviews: place?.user_ratings_total !== undefined,
+              reviews: place?.user_ratings_total,
+              hasDescription: !!(place?.description || place?.editorial_summary),
+            });
+            
+            if (place) {
+              console.log(`[Goong API] ✅ Place found: ${place.name || prediction.description}`);
+              
+              // Parse all photos - check multiple possible field names
+              const photos = place.photos || place.photo || place.images || [];
+              console.log(`[Goong API] 📸 Found ${photos.length} photos`);
+              
+              const photoUrls = photos.map((photo: any, index: number) => {
+                // photo_reference could be in different formats
+                const photoRef = photo.photo_reference || photo.reference || photo.photoReference || photo.id;
+                
+                if (photoRef) {
+                  const photoUrl = `https://rsapi.goong.io/Place/Photo?photo_reference=${photoRef}&maxwidth=1920&api_key=${apiKey}`;
+                  const thumbnailUrl = `https://rsapi.goong.io/Place/Photo?photo_reference=${photoRef}&maxwidth=400&api_key=${apiKey}`;
+                  
+                  console.log(`[Goong API] 📸 Photo ${index + 1}: reference=${photoRef.substring(0, 20)}...`);
+                  
+                  return {
+                    url: photoUrl,
+                    thumbnail: thumbnailUrl,
+                    reference: photoRef,
+                    width: photo.width,
+                    height: photo.height,
+                  };
+                }
+                return null;
+              }).filter((p: any) => p !== null);
+              
+              console.log(`[Goong API] 📸 Processed ${photoUrls.length} photo URLs`);
+              
+              // Get primary image
+              const primaryImage = photoUrls.length > 0 
+                ? photoUrls[0].url 
+                : (place.photos?.[0]?.photo_reference 
+                  ? `https://rsapi.goong.io/Place/Photo?photo_reference=${place.photos[0].photo_reference}&maxwidth=1920&api_key=${apiKey}`
+                  : null);
+              
+              const thumbnail = photoUrls.length > 0 
+                ? photoUrls[0].thumbnail 
+                : (place.photos?.[0]?.photo_reference 
+                  ? `https://rsapi.goong.io/Place/Photo?photo_reference=${place.photos[0].photo_reference}&maxwidth=400&api_key=${apiKey}`
+                  : null);
+              
+              // Parse price from price_level or other price fields
+              let price = null;
+              let priceText = null;
+              
+              if (place.price_level !== undefined && place.price_level !== null) {
+                const priceLevels: Record<number, number> = {
+                  0: 0,        // Free
+                  1: 100000,   // Inexpensive: ~100k VND
+                  2: 500000,   // Moderate: ~500k VND
+                  3: 1500000,  // Expensive: ~1.5M VND
+                  4: 3000000,  // Very expensive: ~3M VND
+                };
+                price = priceLevels[place.price_level] || null;
+                priceText = ["Miễn phí", "Rẻ", "Trung bình", "Đắt", "Rất đắt"][place.price_level] || null;
+                console.log(`[Goong API] 💰 Price level: ${place.price_level} = ${priceText} (${price} VND)`);
+              } else if (place.price) {
+                // If there's a direct price field
+                price = typeof place.price === 'number' ? place.price : parseFloat(place.price) || null;
+                console.log(`[Goong API] 💰 Direct price: ${price} VND`);
+              }
+              
+              // Build comprehensive description from multiple sources
+              let description = "";
+              
+              // Priority 1: Editorial summary (best description)
+              if (place.editorial_summary?.overview) {
+                description = place.editorial_summary.overview;
+                console.log(`[Goong API] 📝 Using editorial_summary.overview`);
+              } 
+              // Priority 2: Description field
+              else if (place.description) {
+                description = place.description;
+                console.log(`[Goong API] 📝 Using description field`);
+              }
+              // Priority 3: Reviews text (first review)
+              else if (place.reviews && Array.isArray(place.reviews) && place.reviews.length > 0) {
+                description = place.reviews[0].text || "";
+                console.log(`[Goong API] 📝 Using first review text`);
+              }
+              // Priority 4: Build from name and address
+              else if (place.name) {
+                const address = place.formatted_address || place.vicinity || place.address || "";
+                description = address ? `${place.name} - ${address}` : place.name;
+                console.log(`[Goong API] 📝 Built description from name + address`);
+              }
+              // Fallback: Use prediction description
+              else {
+                description = prediction.description || "";
+                console.log(`[Goong API] 📝 Using prediction description`);
+              }
+              
+              console.log(`[Goong API] 📝 Final description length: ${description.length} chars`);
+              
+              return {
+                title: place.name || prediction.description,
+                name: place.name || prediction.description,
+                address: place.formatted_address || place.vicinity || place.address || prediction.description,
+                rating: place.rating,
+                reviews: place.user_ratings_total || place.reviews || 0,
+                photos: photoUrls, // All photos with URLs
+                photo_references: photos.map((p: any) => p.photo_reference).filter(Boolean),
+                thumbnail: thumbnail,
+                image: primaryImage,
+                website: place.website || place.url,
+                phone: place.formatted_phone_number || place.international_phone_number || place.phone,
+                hours: place.opening_hours || place.current_opening_hours,
+                opening_hours_text: place.opening_hours?.weekday_text || place.current_opening_hours?.weekday_text,
+                description: description,
+                editorial_summary: place.editorial_summary,
+                gps_coordinates: place.geometry?.location ? {
+                  latitude: place.geometry.location.lat,
+                  longitude: place.geometry.location.lng,
+                } : null,
+                geometry: place.geometry,
+                type: place.types?.[0] || "establishment",
+                types: place.types || [],
+                price: price,
+                price_level: place.price_level,
+                price_text: place.price_level !== undefined 
+                  ? ["Miễn phí", "Rẻ", "Trung bình", "Đắt", "Rất đắt"][place.price_level] || null
+                  : null,
+                place_id: prediction.place_id,
+                business_status: place.business_status,
+                permanently_closed: place.permanently_closed,
+                metadata: {
+                  ...place,
+                  all_photos: photoUrls,
+                },
+              };
+            }
+          }
+        } catch (error: any) {
+          console.error(`[Goong API] Error fetching details for ${prediction.place_id}:`, error.message);
+        }
+        
+        // Fallback to prediction data if detail fetch fails
+        const compound = prediction.compound || {};
+        const address = prediction.description || 
+          (compound.province ? `${compound.commune || ''} ${compound.district || ''} ${compound.province}`.trim() : '') ||
+          "Unknown";
+        
+        return {
+          title: prediction.structured_formatting?.main_text || prediction.description || "Unknown",
+          name: prediction.structured_formatting?.main_text || prediction.description || "Unknown",
+          address: address,
+          description: prediction.description,
+          compound: compound,
+          types: prediction.types || [],
+          place_id: placeId,
+        };
+      })
+    );
+    
+    return results.filter((r: any) => r !== null);
+  }
+  
   return [];
 }
+
+// Test function to verify Goong API is working and get full data (images, price, description)
+export const testGoongAPI = action({
+  args: {
+    query: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const GOONG_API_KEY = process.env.GOONG_API_KEY;
+    const testQuery = args.query || "hotels in Đà Nẵng";
+    
+    if (!GOONG_API_KEY) {
+      return {
+        error: "GOONG_API_KEY not found in environment variables",
+        success: false,
+      };
+    }
+    
+    try {
+      console.log(`\n[Test Goong API] ==========================================`);
+      console.log(`[Test Goong API] Testing with query: "${testQuery}"`);
+      console.log(`[Test Goong API] API Key (first 10 chars): ${GOONG_API_KEY.substring(0, 10)}...`);
+      console.log(`[Test Goong API] ==========================================\n`);
+      
+      // Test Place Autocomplete
+      const searchUrl = `https://rsapi.goong.io/Place/Autocomplete?input=${encodeURIComponent(testQuery)}&api_key=${GOONG_API_KEY}`;
+      console.log(`[Test Goong API] 🔍 Search URL: ${searchUrl.replace(GOONG_API_KEY, "***")}`);
+      
+      const searchResponse = await fetch(searchUrl, {
+        headers: {
+          "Accept": "application/json",
+          "User-Agent": "TravelTourApp/1.0",
+        },
+      });
+      
+      const searchData = await searchResponse.json();
+      
+      console.log(`[Test Goong API] 📊 Search Response Status: ${searchResponse.status}`);
+      
+      if (!searchResponse.ok || searchData.error_message || searchData.error) {
+        return {
+          error: searchData.error_message || searchData.error || `HTTP ${searchResponse.status}`,
+          success: false,
+          response: searchData,
+        };
+      }
+      
+      // Filter to get establishments (hotels, restaurants, attractions)
+      const predictions = searchData.predictions || [];
+      const establishmentTypes = [
+        'lodging', 'hotel', 'restaurant', 'food', 'cafe', 'bar', 
+        'tourist_attraction', 'point_of_interest', 'establishment',
+        'amusement_park', 'museum', 'park', 'beach', 'temple', 'church'
+      ];
+      
+      const establishments = predictions.filter((p: any) => 
+        p.types && p.types.some((t: string) => establishmentTypes.includes(t))
+      );
+      
+      console.log(`[Test Goong API] 📊 Found ${establishments.length} establishments from ${predictions.length} total predictions`);
+      
+      if (establishments.length === 0) {
+        return {
+          success: false,
+          error: "No establishments found. Only administrative areas found.",
+          searchResponse: searchData,
+          predictions: predictions,
+          message: "Try searching for 'hotels in [city]' or 'attractions in [city]'",
+        };
+      }
+      
+      // Test with first 3 establishments to get full data
+      const testResults = [];
+      
+      for (let i = 0; i < Math.min(3, establishments.length); i++) {
+        const prediction = establishments[i];
+        const placeId = prediction.place_id;
+        
+        console.log(`\n[Test Goong API] 🔍 Testing establishment ${i + 1}/${Math.min(3, establishments.length)}`);
+        console.log(`[Test Goong API] 📍 Name: ${prediction.description}`);
+        console.log(`[Test Goong API] 🆔 Place ID: ${placeId}`);
+        console.log(`[Test Goong API] 🏷️ Types: ${prediction.types?.join(', ') || 'N/A'}`);
+        
+        if (placeId) {
+          const detailUrl = `https://rsapi.goong.io/Place/Detail?place_id=${placeId}&api_key=${GOONG_API_KEY}`;
+          
+          const detailResponse = await fetch(detailUrl, {
+            headers: {
+              "Accept": "application/json",
+              "User-Agent": "TravelTourApp/1.0",
+            },
+          });
+          
+          const detailData = await detailResponse.json();
+          
+          if (detailResponse.ok && !detailData.error_message && !detailData.error) {
+            const place = detailData.result || detailData.data || detailData;
+            
+            // Parse photos
+            const photos = place.photos || [];
+            const photoUrls = photos.map((photo: any) => {
+              const photoRef = photo.photo_reference || photo.reference || photo.photoReference;
+              if (photoRef) {
+                return {
+                  url: `https://rsapi.goong.io/Place/Photo?photo_reference=${photoRef}&maxwidth=1920&api_key=${GOONG_API_KEY}`,
+                  thumbnail: `https://rsapi.goong.io/Place/Photo?photo_reference=${photoRef}&maxwidth=400&api_key=${GOONG_API_KEY}`,
+                  reference: photoRef,
+                  width: photo.width,
+                  height: photo.height,
+                };
+              }
+              return null;
+            }).filter(Boolean);
+            
+            // Parse price
+            let price = null;
+            let priceText = null;
+            if (place.price_level !== undefined && place.price_level !== null) {
+              const priceLevels: Record<number, number> = {
+                0: 0,
+                1: 100000,
+                2: 500000,
+                3: 1500000,
+                4: 3000000,
+              };
+              price = priceLevels[place.price_level] || null;
+              priceText = ["Miễn phí", "Rẻ", "Trung bình", "Đắt", "Rất đắt"][place.price_level] || null;
+            }
+            
+            // Parse description
+            let description = "";
+            if (place.editorial_summary?.overview) {
+              description = place.editorial_summary.overview;
+            } else if (place.description) {
+              description = place.description;
+            } else if (place.reviews && Array.isArray(place.reviews) && place.reviews.length > 0) {
+              description = place.reviews[0].text || "";
+            } else if (place.name) {
+              description = `${place.name}${place.formatted_address ? ` - ${place.formatted_address}` : ""}`;
+            }
+            
+            const result = {
+              name: place.name || prediction.description,
+              address: place.formatted_address || place.vicinity || place.address || prediction.description,
+              rating: place.rating,
+              reviews: place.user_ratings_total || place.reviews || 0,
+              photos: {
+                count: photoUrls.length,
+                urls: photoUrls,
+                primaryImage: photoUrls.length > 0 ? photoUrls[0].url : null,
+                thumbnail: photoUrls.length > 0 ? photoUrls[0].thumbnail : null,
+              },
+              price: {
+                level: place.price_level,
+                text: priceText,
+                value: price,
+                currency: "VND",
+              },
+              description: {
+                text: description,
+                length: description.length,
+                source: place.editorial_summary ? "editorial_summary" : 
+                       place.description ? "description" : 
+                       place.reviews ? "reviews" : "name+address",
+              },
+              phone: place.formatted_phone_number || place.international_phone_number || place.phone,
+              website: place.website || place.url,
+              hours: place.opening_hours || place.current_opening_hours,
+              coordinates: place.geometry?.location ? {
+                lat: place.geometry.location.lat,
+                lng: place.geometry.location.lng,
+              } : null,
+              types: place.types || prediction.types || [],
+              place_id: placeId,
+              fullData: place, // Include full response for debugging
+            };
+            
+            console.log(`[Test Goong API] ✅ Successfully parsed data:`);
+            console.log(`  - Photos: ${result.photos.count}`);
+            console.log(`  - Price: ${result.price.text || 'N/A'} (${result.price.value || 'N/A'} VND)`);
+            console.log(`  - Rating: ${result.rating || 'N/A'}`);
+            console.log(`  - Reviews: ${result.reviews || 0}`);
+            console.log(`  - Description: ${result.description.length} chars from ${result.description.source}`);
+            
+            testResults.push(result);
+          } else {
+            console.log(`[Test Goong API] ⚠️ Detail API error: ${detailData.error_message || detailData.error || detailResponse.status}`);
+            testResults.push({
+              name: prediction.description,
+              place_id: placeId,
+              error: detailData.error_message || detailData.error || `HTTP ${detailResponse.status}`,
+            });
+          }
+        }
+      }
+      
+      return {
+        success: true,
+        query: testQuery,
+        establishmentsFound: establishments.length,
+        totalPredictions: predictions.length,
+        results: testResults,
+        summary: {
+          withPhotos: testResults.filter(r => r.photos && r.photos.count > 0).length,
+          withPrice: testResults.filter(r => r.price && r.price.value !== null).length,
+          withDescription: testResults.filter(r => r.description && r.description.length > 0).length,
+          withRating: testResults.filter(r => r.rating !== undefined && r.rating !== null).length,
+        },
+      };
+    } catch (error: any) {
+      console.error(`[Test Goong API] ❌ Error:`, error);
+      return {
+        error: error.message || error.toString(),
+        success: false,
+        stack: error.stack,
+      };
+    }
+  },
+});
 
 // Upgrade Google hosted image URL to get higher quality
 function upgradeGoogleHostedImageUrl(url: string): string {
@@ -1179,20 +2126,20 @@ export const getDestinationImage = action({
   handler: async (ctx, args) => {
     const location = args.location;
     console.log(`[getDestinationImage] Getting image for: ${location}`);
-    const SERPAPI_KEY = process.env.SERPAPI_KEY;
-    if (SERPAPI_KEY) {
+    const GOONG_API_KEY = process.env.GOONG_API_KEY;
+    if (GOONG_API_KEY) {
       // Try Maps thumbnail first (cheap: 1 call)
-      const places = await serpApiMapsSearch(`${location} Vietnam`, SERPAPI_KEY);
+      const places = await goongMapsSearch(`${location} Vietnam`, GOONG_API_KEY);
       const thumb = places?.[0]?.thumbnail;
       if (thumb && typeof thumb === "string" && thumb.startsWith("http")) {
         return { image: upgradeGoogleHostedImageUrl(thumb) };
       }
 
-      // Fallback to Google Images (still SerpAPI)
-      const img = await getSerpApiImage(location, "Vietnam", SERPAPI_KEY);
+      // Fallback to Goong Images
+      const img = await getGoongImage(location, "Vietnam", GOONG_API_KEY);
       if (img) return { image: upgradeGoogleHostedImageUrl(img) };
       } else {
-      console.log(`[getDestinationImage] ⚠️ SERPAPI_KEY missing, using fallback`);
+      console.log(`[getDestinationImage] ⚠️ GOONG_API_KEY missing, using fallback`);
     }
     
     // Fallback to curated Unsplash images (high quality)
@@ -1474,13 +2421,52 @@ export const getMockHotels = action({
       },
     ];
 
-    const filteredHotels = mockHotels.filter(hotel => 
-      hotel.location.toLowerCase().includes(args.city.toLowerCase())
-    );
+    // Normalize city name for flexible matching
+    const normalizeCity = (city: string): string => {
+      const cityLower = city.toLowerCase();
+      // Map common variations to standard city names
+      if (cityLower.includes('đà nẵng') || cityLower.includes('da nang') || cityLower.includes('danang') || cityLower.includes('dad')) {
+        return 'đà nẵng';
+      }
+      if (cityLower.includes('phú quốc') || cityLower.includes('phu quoc') || cityLower.includes('pqc')) {
+        return 'phú quốc';
+      }
+      if (cityLower.includes('hạ long') || cityLower.includes('ha long') || cityLower.includes('halong') || cityLower.includes('vdo')) {
+        return 'hạ long';
+      }
+      if (cityLower.includes('hội an') || cityLower.includes('hoi an') || cityLower.includes('hoian')) {
+        return 'hội an';
+      }
+      if (cityLower.includes('nha trang') || cityLower.includes('nhatrang') || cityLower.includes('cxr')) {
+        return 'nha trang';
+      }
+      if (cityLower.includes('sapa') || cityLower.includes('sa pa')) {
+        return 'sapa';
+      }
+      return cityLower;
+    };
+
+    const normalizedCity = normalizeCity(args.city);
+    console.log(`[getMockHotels] 🔍 Filtering hotels for city: "${args.city}" -> normalized: "${normalizedCity}"`);
+    
+    const filteredHotels = mockHotels.filter(hotel => {
+      const hotelLocation = hotel.location.toLowerCase();
+      const cityMatch = hotelLocation.includes(normalizedCity) || normalizedCity.includes(hotelLocation);
+      console.log(`[getMockHotels]   Checking hotel "${hotel.name}" (location: "${hotel.location}"): ${cityMatch ? '✅ MATCH' : '❌ NO MATCH'}`);
+      return cityMatch;
+    });
+    
+    console.log(`[getMockHotels] 📊 Filtered ${filteredHotels.length} hotels from ${mockHotels.length} total`);
+    
+    // If no hotels found, use all hotels as fallback
+    const hotelsToProcess = filteredHotels.length > 0 ? filteredHotels : mockHotels;
+    if (filteredHotels.length === 0) {
+      console.log(`[getMockHotels] ⚠️ No hotels found for "${args.city}", using all ${mockHotels.length} hotels as fallback`);
+    }
     
     // Try to get Wikipedia images for each hotel
     if (WIKIPEDIA_ACCESS_TOKEN) {
-      const hotelsWithImages = await Promise.all(filteredHotels.map(async (hotel) => {
+      const hotelsWithImages = await Promise.all(hotelsToProcess.map(async (hotel) => {
         try {
           // Try to get Wikipedia image
           const cityNameMap: Record<string, string> = {
@@ -1523,7 +2509,7 @@ export const getMockHotels = action({
     }
     
     // Fallback without Wikipedia
-    return filteredHotels.map(hotel => ({
+    return hotelsToProcess.map(hotel => ({
       ...hotel,
       image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800&q=80&auto=format&fit=crop"
     }));
@@ -1749,9 +2735,9 @@ export const unifiedSearch = action({
     }
 
     if (cacheResult.cached && cacheResult.results && !hasFlightParams) {
-      const SERPAPI_KEY = process.env.SERPAPI_KEY;
+      const GOONG_API_KEY = process.env.GOONG_API_KEY;
 
-      // Invalidate cache if it contains obvious mock/fallback images (so we can refresh with SerpAPI)
+      // Invalidate cache if it contains obvious mock/fallback images (so we can refresh with Goong API)
       const hasMockImages = cacheResult.results.some((item: any) => 
         item.image && typeof item.image === "string" && item.image.includes("example.com")
       );
@@ -1767,9 +2753,9 @@ export const unifiedSearch = action({
         (item: any) => item.reviews === undefined || item.reviews === null
       );
       
-      if (hasMockImages || (SERPAPI_KEY && (hasFallbackUnsplash || missingReviewsEverywhere))) {
+      if (hasMockImages || (GOONG_API_KEY && (hasFallbackUnsplash || missingReviewsEverywhere))) {
         console.log(
-          "[unifiedSearch] Cache hit but looks stale (fallback images / no reviews). Fetching fresh SerpAPI results."
+          "[unifiedSearch] Cache hit but looks stale (fallback images / no reviews). Fetching fresh Goong API results."
         );
         // Don't use cache, continue to fetch fresh data
       } else {
@@ -1799,9 +2785,9 @@ export const unifiedSearch = action({
 
       // Step 2: Cache miss - HYBRID
       // - Hotels/Flights: Amadeus (for pricing)
-      // - Attractions/Restaurants + images/ratings: SerpAPI (if configured)
+      // - Attractions/Restaurants + images/ratings: Goong API (if configured)
       const allResults: any[] = [];
-      const SERPAPI_KEY = process.env.SERPAPI_KEY;
+      const GOONG_API_KEY = process.env.GOONG_API_KEY;
       
       // If flight-only search, skip hotels/attractions/restaurants
       const isFlightOnlySearch = hasFlightParams && !searchQuery && (!filters.interests || filters.interests.length === 0);
@@ -1818,22 +2804,45 @@ export const unifiedSearch = action({
       };
 
       const pickImage = async (title: string, location: string, place: any) => {
+        // Try to get image from place data first
+        if (place?.image && typeof place.image === "string" && place.image.startsWith("http")) {
+          return upgradeGoogleHostedImageUrl(place.image);
+        }
+        
+        if (place?.thumbnail && typeof place.thumbnail === "string" && place.thumbnail.startsWith("http")) {
+          return upgradeGoogleHostedImageUrl(place.thumbnail);
+        }
+        
+        // Try photos array
         const photo = place?.photos?.[0];
-        const img =
-          photo?.image ||
-          (typeof photo === "string" ? photo : null) ||
-          place?.thumbnail ||
-          null;
-        if (img && typeof img === "string" && img.startsWith("http")) return upgradeGoogleHostedImageUrl(img);
-        if (SERPAPI_KEY) {
-          const fallback = await getSerpApiImage(title, location, SERPAPI_KEY);
+        if (photo) {
+          if (typeof photo === "string" && photo.startsWith("http")) {
+            return upgradeGoogleHostedImageUrl(photo);
+          }
+          if (typeof photo === "object") {
+            const img = photo?.url || photo?.image;
+            if (img && typeof img === "string" && img.startsWith("http")) {
+              return upgradeGoogleHostedImageUrl(img);
+            }
+            // Try photo_reference
+            if (photo.photo_reference && GOONG_API_KEY) {
+              return `https://rsapi.goong.io/Place/Photo?photo_reference=${photo.photo_reference}&maxwidth=1920&api_key=${GOONG_API_KEY}`;
+            }
+          }
+        }
+        
+        // Fallback to Goong API search
+        if (GOONG_API_KEY) {
+          const fallback = await getGoongImage(title, location, GOONG_API_KEY);
           if (fallback) return upgradeGoogleHostedImageUrl(fallback);
         }
+        
+        // Final fallback to Unsplash
         const placeHash = title.split("").reduce((acc: number, c: string) => acc + c.charCodeAt(0), 0);
         return `https://source.unsplash.com/1920x1080/?vietnam-travel&sig=${placeHash}`;
       };
 
-      // Helper function to parse price from SerpAPI price_text
+      // Helper function to parse price from Goong API price_text
       const parsePrice = (priceText: string | undefined): number => {
         if (!priceText || typeof priceText !== 'string') return 0;
         
@@ -1866,12 +2875,77 @@ export const unifiedSearch = action({
         const address = place?.address || place?.location || searchQuery;
         const rating = typeof place?.rating === "number" ? place.rating : Number(place?.rating) || 0;
         const reviews = typeof place?.reviews === "number" ? place.reviews : Number(place?.reviews) || undefined;
-        const image = await pickImage(title, searchQuery, place);
         
-        // Parse price from SerpAPI
-        let price = parsePrice(place?.price || place?.price_text);
+        // Get image - prioritize Goong API photos
+        let image = place?.image || place?.thumbnail;
         
-        // If no price from SerpAPI, estimate based on type and location
+        // Check if place has photos array from Goong API
+        if (!image && place?.photos && Array.isArray(place.photos) && place.photos.length > 0) {
+          const firstPhoto = place.photos[0];
+          
+          // If photo is an object with url
+          if (typeof firstPhoto === 'object' && firstPhoto.url) {
+            image = firstPhoto.url;
+            console.log(`[mapPlace] ✅ Using photo URL from Goong API: ${image.substring(0, 80)}...`);
+          } 
+          // If photo is an object with photo_reference
+          else if (typeof firstPhoto === 'object' && firstPhoto.photo_reference && GOONG_API_KEY) {
+            image = `https://rsapi.goong.io/Place/Photo?photo_reference=${firstPhoto.photo_reference}&maxwidth=1920&api_key=${GOONG_API_KEY}`;
+            console.log(`[mapPlace] ✅ Generated photo URL from photo_reference`);
+          }
+          // If photo is a string URL
+          else if (typeof firstPhoto === 'string' && firstPhoto.startsWith('http')) {
+            image = firstPhoto;
+            console.log(`[mapPlace] ✅ Using photo string URL`);
+          }
+        }
+        
+        // Also check photo_references array
+        if (!image && place?.photo_references && Array.isArray(place.photo_references) && place.photo_references.length > 0 && GOONG_API_KEY) {
+          const photoRef = place.photo_references[0];
+          image = `https://rsapi.goong.io/Place/Photo?photo_reference=${photoRef}&maxwidth=1920&api_key=${GOONG_API_KEY}`;
+          console.log(`[mapPlace] ✅ Generated photo URL from photo_references array`);
+        }
+        
+        // Fallback to pickImage if still no image
+        if (!image || !image.startsWith("http")) {
+          console.log(`[mapPlace] ⚠️ No image from Goong API, using pickImage fallback`);
+          image = await pickImage(title, searchQuery, place);
+        } else {
+          console.log(`[mapPlace] ✅ Using Goong API image: ${image.substring(0, 100)}...`);
+        }
+        
+        // Parse price from Goong API - check price_level first
+        let price = 0;
+        let priceFromGoong = false;
+        
+        if (place?.price_level !== undefined && place.price_level !== null) {
+          // price_level: 0 = free, 1 = inexpensive, 2 = moderate, 3 = expensive, 4 = very expensive
+          const priceLevels: Record<number, number> = {
+            0: 0,        // Free
+            1: 100000,   // Inexpensive: ~100k VND
+            2: 500000,   // Moderate: ~500k VND
+            3: 1500000,  // Expensive: ~1.5M VND
+            4: 3000000,  // Very expensive: ~3M VND
+          };
+          price = priceLevels[place.price_level] || 0;
+          priceFromGoong = true;
+          console.log(`[mapPlace] 💰 Using Goong API price_level ${place.price_level} = ${price} VND`);
+        } else if (place?.price !== undefined && place.price !== null) {
+          // If price is a number, use it directly
+          price = typeof place.price === 'number' ? place.price : parsePrice(String(place.price));
+          priceFromGoong = true;
+          console.log(`[mapPlace] 💰 Using Goong API direct price = ${price} VND`);
+        } else if (place?.price_text) {
+          // Try to parse from price_text
+          price = parsePrice(place.price_text);
+          if (price > 0) {
+            priceFromGoong = true;
+            console.log(`[mapPlace] 💰 Parsed price from price_text = ${price} VND`);
+          }
+        }
+        
+        // If no price from Goong API, estimate based on type and location
         if (price === 0) {
           const locationText = `${address} ${searchQuery}`.toLowerCase();
           
@@ -1926,33 +3000,110 @@ export const unifiedSearch = action({
               ? []
               : []; // attractions: keep empty, filters can rely on type/category
 
+        // Get comprehensive description from Goong API
+        let description = "";
+        let descriptionFromGoong = false;
+        
+        // Priority 1: Editorial summary (best description from Goong)
+        if (place?.editorial_summary?.overview) {
+          description = place.editorial_summary.overview;
+          descriptionFromGoong = true;
+          console.log(`[mapPlace] 📝 Using Goong API editorial_summary.overview (${description.length} chars)`);
+        } 
+        // Priority 2: Description field
+        else if (place?.description && typeof place.description === 'string' && place.description.length > 10) {
+          description = place.description;
+          descriptionFromGoong = true;
+          console.log(`[mapPlace] 📝 Using Goong API description field (${description.length} chars)`);
+        }
+        // Priority 3: Reviews text (first review)
+        else if (place?.reviews && Array.isArray(place.reviews) && place.reviews.length > 0 && place.reviews[0].text) {
+          description = place.reviews[0].text;
+          descriptionFromGoong = true;
+          console.log(`[mapPlace] 📝 Using Goong API first review text (${description.length} chars)`);
+        }
+        // Priority 4: Build from name and address
+        else if (title && address) {
+          description = `${title}${address ? ` tại ${address}` : ""}`;
+          console.log(`[mapPlace] 📝 Built description from name + address`);
+        }
+        // Fallback: Empty
+        else {
+          description = "";
+          console.log(`[mapPlace] ⚠️ No description available`);
+        }
+        
+        // Get all photos from Goong API
+        const allPhotos = place?.photos || [];
+        const photoUrls = Array.isArray(allPhotos) ? allPhotos.map((photo: any) => {
+          if (typeof photo === 'object') {
+            // If photo has url
+            if (photo.url) {
+              return photo.url;
+            }
+            // If photo has photo_reference
+            if (photo.photo_reference && GOONG_API_KEY) {
+              return `https://rsapi.goong.io/Place/Photo?photo_reference=${photo.photo_reference}&maxwidth=1920&api_key=${GOONG_API_KEY}`;
+            }
+            return null;
+          }
+          // If photo is a string URL
+          return typeof photo === 'string' && photo.startsWith('http') ? photo : null;
+        }).filter(Boolean) : [];
+        
+        // Also check photo_references array
+        if (photoUrls.length === 0 && place?.photo_references && Array.isArray(place.photo_references) && GOONG_API_KEY) {
+          photoUrls.push(...place.photo_references.map((ref: string) => 
+            `https://rsapi.goong.io/Place/Photo?photo_reference=${ref}&maxwidth=1920&api_key=${GOONG_API_KEY}`
+          ));
+        }
+        
+        console.log(`[mapPlace] 📸 Found ${photoUrls.length} photos from Goong API`);
+        console.log(`[mapPlace] ✅ Final data: image=${!!image}, price=${price} VND (from Goong: ${priceFromGoong}), description=${description.length} chars (from Goong: ${descriptionFromGoong})`);
+        
         return {
           id: place?.place_id || place?.cid || makeId(type, title, address),
           name: title,
           type,
           location: address,
-          price: price, // Use parsed price
+          price: price, // Use parsed/estimated price
+          currency: "VND", // Always VND
           rating,
           reviews,
-          image,
-          description: place?.description || "",
+          image, // Primary image (from Goong API if available)
+          photos: photoUrls, // All photos from Goong API
+          description: description, // Full description from Goong API
           category: type,
           tags,
           metadata: {
             place_id: place?.place_id,
             cid: place?.cid,
-            gps_coordinates: place?.gps_coordinates,
+            gps_coordinates: place?.gps_coordinates || place?.geometry?.location,
             website: place?.website,
-            phone: place?.phone,
-            hours: place?.hours,
-            type: place?.type,
-            price_text: place?.price,
+            phone: place?.phone || place?.formatted_phone_number || place?.international_phone_number,
+            hours: place?.hours || place?.opening_hours,
+            opening_hours_text: place?.opening_hours_text || place?.opening_hours?.weekday_text,
+            type: place?.type || place?.types?.[0],
+            types: place?.types || [],
+            price_text: place?.price_text || (place?.price_level !== undefined 
+              ? ["Miễn phí", "Rẻ", "Trung bình", "Đắt", "Rất đắt"][place.price_level] 
+              : null),
+            price_level: place?.price_level,
             price: price, // Parsed price in VND
+            price_from_goong: priceFromGoong, // Flag to know if price is from Goong
+            description_from_goong: descriptionFromGoong, // Flag to know if description is from Goong
+            image_from_goong: !!image && image.includes('rsapi.goong.io'), // Flag to know if image is from Goong
+            editorial_summary: place?.editorial_summary,
+            business_status: place?.business_status,
+            permanently_closed: place?.permanently_closed,
+            plus_code: place?.plus_code,
+            // Include all Goong API data
+            ...place,
           },
         };
       };
 
-      // Hotels: Hybrid approach - SerpAPI (images/ratings) + Amadeus (prices)
+      // Hotels: Hybrid approach - Goong API (images/ratings) + Amadeus (prices)
       // Skip if flight-only search
       let amadeusHotels: any[] = [];
       if (!isFlightOnlySearch && searchQuery) {
@@ -1969,27 +3120,27 @@ export const unifiedSearch = action({
         console.log("[unifiedSearch] ✈️ Skipping hotels search (flight-only mode)");
       }
 
-      // Step 2: Get hotels from SerpAPI for images/ratings (enrichment)
-      let serpHotels: any[] = [];
-      if (!isFlightOnlySearch && SERPAPI_KEY && searchQuery) {
+      // Step 2: Get hotels from Goong API for images/ratings (enrichment)
+      let goongHotels: any[] = [];
+      if (!isFlightOnlySearch && GOONG_API_KEY && searchQuery) {
         try {
-          const serpHotelPlaces = await serpApiMapsSearch(`hotels in ${searchQuery}`, SERPAPI_KEY);
-          serpHotels = serpHotelPlaces.slice(0, limit * 2); // Get more to match with Amadeus
-          console.log(`[unifiedSearch] ✅ SerpAPI found ${serpHotels.length} hotels`);
+          const goongHotelPlaces = await goongMapsSearch(`hotels in ${searchQuery}`, GOONG_API_KEY);
+          goongHotels = goongHotelPlaces.slice(0, limit * 2); // Get more to match with Amadeus
+          console.log(`[unifiedSearch] ✅ Goong API found ${goongHotels.length} hotels`);
         } catch (error: any) {
-          console.log("[unifiedSearch] ⚠️ SerpAPI hotels error:", error?.message || error);
+          console.log("[unifiedSearch] ⚠️ Goong API hotels error:", error?.message || error);
         }
       }
 
-      // Step 3: Create a map of SerpAPI hotels by name for quick lookup
-      const serpMap = new Map<string, any>();
-      for (const serpPlace of serpHotels) {
-        const title = serpPlace?.title || serpPlace?.name || "";
+      // Step 3: Create a map of Goong API hotels by name for quick lookup
+      const goongMap = new Map<string, any>();
+      for (const goongPlace of goongHotels) {
+        const title = goongPlace?.title || goongPlace?.name || "";
         const key = title.toLowerCase().trim();
-        if (key) serpMap.set(key, serpPlace);
+        if (key) goongMap.set(key, goongPlace);
       }
 
-      // Step 4: Process Amadeus hotels and enrich with SerpAPI data
+      // Step 4: Process Amadeus hotels and enrich with Goong API data
       const processedHotelNames = new Set<string>();
       for (const amadeusHotel of (amadeusHotels || []).slice(0, limit)) {
         const hotelName = (amadeusHotel.name || "Hotel").trim();
@@ -1997,27 +3148,27 @@ export const unifiedSearch = action({
         const hotelLocation = amadeusHotel.location || searchQuery;
         const hotelId = String(amadeusHotel.id);
 
-        // Try to find matching SerpAPI hotel for image/rating
-        let serpPlace: any = null;
-        let serpDetails: any = null;
-        for (const [key, value] of serpMap.entries()) {
+        // Try to find matching Goong API hotel for image/rating
+        let goongPlace: any = null;
+        let goongDetails: any = null;
+        for (const [key, value] of goongMap.entries()) {
           if (key.includes(hotelNameLower) || hotelNameLower.includes(key) || 
               hotelNameLower.split(/\s+/).some(word => key.includes(word) && word.length > 3)) {
-            serpPlace = value;
+            goongPlace = value;
             break;
           }
         }
 
         let hotelImage: string = amadeusHotel.image;
-        if (serpPlace) {
-          // Get detailed info from SerpAPI
-          const serpTitle = serpPlace?.title || serpPlace?.name || hotelName;
-          serpDetails = await getSerpApiPlaceDetails(serpTitle, hotelLocation, SERPAPI_KEY);
-          hotelImage = await pickImage(serpTitle, hotelLocation, serpDetails || serpPlace);
-        } else if (SERPAPI_KEY && (!hotelImage || !hotelImage.startsWith?.("http") || hotelImage.includes("example.com"))) {
+        if (goongPlace) {
+          // Get detailed info from Goong API
+          const goongTitle = goongPlace?.title || goongPlace?.name || hotelName;
+          goongDetails = await getGoongPlaceDetails(goongTitle, hotelLocation, GOONG_API_KEY);
+          hotelImage = await pickImage(goongTitle, hotelLocation, goongDetails || goongPlace);
+        } else if (GOONG_API_KEY && (!hotelImage || !hotelImage.startsWith?.("http") || hotelImage.includes("example.com"))) {
           // Fallback: try to get details directly
-          serpDetails = await getSerpApiPlaceDetails(hotelName, hotelLocation, SERPAPI_KEY);
-          hotelImage = await pickImage(hotelName, hotelLocation, serpDetails || {});
+          goongDetails = await getGoongPlaceDetails(hotelName, hotelLocation, GOONG_API_KEY);
+          hotelImage = await pickImage(hotelName, hotelLocation, goongDetails || {});
         }
 
         if (!hotelImage || typeof hotelImage !== "string" || !hotelImage.startsWith("http")) {
@@ -2026,18 +3177,18 @@ export const unifiedSearch = action({
 
         let hotelPrice = Number(amadeusHotel.price || 0);
         
-        // If Amadeus doesn't have price, try to get from SerpAPI or estimate
+        // If Amadeus doesn't have price, try to get from Goong API or estimate
         if (hotelPrice === 0) {
-          const serpPrice = parsePrice(serpDetails?.price || serpDetails?.price_text || serpPlace?.price || serpPlace?.price_text);
-          if (serpPrice > 0) {
-            hotelPrice = serpPrice;
-            console.log(`[unifiedSearch] 💰 Hotel "${hotelName}": SerpAPI price = ${hotelPrice} VND`);
+          const goongPrice = parsePrice(goongDetails?.price || goongDetails?.price_text || goongPlace?.price || goongPlace?.price_text);
+          if (goongPrice > 0) {
+            hotelPrice = goongPrice;
+            console.log(`[unifiedSearch] 💰 Hotel "${hotelName}": Goong API price = ${hotelPrice} VND`);
           }
         }
         
         // If still no price, estimate based on rating and city
         if (hotelPrice === 0) {
-          const rating = Number(serpDetails?.rating || serpPlace?.rating || amadeusHotel.rating || 0);
+          const rating = Number(goongDetails?.rating || goongPlace?.rating || amadeusHotel.rating || 0);
           const cityNameLower = hotelLocation.toLowerCase();
           const searchQueryLower = searchQuery.toLowerCase();
           
@@ -2085,27 +3236,27 @@ export const unifiedSearch = action({
           location: amadeusHotel.address || amadeusHotel.location || hotelLocation,
           price: hotelPrice,
           currency: "VND",
-          rating: Number(serpDetails?.rating || serpPlace?.rating || amadeusHotel.rating || 0),
-          reviews: typeof serpDetails?.reviews === "number" ? serpDetails.reviews : 
-                   typeof serpPlace?.reviews === "number" ? serpPlace.reviews : undefined,
+          rating: Number(goongDetails?.rating || goongPlace?.rating || amadeusHotel.rating || 0),
+          reviews: typeof goongDetails?.reviews === "number" ? goongDetails.reviews : 
+                   typeof goongPlace?.reviews === "number" ? goongPlace.reviews : undefined,
           image: hotelImage,
-          description: serpDetails?.description || serpPlace?.description || amadeusHotel.description || "",
+          description: goongDetails?.description || goongPlace?.description || amadeusHotel.description || "",
           category: "hotel",
           tags: amadeusHotel.tags || [],
-          metadata: serpDetails ? { ...serpDetails, amadeus: amadeusHotel } : 
-                   serpPlace ? { ...serpPlace, amadeus: amadeusHotel } : amadeusHotel.metadata,
+          metadata: goongDetails ? { ...goongDetails, amadeus: amadeusHotel } : 
+                   goongPlace ? { ...goongPlace, amadeus: amadeusHotel } : amadeusHotel.metadata,
         });
         processedHotelNames.add(hotelNameLower);
       }
 
-      // Step 5: Add remaining SerpAPI hotels that weren't in Amadeus (without price)
-      if (SERPAPI_KEY) {
-        for (const serpPlace of serpHotels.slice(0, limit)) {
-          const serpTitle = serpPlace?.title || serpPlace?.name || "";
-          const serpTitleLower = serpTitle.toLowerCase().trim();
-          if (processedHotelNames.has(serpTitleLower)) continue;
+      // Step 5: Add remaining Goong API hotels that weren't in Amadeus (without price)
+      if (GOONG_API_KEY) {
+        for (const goongPlace of goongHotels.slice(0, limit)) {
+          const goongTitle = goongPlace?.title || goongPlace?.name || "";
+          const goongTitleLower = goongTitle.toLowerCase().trim();
+          if (processedHotelNames.has(goongTitleLower)) continue;
 
-          const mappedHotel = await mapPlace(serpPlace, "hotel");
+          const mappedHotel = await mapPlace(goongPlace, "hotel");
           // mapPlace already estimates price, so use it
           allResults.push({
             ...mappedHotel,
@@ -2115,20 +3266,20 @@ export const unifiedSearch = action({
         }
       }
 
-      // Attractions/Restaurants (SerpAPI) - optional if key exists
+      // Attractions/Restaurants (Goong API) - optional if key exists
       // Skip if flight-only search
-      if (!isFlightOnlySearch && SERPAPI_KEY && searchQuery) {
+      if (!isFlightOnlySearch && GOONG_API_KEY && searchQuery) {
         const [attractionPlaces, restaurantPlaces] = await Promise.all([
-          serpApiMapsSearch(`tourist attractions in ${searchQuery}`, SERPAPI_KEY),
-          serpApiMapsSearch(`restaurants in ${searchQuery}`, SERPAPI_KEY),
+          goongMapsSearch(`tourist attractions in ${searchQuery}`, GOONG_API_KEY),
+          goongMapsSearch(`restaurants in ${searchQuery}`, GOONG_API_KEY),
         ]);
 
         for (const p of attractionPlaces.slice(0, limit)) allResults.push(await mapPlace(p, "attraction"));
         for (const p of restaurantPlaces.slice(0, limit)) allResults.push(await mapPlace(p, "restaurant"));
       } else if (isFlightOnlySearch) {
         console.log("[unifiedSearch] ✈️ Skipping attractions/restaurants search (flight-only mode)");
-      } else if (!SERPAPI_KEY) {
-        console.log("[unifiedSearch] ⚠️ SERPAPI_KEY missing - skipping attractions/restaurants enrichment");
+      } else if (!GOONG_API_KEY) {
+        console.log("[unifiedSearch] ⚠️ GOONG_API_KEY missing - skipping attractions/restaurants enrichment");
       }
             
       // Flights (Amadeus) - only when origin/destination/date provided
