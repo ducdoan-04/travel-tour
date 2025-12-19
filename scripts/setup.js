@@ -36,14 +36,82 @@ try {
 const convexPath = path.join(process.cwd(), 'convex');
 if (!fs.existsSync(path.join(convexPath, 'convex.json'))) {
   console.log('🔧 Initializing Convex...');
+  
+  // Backup existing Convex deployment config from .env.local
+  let savedConvexDeployment = null;
+  let savedConvexUrl = null;
+  
+  if (fs.existsSync(envPath)) {
+    const envContent = fs.readFileSync(envPath, 'utf8');
+    const convexDeploymentMatch = envContent.match(/^CONVEX_DEPLOYMENT=(.+)$/m);
+    const convexUrlMatch = envContent.match(/^EXPO_PUBLIC_CONVEX_URL=(.+)$/m);
+    
+    if (convexDeploymentMatch) {
+      savedConvexDeployment = convexDeploymentMatch[1].trim();
+      console.log(`📋 Found existing CONVEX_DEPLOYMENT: ${savedConvexDeployment}`);
+    }
+    if (convexUrlMatch) {
+      savedConvexUrl = convexUrlMatch[1].trim();
+      console.log(`📋 Found existing EXPO_PUBLIC_CONVEX_URL: ${savedConvexUrl}`);
+    }
+  }
+  
   try {
     execSync('npx convex dev --once', { stdio: 'inherit' });
     console.log('✅ Convex initialized!\n');
+    
+    // Restore saved Convex deployment config if it existed
+    if (savedConvexDeployment || savedConvexUrl) {
+      console.log('🔄 Restoring saved Convex deployment configuration...');
+      if (fs.existsSync(envPath)) {
+        let envContent = fs.readFileSync(envPath, 'utf8');
+        
+        // Restore CONVEX_DEPLOYMENT
+        if (savedConvexDeployment) {
+          envContent = envContent.replace(
+            /^CONVEX_DEPLOYMENT=.*$/m,
+            `CONVEX_DEPLOYMENT=${savedConvexDeployment}`
+          );
+        }
+        
+        // Restore EXPO_PUBLIC_CONVEX_URL
+        if (savedConvexUrl) {
+          envContent = envContent.replace(
+            /^EXPO_PUBLIC_CONVEX_URL=.*$/m,
+            `EXPO_PUBLIC_CONVEX_URL=${savedConvexUrl}`
+          );
+        }
+        
+        fs.writeFileSync(envPath, envContent, 'utf8');
+        console.log('✅ Convex deployment configuration restored!\n');
+        
+        // Lock deployment to prevent overwrite by other accounts
+        try {
+          const lockScriptPath = path.join(process.cwd(), 'scripts', 'lock-convex-deployment.js');
+          if (fs.existsSync(lockScriptPath)) {
+            execSync('node scripts/lock-convex-deployment.js lock', { stdio: 'inherit' });
+          }
+        } catch (lockError) {
+          console.log('⚠️  Failed to lock deployment (non-critical):', lockError.message);
+        }
+      }
+    }
   } catch (error) {
     console.log('⚠️  Convex initialization failed. Please run "npx convex dev" manually.\n');
   }
 } else {
   console.log('✅ Convex already initialized.\n');
+  
+  // Ensure deployment is locked even if already initialized
+  try {
+    const lockScriptPath = path.join(process.cwd(), 'scripts', 'lock-convex-deployment.js');
+    if (fs.existsSync(lockScriptPath)) {
+      execSync('node scripts/lock-convex-deployment.js lock', { stdio: 'inherit' });
+    }
+  } catch (lockError) {
+    // Non-critical, just log
+    console.log('ℹ️  Could not lock deployment (non-critical)');
+  }
 }
 
 // Create necessary directories

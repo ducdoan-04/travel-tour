@@ -23,6 +23,7 @@ import type * as items from "../items.js";
 import type * as payments from "../payments.js";
 import type * as paymentsActions from "../paymentsActions.js";
 import type * as searchCache from "../searchCache.js";
+import type * as serpApiCache from "../serpApiCache.js";
 import type * as trips from "../trips.js";
 import type * as upload from "../upload.js";
 import type * as users from "../users.js";
@@ -46,6 +47,7 @@ declare const fullApi: ApiFromModules<{
   payments: typeof payments;
   paymentsActions: typeof paymentsActions;
   searchCache: typeof searchCache;
+  serpApiCache: typeof serpApiCache;
   trips: typeof trips;
   upload: typeof upload;
   users: typeof users;

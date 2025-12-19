@@ -1455,18 +1455,82 @@ async function getGoongImage(placeName: string, location: string, apiKey: string
 // Goong API Place Search (returns predictions list)
 // Try multiple endpoints to find the correct one
 // Helper function to get place details from SerpAPI (Google Maps)
-async function getSerpApiPlaceDetails(placeName: string, location: string, apiKey: string): Promise<any | null> {
+// If ctx is provided, will check cache first
+async function getSerpApiPlaceDetails(
+  placeName: string, 
+  location: string, 
+  apiKey: string,
+  ctx?: any // Optional action context for cache
+): Promise<any | null> {
   try {
     // Encode place name and location for search (add Vietnam context if missing)
     const baseQuery = `${placeName}${location ? `, ${location}` : ""}`.trim();
     const searchQuery =
       /vietnam|việt\s*nam/i.test(baseQuery) ? baseQuery : `${baseQuery}, Vietnam`;
+    const engine = "google_maps";
+    
+  // Check cache if ctx is provided
+  if (ctx) {
+    try {
+      const cacheResult = await ctx.runQuery(api.serpApiCache.getCachedSerpApi, {
+        engine,
+        query: searchQuery,
+      });
+      
+      if (cacheResult && cacheResult.cached && cacheResult.data) {
+        console.log(`[SerpAPI] ✅ Using CACHED data for place: "${searchQuery}" (SAVED 1 API request)`);
+        const data = cacheResult.data;
+          
+          // Check for place_results
+          if (data.place_results) {
+            const place = data.place_results;
+            return {
+              title: place.title,
+              address: place.address,
+              rating: place.rating,
+              reviews: place.reviews,
+              photos: place.photos || [],
+              thumbnail: place.thumbnail,
+              website: place.website,
+              phone: place.phone,
+              hours: place.hours,
+              description: place.description,
+              coordinates: place.gps_coordinates,
+              type: place.type,
+              price: place.price,
+              menu: place.menu,
+            };
+          }
+          
+          // Check for local_results
+          if (data.local_results && data.local_results.length > 0) {
+            const place = data.local_results[0];
+            return {
+              title: place.title,
+              address: place.address,
+              rating: place.rating,
+              reviews: place.reviews,
+              photos: place.photos || [],
+              thumbnail: place.thumbnail,
+              website: place.website,
+              phone: place.phone,
+              hours: place.hours,
+              description: place.description,
+              coordinates: place.gps_coordinates,
+              type: place.type,
+              price: place.price,
+            };
+          }
+        }
+    } catch (error: any) {
+      console.error(`[SerpAPI] ❌ Cache check error: ${error.message}, proceeding with API call (WILL COST 1 REQUEST)`);
+    }
+  }
+
+  // Cache miss or no ctx - fetch from API (THIS COSTS 1 SERPAPI REQUEST)
+  console.log(`[SerpAPI] 🔍 Fetching place details from API: "${searchQuery}" (COST: 1 request)`);
     const encodedQuery = encodeURIComponent(searchQuery);
-    
-    // SerpAPI Google Maps search endpoint
-    const serpApiUrl = `https://serpapi.com/search.json?engine=google_maps&q=${encodedQuery}&api_key=${apiKey}`;
-    
-    console.log(`[SerpAPI] Searching for: "${searchQuery}"`);
+    const serpApiUrl = `https://serpapi.com/search.json?engine=${engine}&q=${encodedQuery}&api_key=${apiKey}`;
     
     const response = await fetch(serpApiUrl, {
       headers: {
@@ -1481,6 +1545,20 @@ async function getSerpApiPlaceDetails(placeName: string, location: string, apiKe
     }
     
     const data = await response.json();
+    
+    // Save to cache if ctx is provided
+    if (ctx) {
+      try {
+        await ctx.runMutation(api.serpApiCache.saveSerpApiCache, {
+          engine,
+          query: searchQuery,
+          data,
+        });
+        console.log(`[SerpAPI] 💾 Cached place details for: "${searchQuery}"`);
+      } catch (error: any) {
+        console.log(`[SerpAPI] ⚠️ Cache save error: ${error.message}`);
+      }
+    }
     
     // Check for place_results
     if (data.place_results) {
@@ -1536,13 +1614,42 @@ async function getSerpApiPlaceDetails(placeName: string, location: string, apiKe
 }
 
 // Helper function to get an image from SerpAPI (Google Images) as a fallback
-async function getSerpApiImage(placeName: string, location: string, apiKey: string): Promise<string | null> {
+// If ctx is provided, will check cache first
+async function getSerpApiImage(
+  placeName: string, 
+  location: string, 
+  apiKey: string,
+  ctx?: any // Optional action context for cache
+): Promise<string | null> {
   try {
     const baseQuery = `${placeName}${location ? ` ${location}` : ""}`.trim();
     const searchQuery =
       /vietnam|việt\s*nam/i.test(baseQuery) ? baseQuery : `${baseQuery} Vietnam`;
+    const engine = "google_images";
+    
+    // Check cache if ctx is provided
+    if (ctx) {
+      try {
+        const cacheResult = await ctx.runQuery(api.serpApiCache.getCachedSerpApi, {
+          engine,
+          query: searchQuery,
+        });
+        
+        if (cacheResult && cacheResult.cached && cacheResult.data) {
+          console.log(`[SerpAPI] ✅ Using CACHED image for: "${searchQuery}" (SAVED 1 API request)`);
+          const data = cacheResult.data;
+          const first = data?.images_results?.[0];
+          return first?.original || first?.thumbnail || null;
+        }
+      } catch (error: any) {
+        console.error(`[SerpAPI] ❌ Cache check error: ${error.message}, proceeding with API call (WILL COST 1 REQUEST)`);
+      }
+    }
+    
+    // Cache miss or no ctx - fetch from API (THIS COSTS 1 SERPAPI REQUEST)
+    console.log(`[SerpAPI] 🔍 Fetching image from API: "${searchQuery}" (COST: 1 request)`);
     const encodedQuery = encodeURIComponent(searchQuery);
-    const serpApiUrl = `https://serpapi.com/search.json?engine=google_images&q=${encodedQuery}&api_key=${apiKey}`;
+    const serpApiUrl = `https://serpapi.com/search.json?engine=${engine}&q=${encodedQuery}&api_key=${apiKey}`;
 
     const response = await fetch(serpApiUrl, {
       headers: {
@@ -1556,6 +1663,21 @@ async function getSerpApiImage(placeName: string, location: string, apiKey: stri
     }
 
     const data = await response.json();
+    
+    // Save to cache if ctx is provided
+    if (ctx) {
+      try {
+        await ctx.runMutation(api.serpApiCache.saveSerpApiCache, {
+          engine,
+          query: searchQuery,
+          data,
+        });
+        console.log(`[SerpAPI] 💾 Cached image result for: "${searchQuery}"`);
+      } catch (error: any) {
+        console.log(`[SerpAPI] ⚠️ Cache save error: ${error.message}`);
+      }
+    }
+    
     const first = data?.images_results?.[0];
     return first?.original || first?.thumbnail || null;
   } catch {
@@ -1564,9 +1686,45 @@ async function getSerpApiImage(placeName: string, location: string, apiKey: stri
 }
 
 // SerpAPI Google Maps search (returns local_results list)
-async function serpApiMapsSearch(query: string, apiKey: string): Promise<any[]> {
+// If ctx is provided, will check cache first
+async function serpApiMapsSearch(
+  query: string, 
+  apiKey: string, 
+  ctx?: any // Optional action context for cache
+): Promise<any[]> {
+  const engine = "google_maps";
+  
+  // Check cache if ctx is provided
+  if (ctx) {
+    try {
+      console.log(`[SerpAPI] 🔍 Checking cache for: "${query}" (engine: ${engine})`);
+      const cacheResult = await ctx.runQuery(api.serpApiCache.getCachedSerpApi, {
+        engine,
+        query,
+      });
+      
+      if (cacheResult && cacheResult.cached && cacheResult.data) {
+        console.log(`[SerpAPI] ✅✅✅ CACHE HIT - Using CACHED data for: "${query}" (SAVED 1 SERPAPI REQUEST ✅)`);
+        const data = cacheResult.data;
+        if (data?.local_results && Array.isArray(data.local_results)) return data.local_results;
+        if (data?.place_results) return [data.place_results];
+        return [];
+      } else {
+        console.log(`[SerpAPI] ❌ Cache MISS for: "${query}" - Will call API (COST: 1 request)`);
+      }
+    } catch (error: any) {
+      console.error(`[SerpAPI] ❌❌❌ Cache check FAILED: ${error.message}`);
+      console.error(`[SerpAPI] ⚠️ This might mean serpApiCache table doesn't exist - check if schema is deployed!`);
+      console.error(`[SerpAPI] ⚠️ Proceeding with API call (WILL COST 1 REQUEST)`);
+    }
+  } else {
+    console.log(`[SerpAPI] ⚠️ No ctx provided - skipping cache check (WILL COST 1 REQUEST)`);
+  }
+
+  // Cache miss or no ctx - fetch from API (THIS COSTS 1 SERPAPI REQUEST)
+  console.log(`[SerpAPI] 🔍 Fetching from API: "${query}" (COST: 1 request)`);
   const encodedQuery = encodeURIComponent(query);
-  const serpApiUrl = `https://serpapi.com/search.json?engine=google_maps&q=${encodedQuery}&api_key=${apiKey}`;
+  const serpApiUrl = `https://serpapi.com/search.json?engine=${engine}&q=${encodedQuery}&api_key=${apiKey}`;
 
   const response = await fetch(serpApiUrl, {
     headers: {
@@ -1582,6 +1740,23 @@ async function serpApiMapsSearch(query: string, apiKey: string): Promise<any[]> 
   }
 
   const data = await response.json();
+  
+  // Save to cache if ctx is provided
+  if (ctx) {
+    try {
+      await ctx.runMutation(api.serpApiCache.saveSerpApiCache, {
+        engine,
+        query,
+        data,
+      });
+      console.log(`[SerpAPI] 💾💾💾 SAVED TO CACHE: "${query}" (Next call will use cache - NO COST)`);
+    } catch (error: any) {
+      console.error(`[SerpAPI] ❌❌❌ Cache SAVE FAILED: ${error.message}`);
+      console.error(`[SerpAPI] ⚠️ This might mean serpApiCache table doesn't exist - check if schema is deployed!`);
+      console.error(`[SerpAPI] ⚠️ Data was fetched but NOT cached - next call will COST another request`);
+    }
+  }
+  
   if (data?.local_results && Array.isArray(data.local_results)) return data.local_results;
   if (data?.place_results) return [data.place_results];
   return [];
@@ -2262,14 +2437,14 @@ export const getDestinationImage = action({
     const SERPAPI_KEY = process.env.SERPAPI_KEY;
     if (SERPAPI_KEY) {
       // Try Maps thumbnail first (cheap: 1 call)
-      const places = await serpApiMapsSearch(`${location} Vietnam`, SERPAPI_KEY);
+      const places = await serpApiMapsSearch(`${location} Vietnam`, SERPAPI_KEY, ctx);
       const thumb = places?.[0]?.thumbnail;
       if (thumb && typeof thumb === "string" && thumb.startsWith("http")) {
         return { image: thumb };
       }
 
       // Fallback to Google Images (still SerpAPI)
-      const img = await getSerpApiImage(location, "Vietnam", SERPAPI_KEY);
+      const img = await getSerpApiImage(location, "Vietnam", SERPAPI_KEY, ctx);
       if (img) return { image: img };
     } else {
       console.log(`[getDestinationImage] ⚠️ SERPAPI_KEY missing, using fallback`);
@@ -2812,6 +2987,7 @@ export const unifiedSearch = action({
     console.log(`[unifiedSearch] Query: "${args.query || ""}"`);
     console.log(`[unifiedSearch] Page: ${args.page || 1}, Limit: ${args.limit || 6}`);
     console.log(`[unifiedSearch] Filters:`, JSON.stringify(args.filters || {}, null, 2));
+    console.log(`[unifiedSearch] ⚠️ SERPAPI Cache enabled - will check cache before API calls`);
     console.log(`[unifiedSearch] ==========================================\n`);
     
     const filters = args.filters || {
@@ -2946,7 +3122,7 @@ export const unifiedSearch = action({
         
         // Fallback to SerpAPI Google Images
         if (SERPAPI_KEY) {
-          const fallback = await getSerpApiImage(title, location, SERPAPI_KEY);
+          const fallback = await getSerpApiImage(title, location, SERPAPI_KEY, ctx);
           if (fallback) return fallback;
         }
         
@@ -3120,7 +3296,8 @@ export const unifiedSearch = action({
       let serpHotels: any[] = [];
       if (!isFlightOnlySearch && SERPAPI_KEY && searchQuery) {
         try {
-          const serpHotelPlaces = await serpApiMapsSearch(`hotels in ${searchQuery}`, SERPAPI_KEY);
+          console.log(`[unifiedSearch] 🔍 Checking cache for hotels search: "hotels in ${searchQuery}"`);
+          const serpHotelPlaces = await serpApiMapsSearch(`hotels in ${searchQuery}`, SERPAPI_KEY, ctx);
           serpHotels = serpHotelPlaces.slice(0, limit * 2); // Get more to match with Amadeus
           console.log(`[unifiedSearch] ✅ SerpAPI found ${serpHotels.length} hotels`);
         } catch (error: any) {
@@ -3159,11 +3336,11 @@ export const unifiedSearch = action({
         if (serpPlace) {
           // Get detailed info from SerpAPI
           const serpTitle = serpPlace?.title || serpPlace?.name || hotelName;
-          serpDetails = await getSerpApiPlaceDetails(serpTitle, hotelLocation, SERPAPI_KEY);
+          serpDetails = await getSerpApiPlaceDetails(serpTitle, hotelLocation, SERPAPI_KEY, ctx);
           hotelImage = await pickImage(serpTitle, hotelLocation, serpDetails || serpPlace);
         } else if (SERPAPI_KEY && (!hotelImage || !hotelImage.startsWith?.("http") || hotelImage.includes("example.com"))) {
           // Fallback: try to get details directly
-          serpDetails = await getSerpApiPlaceDetails(hotelName, hotelLocation, SERPAPI_KEY);
+          serpDetails = await getSerpApiPlaceDetails(hotelName, hotelLocation, SERPAPI_KEY, ctx);
           hotelImage = await pickImage(hotelName, hotelLocation, serpDetails || {});
         }
 
@@ -3266,11 +3443,13 @@ export const unifiedSearch = action({
       // Skip if flight-only search
       if (!isFlightOnlySearch && SERPAPI_KEY && searchQuery) {
         // Use SerpAPI Google Maps search for best results
+        console.log(`[unifiedSearch] 🔍 Checking cache for 3 searches: hotels, attractions, restaurants in "${searchQuery}"`);
         const [hotelPlaces, attractionPlaces, restaurantPlaces] = await Promise.all([
-          serpApiMapsSearch(`hotels in ${searchQuery}`, SERPAPI_KEY),
-          serpApiMapsSearch(`tourist attractions in ${searchQuery}`, SERPAPI_KEY),
-          serpApiMapsSearch(`restaurants in ${searchQuery}`, SERPAPI_KEY),
+          serpApiMapsSearch(`hotels in ${searchQuery}`, SERPAPI_KEY, ctx),
+          serpApiMapsSearch(`tourist attractions in ${searchQuery}`, SERPAPI_KEY, ctx),
+          serpApiMapsSearch(`restaurants in ${searchQuery}`, SERPAPI_KEY, ctx),
         ]);
+        console.log(`[unifiedSearch] ✅ SerpAPI results: hotels=${hotelPlaces.length}, attractions=${attractionPlaces.length}, restaurants=${restaurantPlaces.length}`);
 
         // Process hotels from SerpAPI (if not already processed from Amadeus)
         for (const p of hotelPlaces.slice(0, limit)) {

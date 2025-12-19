@@ -146,6 +146,18 @@ export default defineSchema({
     .index("by_query", ["query"])
     .index("by_expires", ["expiresAt"]),
 
+  // SERPAPI Cache - Cache riêng cho các API calls của SERPAPI để tiết kiệm request
+  serpApiCache: defineTable({
+    cacheKey: v.string(), // Unique key: "engine:query" (e.g., "google_maps:hotels in Da Nang")
+    engine: v.string(), // "google_maps" or "google_images"
+    query: v.string(),
+    data: v.any(), // Raw response data from SERPAPI
+    expiresAt: v.number(),
+    createdAt: v.number(),
+  })
+    .index("by_cacheKey", ["cacheKey"])
+    .index("by_expires", ["expiresAt"]),
+
   // Payments - Quản lý thanh toán
   payments: defineTable({
     bookingId: v.id("bookings"),
