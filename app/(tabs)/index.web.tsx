@@ -1,9 +1,9 @@
+import TripSelectorModal from '@/components/trip/trip-selector-modal';
 import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
 import { Id } from '@/convex/_generated/dataModel';
 import { useItemStore } from '@/store/useItemStore';
 import { useTripStore } from '@/store/useTripStore';
-import TripSelectorModal from '@/components/trip/trip-selector-modal';
 import { User, useUser } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useAction, useMutation, useQuery } from 'convex/react';
@@ -1430,34 +1430,36 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                         };
                         
                         return (
-                          <TouchableOpacity
-                            style={styles.searchResultCard}
-                            onPress={() => {
-                              const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
-                                'hotel': 'hotel',
-                                'flight': 'flight',
-                                'attraction': 'attraction',
-                                'restaurant': 'restaurant',
-                                'destination': 'attraction',
-                              };
-                              const itemType = itemTypeMap[item.type] || 'attraction';
-                              const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
-                              setSelectedItem({
-                                id: String(item.id),
-                                name: item.name,
-                                type: itemType,
-                                location: item.location,
-                                price: item.price,
-                                rating: item.rating,
-                                reviews: (item as any).reviews,
-                                image: item.image,
-                                description: item.description || '',
-                                metadata: (item as any).metadata,
-                              });
-                              router.push(`/item-details?itemId=${encodeURIComponent(String(item.id))}&itemType=${encodeURIComponent(itemType)}${locationParam}`);
-                            }}
-                          >
-                            <View style={styles.searchResultImageContainer}>
+                          <View style={styles.searchResultCard}>
+                            <TouchableOpacity
+                              style={styles.searchResultCardClickable}
+                              onPress={() => {
+                                const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
+                                  'hotel': 'hotel',
+                                  'flight': 'flight',
+                                  'attraction': 'attraction',
+                                  'restaurant': 'restaurant',
+                                  'destination': 'attraction',
+                                };
+                                const itemType = itemTypeMap[item.type] || 'attraction';
+                                const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
+                                setSelectedItem({
+                                  id: String(item.id),
+                                  name: item.name,
+                                  type: itemType,
+                                  location: item.location,
+                                  price: item.price,
+                                  rating: item.rating,
+                                  reviews: (item as any).reviews,
+                                  image: item.image,
+                                  description: item.description || '',
+                                  metadata: (item as any).metadata,
+                                });
+                                router.push(`/item-details?itemId=${encodeURIComponent(String(item.id))}&itemType=${encodeURIComponent(itemType)}${locationParam}`);
+                              }}
+                              activeOpacity={0.85}
+                            >
+                              <View style={styles.searchResultImageContainer}>
                               {!imageError && item.image && typeof item.image === 'string' && item.image.startsWith('http') ? (
                                 <Image 
                                   source={{ uri: item.image }} 
@@ -1516,11 +1518,15 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                                   {item.price.toLocaleString('vi-VN')} {item.currency || 'VND'}
                                 </Text>
                               )}
+                            </View>
+                            </TouchableOpacity>
+                            <View style={[styles.searchResultContent, { paddingTop: 0, minHeight: 'auto' }]}>
                               <View style={styles.searchResultActions}>
                                 <TouchableOpacity
                                   style={styles.detailButton}
                                   onPress={(e) => {
-                                    e.stopPropagation();
+                                    e?.stopPropagation?.();
+                                    e?.preventDefault?.();
                                     const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
                                       'hotel': 'hotel',
                                       'flight': 'flight',
@@ -1530,19 +1536,46 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                                     };
                                     const itemType = itemTypeMap[item.type] || 'attraction';
                                     const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
-                              setSelectedItem({
-                                id: String(item.id),
-                                name: item.name,
-                                type: itemType,
-                                location: item.location,
-                                price: item.price,
-                                rating: item.rating,
-                                reviews: (item as any).reviews,
-                                image: item.image,
-                                description: item.description || '',
-                                metadata: (item as any).metadata,
-                              });
-                              router.push(`/item-details?itemId=${encodeURIComponent(String(item.id))}&itemType=${encodeURIComponent(itemType)}${locationParam}`);
+                                    setSelectedItem({
+                                      id: String(item.id),
+                                      name: item.name,
+                                      type: itemType,
+                                      location: item.location,
+                                      price: item.price,
+                                      rating: item.rating,
+                                      reviews: (item as any).reviews,
+                                      image: item.image,
+                                      description: item.description || '',
+                                      metadata: (item as any).metadata,
+                                    });
+                                    router.push(`/item-details?itemId=${encodeURIComponent(String(item.id))}&itemType=${encodeURIComponent(itemType)}${locationParam}`);
+                                  }}
+                                  // @ts-ignore
+                                  onClick={(e: any) => {
+                                    e?.stopPropagation?.();
+                                    e?.preventDefault?.();
+                                    const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
+                                      'hotel': 'hotel',
+                                      'flight': 'flight',
+                                      'attraction': 'attraction',
+                                      'restaurant': 'restaurant',
+                                      'destination': 'attraction',
+                                    };
+                                    const itemType = itemTypeMap[item.type] || 'attraction';
+                                    const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
+                                    setSelectedItem({
+                                      id: String(item.id),
+                                      name: item.name,
+                                      type: itemType,
+                                      location: item.location,
+                                      price: item.price,
+                                      rating: item.rating,
+                                      reviews: (item as any).reviews,
+                                      image: item.image,
+                                      description: item.description || '',
+                                      metadata: (item as any).metadata,
+                                    });
+                                    router.push(`/item-details?itemId=${encodeURIComponent(String(item.id))}&itemType=${encodeURIComponent(itemType)}${locationParam}`);
                                   }}
                                 >
                                   <Ionicons name="information-circle-outline" size={16} color={COLORS.primary} />
@@ -1551,7 +1584,14 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                                 <TouchableOpacity
                                   style={styles.addToItineraryButton}
                                   onPress={(e) => {
-                                    e.stopPropagation();
+                                    e?.stopPropagation?.();
+                                    e?.preventDefault?.();
+                                    handleAddToItinerary(item, e);
+                                  }}
+                                  // @ts-ignore
+                                  onClick={(e: any) => {
+                                    e?.stopPropagation?.();
+                                    e?.preventDefault?.();
                                     handleAddToItinerary(item, e);
                                   }}
                                 >
@@ -1560,7 +1600,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                                 </TouchableOpacity>
                               </View>
                             </View>
-                          </TouchableOpacity>
+                          </View>
                         );
                       };
                       
@@ -2556,11 +2596,16 @@ const styles = StyleSheet.create({
     ...Platform.select({
       web: {
         width: '100%',
+      },
+    }),
+  },
+  searchResultCardClickable: {
+    ...Platform.select({
+      web: {
         cursor: 'pointer',
         transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
         ':hover': {
           transform: 'translateY(-4px)',
-          borderColor: COLORS.primaryLight,
           ...SHADOWS.lg,
         },
       },

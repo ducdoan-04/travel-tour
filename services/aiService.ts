@@ -1,9 +1,9 @@
 /**
- * AI Service - Handles Google Gemini API integration
- * Uses Google Gemini for AI chat and recommendations
+ * AI Service - Handles Hugging Face API integration
+ * Uses Hugging Face for AI chat and recommendations
  */
 
-import { GoogleGenerativeAI } from '@google/generative-ai';
+import { HfInference } from '@huggingface/inference';
 
 interface AIMessage {
   role: 'user' | 'assistant';
@@ -27,19 +27,18 @@ interface AIResponse {
   itinerary?: any;
 }
 
-// Initialize Gemini AI
-function getGeminiClient() {
-  const apiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
+// Initialize Hugging Face AI
+function getHfClient() {
+  const apiKey = process.env.EXPO_PUBLIC_HUGGINGFACE_API_KEY || process.env.HUGGINGFACE_API_KEY;
   if (!apiKey) {
-    console.warn('GEMINI_API_KEY is not set in environment variables. Using fallback mode.');
-    // Don't throw error, will use fallback recommendations
+    console.warn('HUGGINGFACE_API_KEY is not set in environment variables. Using fallback mode.');
     return null;
   }
-  return new GoogleGenerativeAI(apiKey);
+  return new HfInference(apiKey);
 }
 
 /**
- * Send message to AI and get response using Google Gemini
+ * Send message to AI and get response using Hugging Face
  */
 export async function sendMessageToAI(
   messages: AIMessage[],
@@ -57,12 +56,14 @@ export async function sendMessageToAI(
   }
 ): Promise<AIResponse> {
   try {
-    const genAI = getGeminiClient();
-    if (!genAI) {
-      // Fallback mode - return recommendations based on user message
-      console.log('Gemini client not available, using fallback mode');
+    const hf = getHfClient();
+    
+    // Fallback mode trigger if we really want to bypass without API key
+    // But let's try the API even without key for small models
+    if (!hf) {
+      console.log('HF client not available, using fallback mode');
       const lastMessageContent = messages[messages.length - 1]?.content.toLowerCase() || '';
-      return getFallbackResponse(lastMessageContent);
+      return getFallbackResponse(lastMessageContent, userContext);
     }
     
 
@@ -110,43 +111,113 @@ QUAN TRỌNG:
 - Đề xuất điểm tham quan nổi tiếng và phù hợp
 - Sắp xếp lịch trình hợp lý để không phải di chuyển quá nhiều
 
-Khi đề xuất các địa điểm, khách sạn, nhà hàng, hãy format theo cách dễ hiểu và có thể extract được thông tin.
-Hãy trả lời bằng tiếng Việt, chi tiết và thực tế.`;
+Khi đề xuất các địa điểm, khách sạn, nhà hàng, hãy giải thích CỰC KỲ CHI TIẾT lý do tại sao lại chọn (có gì thú vị, đặc trưng gì, v.v).
+      
+YÊU CẦU BẮT BUỘC:
+1. Bạn CHỈ ĐƯỢC PHÉP sử dụng các địa điểm có trong KẾT QUẢ TÌM KIẾM THỰC TẾ (nếu có). TUYỆT ĐỐI KHÔNG tự bịa ra tên địa điểm, nhà hàng hay khách sạn nào khác ngoài danh sách được cung cấp.
+2. Bạn PHẢI trả về KẾT QUẢ DƯỚI DẠNG JSON hợp lệ với cấu trúc sau (không có bất kỳ text nào nằm ngoài JSON block):
+\`\`\`json
+{
+  "message": "Câu trả lời giải thích chi tiết và tự nhiên của bạn...",
+  "recommendationNames": ["Tên địa điểm 1", "Tên địa điểm 2"]
+}
+\`\`\`
+Nếu không có gợi ý cụ thể, hãy để mảng recommendationNames rỗng.`;
 
-    const model = genAI.getGenerativeModel({ 
-      model: 'gemini-1.5-flash',
-      systemInstruction: {
-        role: "system",
-        parts: [{ text: systemPrompt }]
-      }
-    });
-
-    // Convert messages to Gemini format
-    const chatHistory = messages.slice(0, -1).map(msg => ({
-      role: msg.role === 'user' ? 'user' : 'model',
-      parts: [{ text: msg.content }],
+    // Convert messages to HF format
+    const chatHistory = messages.map(msg => ({
+      role: msg.role === 'user' ? 'user' : 'assistant',
+      content: msg.content,
     }));
 
-    const currentMessage = messages[messages.length - 1]?.content || '';
-
-    // Start chat with history
-    const chat = model.startChat({
-      history: chatHistory,
+    // Hugging Face inference API
+    const response = await hf.chatCompletion({
+      model: "Qwen/Qwen2.5-72B-Instruct", // Good model for Vietnamese
+      messages: [
+        { role: "system", content: systemPrompt },
+        ...chatHistory
+      ],
+      max_tokens: 1500,
+      temperature: 0.7,
+      response_format: { type: "json_object" },
     });
 
-    // Send message
-    const result = await chat.sendMessage(currentMessage);
-    const response = await result.response;
-    const text = response.text();
+    let text = response.choices[0]?.message?.content || "{}";
+    
+    // Parse JSON
+    let aiMessage = "Xin lỗi, tôi không thể xử lý dữ liệu lúc này.";
+    let finalRecommendations: AIRecommendation[] = [];
+    
+    try {
+      // Remove markdown JSON formatting if present
+      let cleanText = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+      
+      // Some LLMs output conversational text followed by a JSON block.
+      // If we find a JSON block, let's try to extract it.
+      const jsonStartIndex = cleanText.indexOf('{');
+      const textBeforeJson = jsonStartIndex > 0 ? cleanText.substring(0, jsonStartIndex).trim() : '';
+      const potentialJson = jsonStartIndex >= 0 ? cleanText.substring(jsonStartIndex) : cleanText;
+      
+      try {
+        const parsed = JSON.parse(potentialJson);
+        // If the AI output conversational text before JSON, prefer it if it's long enough, 
+        // as the JSON message might be truncated or redundant.
+        aiMessage = (textBeforeJson.length > 100) ? textBeforeJson : (parsed.message || cleanText);
+        
+        // Extract recommendationNames if AI provided them
+        const recNames = Array.isArray(parsed.recommendationNames) ? parsed.recommendationNames : [];
+        
+        if (recNames.length > 0 && userContext && userContext.liveData && Array.isArray(userContext.liveData)) {
+          const matchedRecs = userContext.liveData.filter((item: any) => 
+            recNames.some((name: string) => 
+              item.name.toLowerCase().includes(name.toLowerCase()) || 
+              name.toLowerCase().includes(item.name.toLowerCase())
+            )
+          );
+          
+          if (matchedRecs.length > 0) {
+            finalRecommendations = matchedRecs;
+          } else {
+            finalRecommendations = userContext.liveData.slice(0, 3);
+          }
+        }
+      } catch (parseErr) {
+        console.log("JSON.parse failed, falling back to regex extraction");
+        
+        // If we have substantial text before the broken JSON, just use that text!
+        if (textBeforeJson.length > 100) {
+          aiMessage = textBeforeJson;
+        } else {
+          // Try regex extraction if there's no text before JSON
+          // The regex now optionally matches end of string in case of truncation
+          const messageMatch = potentialJson.match(/"message"\s*:\s*"([\s\S]*?)(?:"\s*(?:,|\})|$)/);
+          if (messageMatch && messageMatch[1]) {
+            aiMessage = messageMatch[1].replace(/\\n/g, '\n').replace(/\\"/g, '"');
+          } else {
+            // Strip the broken JSON block if possible
+            aiMessage = cleanText.replace(/\{[\s\S]*$/, '').trim() || cleanText;
+          }
+        }
+        
+        // Also try to extract recommendationNames using regex
+        const recNamesMatch = potentialJson.match(/"recommendationNames"\s*:\s*\[([\s\S]*?)\]/);
+        if (recNamesMatch && recNamesMatch[1].trim().length > 0 && userContext && userContext.liveData && Array.isArray(userContext.liveData)) {
+           if (recNamesMatch[1].includes('"')) {
+              finalRecommendations = userContext.liveData.slice(0, 3);
+           }
+        }
+      }
+    } catch (e) {
+      console.log("Failed entirely to process AI response:", text);
+      aiMessage = text;
+    }
 
-    // Try to extract recommendations from response
-    // For now, return the message and let the system handle recommendations separately
     return {
-      message: text,
-      recommendations: extractRecommendationsFromText(text),
+      message: aiMessage,
+      recommendations: finalRecommendations,
     };
   } catch (error: any) {
-    console.error('Gemini API error:', error);
+    console.error('Hugging Face API error:', error);
     
     // Handle quota exceeded error (429) - retry with delay or use fallback
     if (error.status === 429) {
@@ -164,7 +235,16 @@ Hãy trả lời bằng tiếng Việt, chi tiết và thực tế.`;
 /**
  * Get fallback response when AI service is unavailable
  */
-function getFallbackResponse(lastMessageContent: string): AIResponse {
+function getFallbackResponse(lastMessageContent: string, userContext?: any): AIResponse {
+  // Try to use live data first
+  if (userContext && userContext.liveData && userContext.liveData.length > 0) {
+    return {
+      message: `Dựa trên yêu cầu của bạn, tôi đã tìm kiếm trực tiếp và đề xuất các địa điểm nổi bật sau đây. Hãy xem chi tiết các gợi ý bên dưới nhé!`,
+      recommendations: userContext.liveData.slice(0, 5),
+    };
+  }
+
+  // Hardcoded fallbacks
   if (lastMessageContent.includes('đà nẵng') || lastMessageContent.includes('da nang')) {
       return {
         message: 'Đà Nẵng là một điểm đến tuyệt vời! Dựa trên sở thích của bạn, tôi đề xuất các địa điểm sau:',

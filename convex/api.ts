@@ -2707,7 +2707,9 @@ export const getWeather = action({
     const OPENWEATHER_API_KEY = process.env.OPENWEATHER_API_KEY;
 
     if (!OPENWEATHER_API_KEY) {
-      throw new Error("OpenWeather API key not configured");
+      console.warn("[getWeather] ⚠️ OPENWEATHER_API_KEY not configured in Convex env, returning mock weather");
+      // Return mock weather instead of throwing - caller in items.ts already has fallback
+      return null;
     }
 
     try {
@@ -2715,11 +2717,16 @@ export const getWeather = action({
         `https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(args.city)}&appid=${OPENWEATHER_API_KEY}&units=metric&lang=vi`
       );
 
+      if (!response.ok) {
+        console.warn(`[getWeather] ⚠️ OpenWeather API returned ${response.status}, using mock`);
+        return null;
+      }
+
       const data = await response.json();
       return data;
     } catch (error) {
-      console.error("OpenWeather API error:", error);
-      throw new Error("Failed to fetch weather data");
+      console.error("[getWeather] OpenWeather API error:", error);
+      return null;
     }
   },
 });
@@ -3532,19 +3539,22 @@ export const unifiedSearch = action({
       }
       
       // Flights (Amadeus) - only when origin/destination/date provided
-      const origin = (args.origin || "").trim();
-      const destination = (args.destination || "").trim();
+      const originRaw = (args.origin || "").trim();
+      const destinationRaw = (args.destination || "").trim();
       const departureDate = (args.departureDate || "").trim();
       const adults = args.adults || 1;
+      
+      const origin = getCityCode(originRaw) || originRaw;
+      const destinationCode = getCityCode(destinationRaw) || destinationRaw;
 
-      console.log(`[unifiedSearch] ✈️ Flight search params: origin="${origin}", destination="${destination}", departureDate="${departureDate}", adults=${adults}`);
+      console.log(`[unifiedSearch] ✈️ Flight search params: origin="${origin}", destination="${destinationCode}", departureDate="${departureDate}", adults=${adults}`);
 
-      if (origin && destination && departureDate) {
+      if (origin && destinationCode && departureDate && origin.length === 3 && destinationCode.length === 3) {
         try {
           console.log(`[unifiedSearch] ✈️ Calling Amadeus searchFlights...`);
           const flightData: any = await ctx.runAction(api.api.searchFlights, {
-            origin,
-            destination,
+            origin: origin,
+            destination: destinationCode,
             departureDate,
             returnDate: args.returnDate,
             adults,
@@ -3561,7 +3571,7 @@ export const unifiedSearch = action({
           if (offers.length === 0) {
             console.log(`[unifiedSearch] ⚠️ No flights from API, creating estimated flights`);
             // Create at least one estimated flight
-            const routeKey = `${origin}-${destination}`.toLowerCase();
+            const routeKey = `${origin}-${destinationCode}`.toLowerCase();
             const routeEstimates: Record<string, number> = {
               'han-sgn': 150, // Hanoi to Ho Chi Minh
               'han-dad': 80,   // Hanoi to Da Nang
@@ -3585,10 +3595,10 @@ export const unifiedSearch = action({
             const itemPrice = isRoundTripFallback ? Math.round(priceInVND / 2) : priceInVND;
             
             allResults.unshift({
-              id: `flight_estimated_${origin}_${destination}_outbound`,
-              name: `${isRoundTripFallback ? '[Chiều đi] ' : ''}Vietnam Airlines • ${origin} → ${destination}`,
+              id: `flight_estimated_${origin}_${destinationCode}_outbound`,
+              name: `${isRoundTripFallback ? '[Chiều đi] ' : ''}Vietnam Airlines • ${originRaw} → ${destinationRaw}`,
               type: "flight",
-              location: `${origin} → ${destination}`,
+              location: `${originRaw} → ${destinationRaw}`,
               price: itemPrice,
               currency: "VND",
               rating: 4.5,
@@ -3601,10 +3611,10 @@ export const unifiedSearch = action({
             
             if (isRoundTripFallback) {
               allResults.unshift({
-                id: `flight_estimated_${destination}_${origin}_return`,
-                name: `[Chiều về] Vietnam Airlines • ${destination} → ${origin}`,
+                id: `flight_estimated_${destinationCode}_${origin}_return`,
+                name: `[Chiều về] Vietnam Airlines • ${destinationRaw} → ${originRaw}`,
                 type: "flight",
-                location: `${destination} → ${origin}`,
+                location: `${destinationRaw} → ${originRaw}`,
                 price: itemPrice,
                 currency: "VND",
                 rating: 4.5,
@@ -3633,7 +3643,7 @@ export const unifiedSearch = action({
             // If no price from API, estimate based on route distance
             if (totalPrice === 0) {
               // Estimate flight price based on route (in USD)
-              const routeKey = `${origin}-${destination}`.toLowerCase();
+              const routeKey = `${origin}-${destinationCode}`.toLowerCase();
               const routeEstimates: Record<string, number> = {
                 'han-sgn': 150, // Hanoi to Ho Chi Minh
                 'han-dad': 80,   // Hanoi to Da Nang
@@ -3668,7 +3678,7 @@ export const unifiedSearch = action({
               priceInVND = Math.round(totalPrice * 27500); // EUR to VND
             }
             
-            console.log(`[unifiedSearch] ✈️ Flight: ${airlineName} ${origin}→${destination}, Price: ${totalPrice} ${currency} (${priceInVND} VND), Duration: ${duration}, Stops: ${stops}`);
+            console.log(`[unifiedSearch] ✈️ Flight: ${airlineName} ${origin}→${destinationCode}, Price: ${totalPrice} ${currency} (${priceInVND} VND), Duration: ${duration}, Stops: ${stops}`);
             
             // Helper to format ISO duration like PT2H10M to 2h 10m
             const formatDuration = (pt: string) => {
@@ -3700,9 +3710,9 @@ export const unifiedSearch = action({
             // Outbound flight
             allResults.unshift({
               id: String(offer.id || `flight_${carrierCode}_${totalPrice}`) + "_outbound",
-              name: `${isRoundTrip ? '[Chiều đi] ' : ''}${airlineName} • ${origin} → ${destination}`,
+              name: `${isRoundTrip ? '[Chiều đi] ' : ''}${airlineName} • ${originRaw} → ${destinationRaw}`,
               type: "flight",
-              location: `${origin} → ${destination}`,
+              location: `${originRaw} → ${destinationRaw}`,
               price: itemPrice, 
               currency: "VND",
               rating: 0,
@@ -3724,9 +3734,9 @@ export const unifiedSearch = action({
               
               allResults.unshift({
                 id: String(offer.id || `flight_${carrierCode}_${totalPrice}`) + "_return",
-                name: `[Chiều về] ${airlineName} • ${destination} → ${origin}`,
+                name: `[Chiều về] ${airlineName} • ${destinationRaw} → ${originRaw}`,
                 type: "flight",
-                location: `${destination} → ${origin}`,
+                location: `${destinationRaw} → ${originRaw}`,
                 price: itemPrice, 
                 currency: "VND",
                 rating: 0,
@@ -3756,10 +3766,10 @@ export const unifiedSearch = action({
             const itemPrice = isRoundTripError ? Math.round(priceInVND / 2) : priceInVND;
 
             allResults.unshift({
-              id: `flight_fallback_${origin}_${destination}_outbound`,
-              name: `${isRoundTripError ? '[Chiều đi] ' : ''}Vietnam Airlines • ${origin} → ${destination}`,
+              id: `flight_fallback_${origin}_${destinationCode}_outbound`,
+              name: `${isRoundTripError ? '[Chiều đi] ' : ''}Vietnam Airlines • ${originRaw} → ${destinationRaw}`,
               type: "flight",
-              location: `${origin} → ${destination}`,
+              location: `${originRaw} → ${destinationRaw}`,
               price: itemPrice,
               currency: "VND",
               rating: 4.5,
@@ -3772,10 +3782,10 @@ export const unifiedSearch = action({
             
             if (isRoundTripError) {
               allResults.unshift({
-                id: `flight_fallback_${destination}_${origin}_return`,
-                name: `[Chiều về] Vietnam Airlines • ${destination} → ${origin}`,
+                id: `flight_fallback_${destinationCode}_${origin}_return`,
+                name: `[Chiều về] Vietnam Airlines • ${destinationRaw} → ${originRaw}`,
                 type: "flight",
-                location: `${destination} → ${origin}`,
+                location: `${destinationRaw} → ${originRaw}`,
                 price: itemPrice,
                 currency: "VND",
                 rating: 4.5,
@@ -3789,7 +3799,7 @@ export const unifiedSearch = action({
           }
         }
       } else {
-        console.log(`[unifiedSearch] ⚠️ Flight search skipped: missing required params (origin="${origin}", destination="${destination}", departureDate="${departureDate}")`);
+        console.log(`[unifiedSearch] ⚠️ Flight search skipped: missing required params (origin="${origin}", destination="${destinationCode}", departureDate="${departureDate}")`);
       }
 
         // Step 2.5: Filter results based on interests/category

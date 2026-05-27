@@ -1,12 +1,12 @@
+import TripSelectorModal from '@/components/trip/trip-selector-modal';
 import { COLORS, RADIUS, SHADOWS, SPACING } from '@/constants/theme';
 import { api } from '@/convex/_generated/api';
 import { Id } from '@/convex/_generated/dataModel';
 import { useItemStore } from '@/store/useItemStore';
-import TripSelectorModal from '@/components/trip/trip-selector-modal';
 import { User, useUser } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useAction, useMutation, useQuery } from 'convex/react';
-import { useRouter, useSegments, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter, useSegments } from 'expo-router';
 import React, { useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
@@ -602,157 +602,162 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
     const [imageError, setImageError] = useState(false);
     
     return (
-      <TouchableOpacity 
-        style={styles.resultCard}
-        onPress={() => handleItemClick(item)}
-      >
-        <View style={styles.resultImageContainer}>
-          {!imageError && item.image && item.image.startsWith('http') ? (
-            <Image 
-              source={{ uri: item.image }} 
-              style={styles.resultImage} 
-              resizeMode="cover"
-              onError={() => setImageError(true)}
-            />
-          ) : (
-            <View style={[styles.resultImage, styles.imagePlaceholder]}>
-              <Ionicons name="image-outline" size={40} color={COLORS.textSecondary} />
-            </View>
-          )}
-          {Platform.OS === 'web' ? (
-            <View
-              style={styles.favoriteButton}
-              onClick={(e: any) => {
-                console.log('🖱️ Heart button onClick (web)');
-                e?.stopPropagation?.();
-                e?.preventDefault?.();
-                handleToggleFavorite(item, e);
-              }}
-              onMouseEnter={(e: any) => {
-                if (e?.currentTarget) {
-                  e.currentTarget.style.transform = 'scale(1.1)';
-                  e.currentTarget.style.backgroundColor = '#ffffff';
-                }
-              }}
-              onMouseLeave={(e: any) => {
-                if (e?.currentTarget) {
-                  e.currentTarget.style.transform = 'scale(1)';
-                  e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.98)';
-                }
-              }}
-            >
-              <Ionicons
-                name={isFavorited ? "heart" : "heart-outline"}
-                size={24}
-                color={isFavorited ? "#FF6B6B" : "#666666"}
+      <View style={styles.resultCard}>
+        <TouchableOpacity 
+          style={styles.resultCardClickable}
+          onPress={() => handleItemClick(item)}
+          activeOpacity={0.85}
+        >
+          <View style={styles.resultImageContainer}>
+            {!imageError && item.image && item.image.startsWith('http') ? (
+              <Image 
+                source={{ uri: item.image }} 
+                style={styles.resultImage} 
+                resizeMode="cover"
+                onError={() => setImageError(true)}
               />
+            ) : (
+              <View style={[styles.resultImage, styles.imagePlaceholder]}>
+                <Ionicons name="image-outline" size={40} color={COLORS.textSecondary} />
+              </View>
+            )}
+            {Platform.OS === 'web' ? (
+              <View
+                style={styles.favoriteButton}
+                onClick={(e: any) => {
+                  console.log('🖱️ Heart button onClick (web)');
+                  e?.stopPropagation?.();
+                  e?.preventDefault?.();
+                  handleToggleFavorite(item, e);
+                }}
+                onMouseEnter={(e: any) => {
+                  if (e?.currentTarget) {
+                    e.currentTarget.style.transform = 'scale(1.1)';
+                    e.currentTarget.style.backgroundColor = '#ffffff';
+                  }
+                }}
+                onMouseLeave={(e: any) => {
+                  if (e?.currentTarget) {
+                    e.currentTarget.style.transform = 'scale(1)';
+                    e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.98)';
+                  }
+                }}
+              >
+                <Ionicons
+                  name={isFavorited ? "heart" : "heart-outline"}
+                  size={24}
+                  color={isFavorited ? "#FF6B6B" : "#666666"}
+                />
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={styles.favoriteButton}
+                onPress={(e) => {
+                  console.log('🖱️ Heart button clicked');
+                  if (e) {
+                    e.stopPropagation?.();
+                    e.preventDefault?.();
+                  }
+                  handleToggleFavorite(item, e);
+                }}
+                activeOpacity={0.7}
+              >
+                <Ionicons
+                  name={isFavorited ? "heart" : "heart-outline"}
+                  size={24}
+                  color={isFavorited ? "#FF6B6B" : "#666666"}
+                />
+              </TouchableOpacity>
+            )}
+          </View>
+          <View style={styles.resultInfo}>
+            <View style={styles.resultHeader}>
+              <View style={styles.resultHeaderLeft}>
+                <View style={styles.resultNameRow}>
+                  {item.type === 'flight' && (
+                    <Ionicons name="airplane" size={20} color={COLORS.primary} style={styles.typeIcon} />
+                  )}
+                  {item.type === 'hotel' && (
+                    <Ionicons name="bed" size={20} color={COLORS.primary} style={styles.typeIcon} />
+                  )}
+                  {item.type === 'attraction' && (
+                    <Ionicons name="location" size={20} color={COLORS.primary} style={styles.typeIcon} />
+                  )}
+                  {item.type === 'restaurant' && (
+                    <Ionicons name="restaurant" size={20} color={COLORS.primary} style={styles.typeIcon} />
+                  )}
+                  <Text style={styles.resultName}>{item.name}</Text>
+                </View>
+                <View style={styles.resultLocationRow}>
+                  <Ionicons name={item.type === 'flight' ? "airplane-outline" : "location-outline"} size={14} color={COLORS.textSecondary} />
+                  <Text style={styles.resultLocation}>{item.location}</Text>
+                </View>
+              </View>
+              {item.rating > 0 && (
+                <View style={styles.ratingContainer}>
+                  <Ionicons name="star" size={16} color="#FFD700" />
+                  <Text style={styles.rating}>{item.rating.toFixed(1)}</Text>
+                  {typeof item.reviews === 'number' && item.reviews > 0 && (
+                    <Text style={styles.reviewsText}>({item.reviews})</Text>
+                  )}
+                </View>
+              )}
             </View>
-          ) : (
-            <TouchableOpacity
-              style={styles.favoriteButton}
-              onPress={(e) => {
-                console.log('🖱️ Heart button clicked');
-                if (e) {
-                  e.stopPropagation?.();
-                  e.preventDefault?.();
-                }
-                handleToggleFavorite(item, e);
-              }}
-              onPressIn={(e) => {
-                if (e) {
-                  e.stopPropagation?.();
-                  e.preventDefault?.();
-                }
-              }}
-              activeOpacity={0.7}
-            >
-              <Ionicons
-                name={isFavorited ? "heart" : "heart-outline"}
-                size={24}
-                color={isFavorited ? "#FF6B6B" : "#666666"}
-              />
-            </TouchableOpacity>
-          )}
-        </View>
-        <View style={styles.resultInfo}>
-          <View style={styles.resultHeader}>
-            <View style={styles.resultHeaderLeft}>
-              <View style={styles.resultNameRow}>
+            <Text style={styles.resultDescription} numberOfLines={item.type === 'flight' ? 3 : 2}>
+              {item.description || 'Không có mô tả'}
+            </Text>
+            {item.price && item.price > 0 && (
+              <View style={styles.priceContainer}>
+                <Text style={styles.price}>
+                  {item.price.toLocaleString('vi-VN')} {String(item.currency || 'VND')}
+                </Text>
                 {item.type === 'flight' && (
-                  <Ionicons name="airplane" size={20} color={COLORS.primary} style={styles.typeIcon} />
+                  <Text style={styles.pricePeriod}>/ người</Text>
                 )}
                 {item.type === 'hotel' && (
-                  <Ionicons name="bed" size={20} color={COLORS.primary} style={styles.typeIcon} />
-                )}
-                {item.type === 'attraction' && (
-                  <Ionicons name="location" size={20} color={COLORS.primary} style={styles.typeIcon} />
-                )}
-                {item.type === 'restaurant' && (
-                  <Ionicons name="restaurant" size={20} color={COLORS.primary} style={styles.typeIcon} />
-                )}
-                <Text style={styles.resultName}>{item.name}</Text>
-              </View>
-              <View style={styles.resultLocationRow}>
-                <Ionicons name={item.type === 'flight' ? "airplane-outline" : "location-outline"} size={14} color={COLORS.textSecondary} />
-                <Text style={styles.resultLocation}>{item.location}</Text>
-              </View>
-            </View>
-            {item.rating > 0 && (
-              <View style={styles.ratingContainer}>
-                <Ionicons name="star" size={16} color="#FFD700" />
-                <Text style={styles.rating}>{item.rating.toFixed(1)}</Text>
-                {typeof item.reviews === 'number' && item.reviews > 0 && (
-                  <Text style={styles.reviewsText}>({item.reviews})</Text>
+                  <Text style={styles.pricePeriod}>/ đêm</Text>
                 )}
               </View>
             )}
           </View>
-          <Text style={styles.resultDescription} numberOfLines={item.type === 'flight' ? 3 : 2}>
-            {item.description || 'Không có mô tả'}
-          </Text>
-          {item.price && item.price > 0 && (
-            <View style={styles.priceContainer}>
-              <Text style={styles.price}>
-                {item.price.toLocaleString('vi-VN')} {String(item.currency || 'VND')}
-              </Text>
-              {item.type === 'flight' && (
-                <Text style={styles.pricePeriod}>/ người</Text>
-              )}
-              {item.type === 'hotel' && (
-                <Text style={styles.pricePeriod}>/ đêm</Text>
-              )}
-            </View>
-          )}
-          <View style={styles.resultActions}>
-            <TouchableOpacity
-              style={styles.detailButton}
-              onPress={(e) => {
-                if (e) {
-                  e.stopPropagation?.();
-                  e.preventDefault?.();
-                }
-                handleItemClick(item);
-              }}
-            >
-              <Ionicons name="information-circle-outline" size={16} color={COLORS.primary} />
-              <Text style={styles.detailButtonText}>Chi tiết</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.addToItineraryButton}
-              onPress={(e) => {
-                if (e) {
-                  e.stopPropagation?.();
-                  e.preventDefault?.();
-                }
-                handleAddToItinerary(item, e);
-              }}
-            >
-              <Ionicons name="calendar-outline" size={16} color={COLORS.white} />
-              <Text style={styles.addToItineraryButtonText}>Thêm lịch trình</Text>
-            </TouchableOpacity>
-          </View>
+        </TouchableOpacity>
+        <View style={styles.resultActions}>
+          <TouchableOpacity
+            style={styles.detailButton}
+            onPress={(e) => {
+              e?.stopPropagation?.();
+              e?.preventDefault?.();
+              handleItemClick(item);
+            }}
+            // @ts-ignore
+            onClick={(e: any) => {
+              e?.stopPropagation?.();
+              e?.preventDefault?.();
+              handleItemClick(item);
+            }}
+          >
+            <Ionicons name="information-circle-outline" size={16} color={COLORS.primary} />
+            <Text style={styles.detailButtonText}>Chi tiết</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.addToItineraryButton}
+            onPress={(e) => {
+              e?.stopPropagation?.();
+              e?.preventDefault?.();
+              handleAddToItinerary(item, e);
+            }}
+            // @ts-ignore
+            onClick={(e: any) => {
+              e?.stopPropagation?.();
+              e?.preventDefault?.();
+              handleAddToItinerary(item, e);
+            }}
+          >
+            <Ionicons name="calendar-outline" size={16} color={COLORS.white} />
+            <Text style={styles.addToItineraryButtonText}>Thêm lịch trình</Text>
+          </TouchableOpacity>
         </View>
-      </TouchableOpacity>
+      </View>
     );
   };
 
@@ -1687,18 +1692,27 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.xl,
     marginBottom: SPACING.lg,
     overflow: 'hidden',
-    flexDirection: 'row',
     borderWidth: 1,
     borderColor: COLORS.border,
     ...SHADOWS.md,
     ...Platform.select({
       web: {
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+        ':hover': {
+          borderColor: COLORS.primaryLight,
+          ...SHADOWS.lg,
+        },
+      },
+    }),
+  },
+  resultCardClickable: {
+    flexDirection: 'row',
+    ...Platform.select({
+      web: {
         cursor: 'pointer',
         transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
         ':hover': {
-          transform: 'translateY(-4px)',
-          borderColor: COLORS.primaryLight,
-          ...SHADOWS.lg,
+          transform: 'translateY(-2px)',
         },
       },
     }),
@@ -1752,7 +1766,7 @@ const styles = StyleSheet.create({
   resultInfo: {
     flex: 1,
     padding: 20,
-    justifyContent: 'space-between',
+    paddingBottom: 12,
   },
   resultHeader: {
     flexDirection: 'row',
@@ -1831,7 +1845,9 @@ const styles = StyleSheet.create({
   resultActions: {
     flexDirection: 'row',
     gap: 12,
-    marginTop: 16,
+    paddingHorizontal: 20,
+    paddingBottom: 16,
+    paddingTop: 0,
   },
   detailButton: {
     flex: 1,

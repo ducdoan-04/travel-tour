@@ -1,7 +1,7 @@
-import { COLORS, SPACING, RADIUS, SHADOWS } from '@/constants/theme';
+import { COLORS, RADIUS, SHADOWS } from '@/constants/theme';
 import { Ionicons } from '@expo/vector-icons';
 import React from 'react';
-import { Image, StyleSheet, Text, TouchableOpacity, View, Platform } from 'react-native';
+import { Image, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 
 interface RecommendationCardProps {
   id: string;
@@ -53,88 +53,104 @@ export default function RecommendationCard({
   };
 
   return (
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.8}>
-      {image ? (
-        <Image source={{ uri: image }} style={styles.image} resizeMode="cover" />
-      ) : (
-        <View style={styles.imagePlaceholder}>
-          <Text style={styles.placeholderIcon}>{getTypeIcon()}</Text>
-        </View>
-      )}
-      
-      <View style={styles.content}>
-        <View style={styles.header}>
-          <Text style={styles.name} numberOfLines={2}>
-            {name}
-          </Text>
-          {rating && (
-            <View style={styles.rating}>
-              <Ionicons name="star" size={14} color="#FFB800" />
-              <Text style={styles.ratingText}>{rating.toFixed(1)}</Text>
-            </View>
+    <View style={styles.card}>
+      <TouchableOpacity style={styles.touchableArea} onPress={onPress} activeOpacity={0.8}>
+        {image ? (
+          <Image source={{ uri: image }} style={styles.image} resizeMode="cover" />
+        ) : (
+          <View style={styles.imagePlaceholder}>
+            <Text style={styles.placeholderIcon}>{getTypeIcon()}</Text>
+          </View>
+        )}
+        
+        <View style={styles.topContent}>
+          <View style={styles.header}>
+            <Text style={styles.name} numberOfLines={2}>
+              {name}
+            </Text>
+            {rating && (
+              <View style={styles.rating}>
+                <Ionicons name="star" size={14} color="#FFB800" />
+                <Text style={styles.ratingText}>{rating.toFixed(1)}</Text>
+              </View>
+            )}
+          </View>
+
+          <View style={styles.location}>
+            <Ionicons name="location-outline" size={14} color={COLORS.textSecondary} />
+            <Text style={styles.locationText} numberOfLines={1}>
+              {location}
+            </Text>
+          </View>
+
+          {description && (
+            <Text style={styles.description} numberOfLines={2}>
+              {description}
+            </Text>
           )}
+
+          {price ? (
+            price > 0 && <Text style={styles.price}>{formatPrice(price)}</Text>
+          ) : null}
         </View>
+      </TouchableOpacity>
 
-        <View style={styles.location}>
-          <Ionicons name="location-outline" size={14} color={COLORS.textSecondary} />
-          <Text style={styles.locationText} numberOfLines={1}>
-            {location}
-          </Text>
-        </View>
-
-        {description && (
-          <Text style={styles.description} numberOfLines={2}>
-            {description}
-          </Text>
-        )}
-
-        {price && (
-          <Text style={styles.price}>{formatPrice(price)}</Text>
-        )}
-
+      <View style={styles.bottomContent}>
         <View style={styles.actions}>
+          {onPress && (
+            <TouchableOpacity
+              style={[styles.actionButton, styles.detailButton]}
+              onPress={(e) => {
+                e?.stopPropagation?.();
+                e?.preventDefault?.();
+                onPress();
+              }}
+              // @ts-ignore - web only property
+              onClick={(e: any) => {
+                e?.stopPropagation?.();
+                e?.preventDefault?.();
+                onPress();
+              }}
+            >
+              <Ionicons name="information-circle-outline" size={16} color={COLORS.primary} />
+              <Text style={styles.detailButtonText}>Chi tiết</Text>
+            </TouchableOpacity>
+          )}
+
           {onAddToTrip && (
             <TouchableOpacity
               style={[styles.actionButton, styles.addButton]}
-              onPress={onAddToTrip}
+              onPress={(e) => {
+                e?.stopPropagation?.();
+                e?.preventDefault?.();
+                onAddToTrip();
+              }}
+              // @ts-ignore - web only property
+              onClick={(e: any) => {
+                e?.stopPropagation?.();
+                e?.preventDefault?.();
+                onAddToTrip();
+              }}
             >
-              <Ionicons name="add-circle-outline" size={16} color={COLORS.primary} />
-              <Text style={styles.addButtonText}>Thêm vào chuyến đi</Text>
-            </TouchableOpacity>
-          )}
-          {onBook && (
-            <TouchableOpacity
-              style={[styles.actionButton, styles.bookButton]}
-              onPress={onBook}
-            >
-              <Text style={styles.bookButtonText}>Đặt ngay</Text>
+              <Ionicons name="calendar-outline" size={16} color={COLORS.white} />
+              <Text style={styles.addButtonText}>Thêm lịch trình</Text>
             </TouchableOpacity>
           )}
         </View>
       </View>
-    </TouchableOpacity>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
+    height: '100%',
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.lg,
     overflow: 'hidden',
     borderWidth: 1,
     borderColor: COLORS.border,
     ...SHADOWS.md,
-    ...Platform.select({
-      web: {
-        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-        cursor: 'pointer',
-        ':hover': {
-          ...SHADOWS.lg,
-          transform: 'translateY(-4px)',
-          borderColor: COLORS.primaryLight,
-        },
-      },
-    }),
   },
   image: {
     width: '100%',
@@ -150,8 +166,26 @@ const styles = StyleSheet.create({
   placeholderIcon: {
     fontSize: 48,
   },
-  content: {
+  touchableArea: {
+    flex: 1,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+        ':hover': {
+          transform: 'translateY(-2px)',
+        },
+      },
+    }),
+  },
+  topContent: {
     padding: 12,
+    paddingBottom: 0,
+  },
+  bottomContent: {
+    padding: 12,
+    paddingTop: 8,
+    marginTop: 'auto',
   },
   header: {
     flexDirection: 'row',
@@ -202,6 +236,7 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: 'row',
     gap: 8,
+    marginTop: 'auto',
   },
   actionButton: {
     flex: 1,
@@ -210,24 +245,33 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  addButton: {
-    backgroundColor: COLORS.surfaceLight,
     flexDirection: 'row',
     gap: 4,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'all 0.2s',
+        ':hover': {
+          transform: 'scale(1.05)',
+        },
+      },
+    }),
   },
-  addButtonText: {
+  detailButton: {
+    backgroundColor: COLORS.surfaceLight,
+  },
+  detailButtonText: {
     fontSize: 13,
     color: COLORS.primary,
     fontWeight: '500',
   },
-  bookButton: {
+  addButton: {
     backgroundColor: COLORS.primary,
   },
-  bookButtonText: {
+  addButtonText: {
     fontSize: 13,
     color: COLORS.white,
-    fontWeight: '600',
+    fontWeight: '500',
   },
 });
 

@@ -70,7 +70,7 @@ export const sendMessage = action({
     }));
 
     // Build context from user data
-    const userContext = {
+    const userContext: any = {
       budget: user?.preferences?.budget,
       interests: user?.preferences?.interests || [],
       currency: user?.preferences?.currency || 'VND',
@@ -81,27 +81,90 @@ export const sendMessage = action({
         endDate: trip.endDate,
       })) || [],
       cachedData: "",
+      liveData: [],
     };
 
-    // Fetch recent caches
+    // Fetch real-time data based on user query
     try {
-      const recentCaches = await ctx.runQuery(api.searchCache.getRecentCaches, { limit: 3 });
-      let cacheText = "";
-      let itemCount = 0;
+      // Try to extract destination from message to improve search
+      const popularLocations = [
+        "Hà Nội", "Hồ Chí Minh", "Sài Gòn", "Đà Nẵng", "Huế", "Hội An", 
+        "Nha Trang", "Đà Lạt", "Phú Quốc", "Sapa", "Hạ Long", "Vũng Tàu", 
+        "Cần Thơ", "Quy Nhơn", "Phan Thiết", "Ninh Bình", "Hải Phòng", 
+        "Quảng Bình", "Quảng Nam", "Ninh Thuận", "Bình Thuận"
+      ];
       
-      for (const cache of recentCaches) {
-        if (cache.results && Array.isArray(cache.results)) {
-          for (const item of cache.results) {
-            if (itemCount >= 30) break;
-            cacheText += `- [${item.type.toUpperCase()}] ${item.name} (${item.location}). Giá: ${item.price} VND. Rating: ${item.rating} sao.\n`;
-            itemCount++;
+      let searchQuery = args.message;
+      let originQuery = "";
+      const foundLocations = popularLocations.filter(loc => args.message.toLowerCase().includes(loc.toLowerCase()));
+      
+      if (foundLocations.length > 0) {
+        let dest = foundLocations[0];
+        if (foundLocations.length > 1) {
+          // Look for destination prepositions
+          const destMatch = args.message.match(new RegExp(`(?:đi|đến|tới|ở|tại|du lịch|về)\\s+(${foundLocations.join('|')})`, 'i'));
+          const originMatch = args.message.match(new RegExp(`(?:từ|khởi hành|xuất phát từ)\\s+(${foundLocations.join('|')})`, 'i'));
+          
+          if (destMatch) {
+            dest = popularLocations.find(l => l.toLowerCase() === destMatch[1].toLowerCase()) || destMatch[1];
+          } else if (originMatch) {
+            dest = foundLocations.find(l => l.toLowerCase() !== originMatch[1].toLowerCase()) || dest;
           }
+          if (originMatch) {
+            originQuery = popularLocations.find(l => l.toLowerCase() === originMatch[1].toLowerCase()) || originMatch[1];
+          }
+        }
+        searchQuery = dest;
+      }
+      
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      const departureDate = tomorrow.toISOString().split('T')[0];
+      
+      let returnDate = undefined;
+      const durationMatch = args.message.match(/(\d+)\s*ngày/i);
+      if (durationMatch) {
+        const duration = parseInt(durationMatch[1]);
+        const returnD = new Date(tomorrow);
+        returnD.setDate(tomorrow.getDate() + duration - 1);
+        returnDate = returnD.toISOString().split('T')[0];
+      }
+      
+      console.log('Fetching live data for AI using query:', searchQuery, '(Original:', args.message, ')', 'origin:', originQuery);
+      const searchParams: any = { 
+        query: searchQuery,
+        limit: 200, // Very high limit to bypass hotels filling the array, ensuring we get attractions and restaurants
+      };
+      
+      if (originQuery) {
+        searchParams.origin = originQuery;
+        searchParams.destination = searchQuery;
+        searchParams.departureDate = departureDate;
+        if (returnDate) searchParams.returnDate = returnDate;
+      }
+      
+      const searchResult = await ctx.runAction(api.api.unifiedSearch, searchParams);
+      
+      let cacheText = "";
+      if (searchResult && searchResult.results && searchResult.results.length > 0) {
+        // Ensure a mix of types in liveData instead of just hotels
+        const hotels = searchResult.results.filter((i: any) => i.type === 'hotel').slice(0, 5);
+        const attractions = searchResult.results.filter((i: any) => i.type === 'attraction').slice(0, 7);
+        const restaurants = searchResult.results.filter((i: any) => i.type === 'restaurant').slice(0, 7);
+        const flights = searchResult.results.filter((i: any) => i.type === 'flight').slice(0, 4); // 4 flights to get both outbound and return options
+        userContext.liveData = [...flights, ...hotels, ...attractions, ...restaurants];
+        
+        cacheText = "KẾT QUẢ TÌM KIẾM THỰC TẾ (Sắp xếp Lịch trình dựa trên các địa điểm này):\n";
+        for (const item of userContext.liveData) {
+          cacheText += `- [${item.type.toUpperCase()}] ${item.name} (${item.location}). Giá: ${item.price} VND. Rating: ${item.rating} sao.\n`;
         }
       }
       userContext.cachedData = cacheText;
     } catch (e) {
-      console.log("Error fetching caches for AI:", e);
+      console.log("Error fetching live data for AI:", e);
     }
+
+    // (Removed old recent caches logic to prioritize live data)
 
     console.log('Calling AI service with', aiMessages.length, 'messages');
     
@@ -190,23 +253,86 @@ export const sendMessageWithoutAuth = action({
       content: args.message,
     });
     
-    const userContext: any = { cachedData: "" };
+    const userContext: any = { cachedData: "", liveData: [] };
+    
+    // Fetch real-time data based on user query
     try {
-      const recentCaches = await ctx.runQuery(api.searchCache.getRecentCaches, { limit: 3 });
-      let cacheText = "";
-      let itemCount = 0;
-      for (const cache of recentCaches) {
-        if (cache.results && Array.isArray(cache.results)) {
-          for (const item of cache.results) {
-            if (itemCount >= 30) break;
-            cacheText += `- [${item.type.toUpperCase()}] ${item.name} (${item.location}). Giá: ${item.price} VND. Rating: ${item.rating} sao.\n`;
-            itemCount++;
+      // Try to extract destination from message to improve search
+      const popularLocations = [
+        "Hà Nội", "Hồ Chí Minh", "Sài Gòn", "Đà Nẵng", "Huế", "Hội An", 
+        "Nha Trang", "Đà Lạt", "Phú Quốc", "Sapa", "Hạ Long", "Vũng Tàu", 
+        "Cần Thơ", "Quy Nhơn", "Phan Thiết", "Ninh Bình", "Hải Phòng", 
+        "Quảng Bình", "Quảng Nam", "Ninh Thuận", "Bình Thuận"
+      ];
+      
+      let searchQuery = args.message;
+      let originQuery = "";
+      const foundLocations = popularLocations.filter(loc => args.message.toLowerCase().includes(loc.toLowerCase()));
+      
+      if (foundLocations.length > 0) {
+        let dest = foundLocations[0];
+        if (foundLocations.length > 1) {
+          // Look for destination prepositions
+          const destMatch = args.message.match(new RegExp(`(?:đi|đến|tới|ở|tại|du lịch|về)\\s+(${foundLocations.join('|')})`, 'i'));
+          const originMatch = args.message.match(new RegExp(`(?:từ|khởi hành|xuất phát từ)\\s+(${foundLocations.join('|')})`, 'i'));
+          
+          if (destMatch) {
+            dest = popularLocations.find(l => l.toLowerCase() === destMatch[1].toLowerCase()) || destMatch[1];
+          } else if (originMatch) {
+            dest = foundLocations.find(l => l.toLowerCase() !== originMatch[1].toLowerCase()) || dest;
           }
+          if (originMatch) {
+            originQuery = popularLocations.find(l => l.toLowerCase() === originMatch[1].toLowerCase()) || originMatch[1];
+          }
+        }
+        searchQuery = dest;
+      }
+      
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      const departureDate = tomorrow.toISOString().split('T')[0];
+      
+      let returnDate = undefined;
+      const durationMatch = args.message.match(/(\d+)\s*ngày/i);
+      if (durationMatch) {
+        const duration = parseInt(durationMatch[1]);
+        const returnD = new Date(tomorrow);
+        returnD.setDate(tomorrow.getDate() + duration - 1);
+        returnDate = returnD.toISOString().split('T')[0];
+      }
+      
+      console.log('Fetching live data for AI (without auth) using query:', searchQuery, 'origin:', originQuery);
+      const searchParams: any = { 
+        query: searchQuery,
+        limit: 200, // Very high limit to bypass hotels filling the array, ensuring we get attractions and restaurants
+      };
+      
+      if (originQuery) {
+        searchParams.origin = originQuery;
+        searchParams.destination = searchQuery;
+        searchParams.departureDate = departureDate;
+        if (returnDate) searchParams.returnDate = returnDate;
+      }
+      
+      const searchResult = await ctx.runAction(api.api.unifiedSearch, searchParams);
+      
+      let cacheText = "";
+      if (searchResult && searchResult.results && searchResult.results.length > 0) {
+        // Ensure a mix of types in liveData instead of just hotels
+        const hotels = searchResult.results.filter((i: any) => i.type === 'hotel').slice(0, 5);
+        const attractions = searchResult.results.filter((i: any) => i.type === 'attraction').slice(0, 7);
+        const restaurants = searchResult.results.filter((i: any) => i.type === 'restaurant').slice(0, 7);
+        const flights = searchResult.results.filter((i: any) => i.type === 'flight').slice(0, 4);
+        userContext.liveData = [...flights, ...hotels, ...attractions, ...restaurants];
+        
+        cacheText = "KẾT QUẢ TÌM KIẾM THỰC TẾ (Sắp xếp Lịch trình dựa trên các địa điểm này):\n";
+        for (const item of userContext.liveData) {
+          cacheText += `- [${item.type.toUpperCase()}] ${item.name} (${item.location}). Giá: ${item.price} VND. Rating: ${item.rating} sao.\n`;
         }
       }
       userContext.cachedData = cacheText;
     } catch (e) {
-      console.log("Error fetching caches for AI:", e);
+      console.log("Error fetching live data for AI (without auth):", e);
     }
 
     // Call AI service without user context but with cached data

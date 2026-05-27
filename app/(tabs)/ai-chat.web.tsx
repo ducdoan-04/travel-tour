@@ -11,15 +11,16 @@ import { useAction, useMutation, useQuery } from 'convex/react';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
+    ActivityIndicator,
+    Alert,
+    Modal,
+    Platform,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
 } from 'react-native';
 
 interface AIChatWebProps {
@@ -60,6 +61,7 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isTyping, setIsTyping] = useState(false);
   const [currentConversationId, setCurrentConversationId] = useState<Id<'aiConversations'> | null>(null);
+  const [selectedRecForTrip, setSelectedRecForTrip] = useState<Recommendation | null>(null);
   const scrollViewRef = useRef<ScrollView>(null);
   
   // Debug logging for props
@@ -116,6 +118,7 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
   const sendMessageWithoutAuth = useAction(api.aiActions.sendMessageWithoutAuth);
   const createConversation = useMutation(api.ai.createConversation);
   const updateItinerary = useMutation(api.trips.updateItinerary);
+  const createBooking = useMutation(api.bookings.createBooking);
   
   // Get user trips for adding recommendations
   const userTrips = useQuery(api.trips.getUserTrips, 
@@ -422,131 +425,50 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
       return;
     }
 
-    // Get available trips
-    const trips = userTrips || [];
-    
-    if (trips.length === 0) {
-      // No trips, ask to create new one
-      Alert.alert(
-        'Thêm vào chuyến đi',
-        'Bạn chưa có chuyến đi nào. Bạn có muốn tạo chuyến đi mới không?',
-        [
-          {
-            text: 'Hủy',
-            style: 'cancel',
-          },
-          {
-            text: 'Tạo chuyến đi mới',
-            onPress: () => {
-              router.push('/(tabs)/planning');
-            },
-          },
-        ]
-      );
-      return;
-    }
-
-    // Show trip selection
-    const tripOptions = trips.map(trip => ({
-      text: `${trip.title} - ${trip.destination}`,
-      onPress: async () => {
-        try {
-          await addRecommendationToTrip(recommendation, trip._id);
-          Alert.alert('Thành công', `Đã thêm "${recommendation.name}" vào chuyến đi "${trip.title}"`);
-        } catch (error: any) {
-          console.error('Error adding to trip:', error);
-          Alert.alert('Lỗi', error.message || 'Không thể thêm vào chuyến đi. Vui lòng thử lại.');
-        }
-      },
-    }));
-
-    Alert.alert(
-      'Thêm vào chuyến đi',
-      `Chọn chuyến đi để thêm "${recommendation.name}":`,
-      [
-        {
-          text: 'Hủy',
-          style: 'cancel',
-        },
-        ...tripOptions,
-        {
-          text: 'Tạo chuyến đi mới',
-          onPress: () => {
-            router.push('/(tabs)/planning');
-          },
-        },
-      ]
-    );
+    // Instead of using Alert.alert with multiple buttons which fails on Web, we open a custom Modal
+    setSelectedRecForTrip(recommendation);
   };
 
   const addRecommendationToTrip = async (recommendation: Recommendation, tripId: Id<'trips'>) => {
+    if (!convexUser?._id) throw new Error('Vui lòng đăng nhập');
+
     // Get current trip
     const trip = userTrips?.find(t => t._id === tripId);
     if (!trip) {
       throw new Error('Không tìm thấy chuyến đi');
     }
 
-    // Get or create itinerary
-    let itinerary = trip.itinerary || [];
-    
-    // If no itinerary, create default days from startDate to endDate
-    if (itinerary.length === 0 && trip.startDate && trip.endDate) {
-      const start = new Date(trip.startDate);
-      const end = new Date(trip.endDate);
-      const days: any[] = [];
-      
-      let currentDate = new Date(start);
-      let dayNumber = 1;
-      
-      while (currentDate <= end) {
-        days.push({
-          day: dayNumber,
-          date: currentDate.toISOString().split('T')[0],
-          activities: [],
-        });
-        currentDate.setDate(currentDate.getDate() + 1);
-        dayNumber++;
-      }
-      
-      itinerary = days;
-    }
+    // Map item type
+    const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
+      'hotel': 'hotel',
+      'flight': 'flight',
+      'attraction': 'attraction',
+      'restaurant': 'restaurant',
+    };
+    const bookingType = itemTypeMap[recommendation.type] || 'attraction';
 
-    // Add activity to first day (or user can move it later)
-    if (itinerary.length > 0) {
-      const newActivity = {
-        id: `activity_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-        name: recommendation.name,
-        type: recommendation.type,
-        location: {
-          name: recommendation.location,
-          address: recommendation.location,
-          coordinates: {
-            lat: 0,
-            lng: 0,
-          },
-        },
-        time: '09:00', // Default time
-        duration: recommendation.type === 'hotel' ? 1440 : 120, // Hotel: 24h, others: 2h
-        cost: recommendation.price,
-        description: recommendation.description,
-        image: recommendation.image,
-      };
+    const locationStr = recommendation.location || 'N/A';
+    const locationParts = locationStr.split(',');
+    const locationName = locationParts[0]?.trim() || locationStr;
 
-      // Create new itinerary array with updated first day
-      const updatedItinerary = [...itinerary];
-      updatedItinerary[0] = {
-        ...updatedItinerary[0],
-        activities: [...(updatedItinerary[0].activities || []), newActivity],
-      };
-      
-      // Update itinerary
-      await updateItinerary({
-        tripId,
-        itinerary: updatedItinerary,
-      });
-    } else {
-      throw new Error('Chuyến đi chưa có lịch trình. Vui lòng tạo lịch trình trước.');
-    }
+    const bookingData: any = {
+      tripId,
+      userId: convexUser._id,
+      type: bookingType,
+      provider: 'ai',
+      externalId: String(recommendation.id || Date.now()),
+      name: recommendation.name || 'Unnamed',
+      description: recommendation.description || undefined,
+      location: {
+        name: locationName,
+        address: locationStr,
+        coordinates: { lat: 0, lng: 0 },
+      },
+      price: recommendation.price || 0,
+      currency: 'VND',
+    };
+
+    await createBooking(bookingData);
   };
 
   const handleBook = (recommendation: Recommendation) => {
@@ -616,28 +538,6 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
   const getQuickActions = (recommendations?: Recommendation[]) => {
     const actions = [];
     
-    if (recommendations && recommendations.length > 0) {
-      actions.push({
-        id: '1',
-        label: 'Thêm vào chuyến đi',
-        icon: 'add-circle-outline' as const,
-        onPress: () => {
-          if (recommendations.length === 1) {
-            handleAddToTrip(recommendations[0]);
-          } else {
-            Alert.alert(
-              'Thêm vào chuyến đi',
-              'Chọn một gợi ý để thêm vào chuyến đi',
-              recommendations.map((rec) => ({
-                text: rec.name,
-                onPress: () => handleAddToTrip(rec),
-              })).concat([{ text: 'Hủy', style: 'cancel' as const }])
-            );
-          }
-        },
-      });
-    }
-    
     if (currentConversationId && convexUser?._id) {
       actions.push({
         id: '2',
@@ -652,18 +552,6 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
           } catch (error: any) {
             Alert.alert('Lỗi', error.message || 'Không thể tạo lịch trình.');
           }
-        },
-      });
-    }
-    
-    if (recommendations && recommendations.length > 0) {
-      actions.push({
-        id: '3',
-        label: 'Tìm kiếm tương tự',
-        icon: 'search-outline' as const,
-        onPress: () => {
-          const firstRec = recommendations[0];
-          setInputText(`Tìm ${firstRec.type === 'hotel' ? 'khách sạn' : firstRec.type === 'restaurant' ? 'nhà hàng' : 'điểm tham quan'} tương tự ${firstRec.name}`);
         },
       });
     }
@@ -734,29 +622,7 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
 
         {/* Chat Area */}
         <View style={styles.chatArea}>
-          {/* Banner for non-logged-in users */}
-          {(!user || !user.id || !convexUser?._id) && (
-            <View style={styles.loginBanner}>
-              <View style={styles.loginBannerContent}>
-                <Ionicons name="information-circle-outline" size={20} color={COLORS.primary} />
-                <Text style={styles.loginBannerText}>
-                  {!user || !user.id 
-                    ? 'Bạn đang chat ở chế độ khách. Đăng nhập để lưu lịch sử trò chuyện và tạo cuộc trò chuyện mới.'
-                    : convexUser === undefined
-                    ? 'Đang tải thông tin tài khoản...'
-                    : 'Đang tạo tài khoản của bạn...'}
-                </Text>
-                {(!user || !user.id) && (
-                  <TouchableOpacity
-                    style={styles.loginButton}
-                    onPress={() => router.push('/(auth)/login')}
-                  >
-                    <Text style={styles.loginButtonText}>Đăng nhập</Text>
-                  </TouchableOpacity>
-                )}
-              </View>
-            </View>
-          )}
+          {/* Banner removed per user request */}
           {messages.length === 1 && messages[0].isUser === false && (
             <QuickSuggestions
               suggestions={quickSuggestions}
@@ -789,7 +655,6 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
                       recommendations={message.recommendations}
                       onPress={(rec) => router.push(`/item-details?id=${rec.id}&type=${rec.type}`)}
                       onAddToTrip={(rec) => handleAddToTrip(rec)}
-                      onBook={(rec) => handleBook(rec)}
                     />
                   )}
                   {message.isUser === false && (
@@ -854,6 +719,88 @@ export default function AIChatWeb({ user, convexUser }: AIChatWebProps) {
           </View>
         </View>
       </View>
+
+      {/* Trip Selection Modal */}
+      <Modal
+        visible={!!selectedRecForTrip}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setSelectedRecForTrip(null)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContent}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Thêm vào chuyến đi</Text>
+              <TouchableOpacity onPress={() => setSelectedRecForTrip(null)} style={styles.modalCloseButton}>
+                <Ionicons name="close" size={24} color={COLORS.textSecondary} />
+              </TouchableOpacity>
+            </View>
+            
+            <Text style={styles.modalSubtitle}>
+              Chọn chuyến đi để thêm "{selectedRecForTrip?.name}"
+            </Text>
+            
+            <ScrollView style={styles.modalScroll}>
+              {userTrips?.map((trip) => (
+                <TouchableOpacity 
+                  key={trip._id} 
+                  style={styles.modalTripItem}
+                  onPress={async () => {
+                    if (!selectedRecForTrip) return;
+                    try {
+                      setSelectedRecForTrip(null);
+                      await addRecommendationToTrip(selectedRecForTrip, trip._id);
+                      Alert.alert('Thành công', `Đã thêm "${selectedRecForTrip.name}" vào chuyến đi "${trip.title}"`);
+                    } catch (error: any) {
+                      console.error('Error adding to trip:', error);
+                      Alert.alert('Lỗi', error.message || 'Không thể thêm vào chuyến đi. Vui lòng thử lại.');
+                    }
+                  }}
+                  // @ts-ignore
+                  onClick={async (e: any) => {
+                    e?.stopPropagation?.();
+                    e?.preventDefault?.();
+                    if (!selectedRecForTrip) return;
+                    try {
+                      setSelectedRecForTrip(null);
+                      await addRecommendationToTrip(selectedRecForTrip, trip._id);
+                      Alert.alert('Thành công', `Đã thêm "${selectedRecForTrip.name}" vào chuyến đi "${trip.title}"`);
+                    } catch (error: any) {
+                      console.error('Error adding to trip:', error);
+                      Alert.alert('Lỗi', error.message || 'Không thể thêm vào chuyến đi. Vui lòng thử lại.');
+                    }
+                  }}
+                >
+                  <Ionicons name="map-outline" size={20} color={COLORS.primary} style={styles.modalTripIcon} />
+                  <View style={styles.modalTripInfo}>
+                    <Text style={styles.modalTripTitle}>{trip.title}</Text>
+                    <Text style={styles.modalTripDest}>{trip.destination}</Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={COLORS.textSecondary} />
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            
+            <TouchableOpacity 
+              style={styles.modalCreateButton}
+              onPress={() => {
+                setSelectedRecForTrip(null);
+                router.push('/(tabs)/planning');
+              }}
+              // @ts-ignore
+              onClick={(e: any) => {
+                e?.stopPropagation?.();
+                e?.preventDefault?.();
+                setSelectedRecForTrip(null);
+                router.push('/(tabs)/planning');
+              }}
+            >
+              <Ionicons name="add" size={20} color={COLORS.primary} />
+              <Text style={styles.modalCreateText}>Tạo chuyến đi mới</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1015,6 +962,83 @@ const styles = StyleSheet.create({
     color: COLORS.white,
     fontSize: 13,
     fontWeight: '600',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  modalContent: {
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    width: '90%',
+    maxWidth: 400,
+    maxHeight: '80%',
+    padding: 20,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  modalCloseButton: {
+    padding: 4,
+  },
+  modalSubtitle: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+    marginBottom: 16,
+  },
+  modalScroll: {
+    maxHeight: 300,
+  },
+  modalTripItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 12,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+    borderRadius: 8,
+    marginBottom: 8,
+    backgroundColor: COLORS.background,
+  },
+  modalTripIcon: {
+    marginRight: 12,
+  },
+  modalTripInfo: {
+    flex: 1,
+  },
+  modalTripTitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  modalTripDest: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  modalCreateButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
+    marginTop: 8,
+    backgroundColor: COLORS.surfaceLight,
+    borderRadius: 8,
+  },
+  modalCreateText: {
+    marginLeft: 8,
+    fontSize: 15,
+    fontWeight: '600',
+    color: COLORS.primary,
   },
 });
 
