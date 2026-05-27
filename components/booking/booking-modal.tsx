@@ -1043,6 +1043,7 @@ const styles = StyleSheet.create({
   },
   dateInput: {
     width: '100%',
+    boxSizing: 'border-box',
     backgroundColor: COLORS.surface,
     padding: SPACING.md,
     borderRadius: RADIUS.md,
@@ -1064,6 +1065,7 @@ const styles = StyleSheet.create({
   },
   numberInput: {
     width: '100%',
+    boxSizing: 'border-box',
     backgroundColor: COLORS.surface,
     padding: SPACING.md,
     borderRadius: RADIUS.md,
