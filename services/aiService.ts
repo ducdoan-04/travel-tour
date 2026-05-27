@@ -115,14 +115,10 @@ Khi đề xuất các địa điểm, khách sạn, nhà hàng, hãy giải thí
       
 YÊU CẦU BẮT BUỘC:
 1. Bạn CHỈ ĐƯỢC PHÉP sử dụng các địa điểm có trong KẾT QUẢ TÌM KIẾM THỰC TẾ (nếu có). TUYỆT ĐỐI KHÔNG tự bịa ra tên địa điểm, nhà hàng hay khách sạn nào khác ngoài danh sách được cung cấp.
-2. Bạn PHẢI trả về KẾT QUẢ DƯỚI DẠNG JSON hợp lệ với cấu trúc sau (không có bất kỳ text nào nằm ngoài JSON block):
-\`\`\`json
-{
-  "message": "Câu trả lời giải thích chi tiết và tự nhiên của bạn...",
-  "recommendationNames": ["Tên địa điểm 1", "Tên địa điểm 2"]
-}
-\`\`\`
-Nếu không có gợi ý cụ thể, hãy để mảng recommendationNames rỗng.`;
+2. Trả lời BẰNG TIẾNG VIỆT, chi tiết, đầy đủ bằng text thông thường (markdown). Nếu lập lịch trình thì PHẢI trả lời TOÀN BỘ từng ngày, KHÔNG được tóm tắt hay cắt ngắn.
+3. Ở DÒNG CUỐI CÙNG của câu trả lời (SAU tất cả nội dung), thêm đúng một dòng theo định dạng này để hệ thống trích xuất gợi ý:
+RECOMMENDATIONS_JSON: {"names": ["Tên địa điểm 1", "Tên địa điểm 2"]}
+Nếu không có gợi ý cụ thể, để mảng rỗng: RECOMMENDATIONS_JSON: {"names": []}`;
 
     // Convert messages to HF format
     const chatHistory = messages.map(msg => ({
@@ -137,79 +133,102 @@ Nếu không có gợi ý cụ thể, hãy để mảng recommendationNames rỗ
         { role: "system", content: systemPrompt },
         ...chatHistory
       ],
-      max_tokens: 1500,
+      max_tokens: 4096,
       temperature: 0.7,
-      response_format: { type: "json_object" },
     });
 
-    let text = response.choices[0]?.message?.content || "{}";
+    let text = response.choices[0]?.message?.content || "";
     
-    // Parse JSON
     let aiMessage = "Xin lỗi, tôi không thể xử lý dữ liệu lúc này.";
     let finalRecommendations: AIRecommendation[] = [];
     
     try {
-      // Remove markdown JSON formatting if present
-      let cleanText = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+      // AI now returns free-form markdown text with RECOMMENDATIONS_JSON tag at the end
+      const recTagMatch = text.match(/RECOMMENDATIONS_JSON:\s*.*?(\{.*?\})/);
+      let recNames: string[] = [];
       
-      // Some LLMs output conversational text followed by a JSON block.
-      // If we find a JSON block, let's try to extract it.
-      const jsonStartIndex = cleanText.indexOf('{');
-      const textBeforeJson = jsonStartIndex > 0 ? cleanText.substring(0, jsonStartIndex).trim() : '';
-      const potentialJson = jsonStartIndex >= 0 ? cleanText.substring(jsonStartIndex) : cleanText;
+      if (recTagMatch) {
+        try {
+          const recData = JSON.parse(recTagMatch[1]);
+          recNames = Array.isArray(recData.names) ? recData.names : [];
+        } catch (_) { /* ignore */ }
+        // Strip the tag line from message
+        aiMessage = text.replace(/RECOMMENDATIONS_JSON:\s*\{[^\n]+\}\s*$/, '').trim();
+      } else {
+        aiMessage = text.trim();
+      }
       
-      try {
-        const parsed = JSON.parse(potentialJson);
-        // If the AI output conversational text before JSON, prefer it if it's long enough, 
-        // as the JSON message might be truncated or redundant.
-        aiMessage = (textBeforeJson.length > 100) ? textBeforeJson : (parsed.message || cleanText);
-        
-        // Extract recommendationNames if AI provided them
-        const recNames = Array.isArray(parsed.recommendationNames) ? parsed.recommendationNames : [];
-        
-        if (recNames.length > 0 && userContext && userContext.liveData && Array.isArray(userContext.liveData)) {
-          const matchedRecs = userContext.liveData.filter((item: any) => 
-            recNames.some((name: string) => 
-              item.name.toLowerCase().includes(name.toLowerCase()) || 
-              name.toLowerCase().includes(item.name.toLowerCase())
+      // Clean up any stray code blocks the model might add
+      aiMessage = aiMessage.replace(/\x60\x60\x60json[\s\S]*?\x60\x60\x60/g, '').replace(/\x60\x60\x60[\s\S]*?\x60\x60\x60/g, '').trim();
+      
+      if (!aiMessage) aiMessage = "Xin lỗi, tôi không thể xử lý dữ liệu lúc này.";
+      
+      // Match recommendations from available items
+      let availableItems: any[] = [];
+      if (userContext?.liveData && Array.isArray(userContext.liveData) && userContext.liveData.length > 0) {
+        availableItems = userContext.liveData;
+      } else if (userContext?.cachedData && typeof userContext.cachedData === 'string') {
+        const lines = userContext.cachedData.split('\n');
+        for (const line of lines) {
+          const match = line.match(/- \[([A-Z]+)\] (.*?) \((.*?)\)\. Giá:/);
+          if (match) {
+            availableItems.push({
+              id: `rec-cache-${availableItems.length}`,
+              type: match[1].toLowerCase(),
+              name: match[2].trim(),
+              location: match[3].trim(),
+              price: 1000000,
+              rating: 4.5,
+              image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800'
+            });
+          }
+        }
+        console.log(`[aiService] Parsed ${availableItems.length} items from cacheText`);
+      }
+
+      if (availableItems.length > 0) {
+        if (recNames.length > 0) {
+          // Primary: use names from tag
+          console.log(`[aiService] Matching against tag names: ${recNames}`);
+          const matched = availableItems.filter((item: any) =>
+            recNames.some((name: string) =>
+              item.name?.toLowerCase().includes(name.toLowerCase()) ||
+              name.toLowerCase().includes(item.name?.toLowerCase() || '')
             )
           );
-          
-          if (matchedRecs.length > 0) {
-            finalRecommendations = matchedRecs;
-          } else {
-            finalRecommendations = userContext.liveData.slice(0, 3);
-          }
-        }
-      } catch (parseErr) {
-        console.log("JSON.parse failed, falling back to regex extraction");
-        
-        // If we have substantial text before the broken JSON, just use that text!
-        if (textBeforeJson.length > 100) {
-          aiMessage = textBeforeJson;
-        } else {
-          // Try regex extraction if there's no text before JSON
-          // The regex now optionally matches end of string in case of truncation
-          const messageMatch = potentialJson.match(/"message"\s*:\s*"([\s\S]*?)(?:"\s*(?:,|\})|$)/);
-          if (messageMatch && messageMatch[1]) {
-            aiMessage = messageMatch[1].replace(/\\n/g, '\n').replace(/\\"/g, '"');
-          } else {
-            // Strip the broken JSON block if possible
-            aiMessage = cleanText.replace(/\{[\s\S]*$/, '').trim() || cleanText;
-          }
-        }
-        
-        // Also try to extract recommendationNames using regex
-        const recNamesMatch = potentialJson.match(/"recommendationNames"\s*:\s*\[([\s\S]*?)\]/);
-        if (recNamesMatch && recNamesMatch[1].trim().length > 0 && userContext && userContext.liveData && Array.isArray(userContext.liveData)) {
-           if (recNamesMatch[1].includes('"')) {
-              finalRecommendations = userContext.liveData.slice(0, 3);
-           }
+          finalRecommendations = matched.length > 0 ? matched : availableItems.filter((item: any) =>
+            item.name && aiMessage.toLowerCase().includes(item.name.toLowerCase())
+          );
+        } else if (aiMessage.length > 100) {
+          // Long response (itinerary) - scan message for mentioned item names
+          const lowerMsg = aiMessage.toLowerCase();
+          const mentioned = availableItems.filter((item: any) =>
+            item.name && lowerMsg.includes(item.name.toLowerCase())
+          );
+          console.log(`[aiService] No tags, scanned for mentions. Found:`, mentioned.map(i => i.name));
+          finalRecommendations = mentioned.length > 0 ? mentioned : availableItems.slice(0, 4);
         }
       }
+      
+      // Fallback: If AI suggested names but they weren't in cache, create dummy cards
+      if (finalRecommendations.length === 0 && recNames.length > 0) {
+        console.log(`[aiService] No matching cache items found. Creating dummy items for:`, recNames);
+        finalRecommendations = recNames.map((name: string, idx: number) => ({
+          id: `rec-ai-${idx}`,
+          type: 'attraction',
+          name: name,
+          location: 'Việt Nam',
+          price: 50000,
+          rating: 4.8,
+          image: 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800',
+          description: 'Gợi ý từ AI'
+        }));
+      }
+      
+      console.log(`[aiService] Final recommendations count: ${finalRecommendations.length}`);
     } catch (e) {
       console.log("Failed entirely to process AI response:", text);
-      aiMessage = text;
+      aiMessage = text || "Xin lỗi, tôi không thể xử lý dữ liệu lúc này.";
     }
 
     return {

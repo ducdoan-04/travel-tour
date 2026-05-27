@@ -33,6 +33,20 @@ function getCityCode(cityName: string): string | null {
     "can tho": "VCA",
     "cantho": "VCA",
     "sapa": "HAN", // Sapa uses Hanoi airport
+    "vũng tàu": "VTG",
+    "vung tau": "VTG",
+    "quy nhơn": "UIH",
+    "quy nhon": "UIH",
+    "phan thiết": "PAN",
+    "phan thiet": "PAN",
+    "buôn ma thuột": "BMV",
+    "buon ma thuot": "BMV",
+    "pleiku": "PXU",
+    "vinh": "VII",
+    "thanh hóa": "THD",
+    "thanh hoa": "THD",
+    "điện biên": "DIN",
+    "dien bien": "DIN",
   };
   
   const normalizedName = cityName.toLowerCase().trim();
@@ -2740,72 +2754,64 @@ export const getMockHotels = action({
     const WIKIPEDIA_ACCESS_TOKEN = process.env.WIKIPEDIA_ACCESS_TOKEN;
     
     const mockHotels = [
-      {
-        id: "1",
-        name: "InterContinental Đà Nẵng",
-        location: "Đà Nẵng",
-        price: 2500000,
-        rating: 4.5,
-        image: "", // Will be set from Wikipedia
-        description: "Khách sạn 5 sao với view biển tuyệt đẹp",
-        category: "beach",
-        tags: ["beach", "luxury"],
-        amenities: ["WiFi", "Pool", "Spa", "Restaurant"],
-        checkIn: "14:00",
-        checkOut: "12:00",
-      },
-      {
-        id: "2",
-        name: "Novotel Đà Nẵng",
-        location: "Đà Nẵng",
-        price: 1800000,
-        rating: 4.3,
-        image: "", // Will be set from Wikipedia
-        description: "Khách sạn 4 sao gần trung tâm thành phố",
-        category: "city",
-        tags: ["city", "urban"],
-        amenities: ["WiFi", "Pool", "Gym", "Restaurant"],
-        checkIn: "14:00",
-        checkOut: "12:00",
-      },
-      {
-        id: "3",
-        name: "Hyatt Regency Đà Nẵng",
-        location: "Đà Nẵng",
-        price: 3200000,
-        rating: 4.7,
-        image: "", // Will be set from Wikipedia
-        description: "Khách sạn 5 sao sang trọng với dịch vụ cao cấp",
-        category: "luxury",
-        tags: ["city", "luxury"],
-        amenities: ["WiFi", "Pool", "Spa", "Gym", "Restaurant", "Bar"],
-        checkIn: "15:00",
-        checkOut: "11:00",
-      },
+      // ===== ĐÀ NẴNG =====
+      { id: "dn1", name: "InterContinental Đà Nẵng", location: "Đà Nẵng", price: 2500000, rating: 4.5, image: "", description: "Khách sạn 5 sao với view biển tuyệt đẹp", category: "beach", tags: ["beach", "luxury"], amenities: ["WiFi", "Pool", "Spa", "Restaurant"], checkIn: "14:00", checkOut: "12:00" },
+      { id: "dn2", name: "Novotel Đà Nẵng", location: "Đà Nẵng", price: 1800000, rating: 4.3, image: "", description: "Khách sạn 4 sao gần trung tâm thành phố", category: "city", tags: ["city", "urban"], amenities: ["WiFi", "Pool", "Gym", "Restaurant"], checkIn: "14:00", checkOut: "12:00" },
+      { id: "dn3", name: "Hyatt Regency Đà Nẵng", location: "Đà Nẵng", price: 3200000, rating: 4.7, image: "", description: "Khách sạn 5 sao sang trọng với dịch vụ cao cấp", category: "luxury", tags: ["city", "luxury"], amenities: ["WiFi", "Pool", "Spa", "Gym", "Restaurant", "Bar"], checkIn: "15:00", checkOut: "11:00" },
+      { id: "dn4", name: "Furama Resort Đà Nẵng", location: "Đà Nẵng", price: 2200000, rating: 4.4, image: "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=800", description: "Resort biển sang trọng với bãi biển riêng", category: "beach", tags: ["beach", "resort"], amenities: ["WiFi", "Pool", "Beach", "Spa", "Restaurant"], checkIn: "14:00", checkOut: "12:00" },
+      // ===== VŨNG TÀU =====
+      { id: "vt1", name: "Pullman Vũng Tàu", location: "Vũng Tàu", price: 1800000, rating: 4.5, image: "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800", description: "Khách sạn 5 sao sang trọng gần bãi biển Front Beach", category: "beach", tags: ["beach", "luxury"], amenities: ["WiFi", "Pool", "Spa", "Restaurant", "Bar"], checkIn: "14:00", checkOut: "12:00" },
+      { id: "vt2", name: "Grand Hotel Vũng Tàu", location: "Vũng Tàu", price: 900000, rating: 4.1, image: "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800", description: "Khách sạn 3 sao lịch sử, vị trí trung tâm gần biển", category: "city", tags: ["city", "beach"], amenities: ["WiFi", "Pool", "Restaurant"], checkIn: "14:00", checkOut: "12:00" },
+      { id: "vt3", name: "Imperial Hotel Vũng Tàu", location: "Vũng Tàu", price: 1200000, rating: 4.2, image: "https://images.unsplash.com/photo-1445019980597-93fa8acb246c?w=800", description: "Khách sạn 4 sao với view biển Back Beach tuyệt đẹp", category: "beach", tags: ["beach", "sea view"], amenities: ["WiFi", "Pool", "Sea View", "Restaurant"], checkIn: "14:00", checkOut: "12:00" },
+      { id: "vt4", name: "Sammy Hotel Vũng Tàu", location: "Vũng Tàu", price: 650000, rating: 3.9, image: "https://images.unsplash.com/photo-1578683010236-d716f9a3f461?w=800", description: "Khách sạn 3 sao tiện lợi, giá cả hợp lý", category: "city", tags: ["affordable", "city"], amenities: ["WiFi", "Restaurant"], checkIn: "14:00", checkOut: "12:00" },
+      // ===== HUẾ =====
+      { id: "hue1", name: "Azerai La Résidence Huế", location: "Huế", price: 2800000, rating: 4.7, image: "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=800", description: "Khách sạn di sản sang trọng bên bờ sông Hương", category: "heritage", tags: ["heritage", "luxury", "river view"], amenities: ["WiFi", "Pool", "Spa", "Restaurant", "Bar"], checkIn: "14:00", checkOut: "12:00" },
+      { id: "hue2", name: "Green Hotel Huế", location: "Huế", price: 700000, rating: 4.2, image: "https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=800", description: "Khách sạn 3 sao thân thiện, gần các điểm tham quan", category: "city", tags: ["affordable", "central"], amenities: ["WiFi", "Restaurant", "Breakfast"], checkIn: "14:00", checkOut: "12:00" },
+      { id: "hue3", name: "Indochine Palace Huế", location: "Huế", price: 1500000, rating: 4.4, image: "https://images.unsplash.com/photo-1571896349842-33c89424de2d?w=800", description: "Khách sạn 4 sao phong cách Đông Dương lịch sử", category: "heritage", tags: ["heritage", "colonial"], amenities: ["WiFi", "Pool", "Spa", "Restaurant"], checkIn: "14:00", checkOut: "12:00" },
+      // ===== HÀ NỘI =====
+      { id: "hn1", name: "Sofitel Legend Metropole Hà Nội", location: "Hà Nội", price: 5500000, rating: 4.9, image: "https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?w=800", description: "Khách sạn lịch sử biểu tượng của Hà Nội, di sản thế giới", category: "heritage", tags: ["heritage", "luxury", "iconic"], amenities: ["WiFi", "Pool", "Spa", "Restaurant", "Bar", "Gym"], checkIn: "15:00", checkOut: "12:00" },
+      { id: "hn2", name: "Melia Hà Nội", location: "Hà Nội", price: 2000000, rating: 4.3, image: "https://images.unsplash.com/photo-1551882547-ff40c4a49f8e?w=800", description: "Khách sạn 5 sao hiện đại trung tâm thành phố", category: "business", tags: ["business", "luxury", "central"], amenities: ["WiFi", "Pool", "Spa", "Restaurant", "Bar"], checkIn: "14:00", checkOut: "12:00" },
+      { id: "hn3", name: "Hanoi La Siesta Hotel", location: "Hà Nội", price: 1200000, rating: 4.6, image: "https://images.unsplash.com/photo-1499856871958-5b9357452202?w=800", description: "Boutique hotel sang trọng tại Phố Cổ Hà Nội", category: "boutique", tags: ["boutique", "old quarter"], amenities: ["WiFi", "Restaurant", "Rooftop Bar", "Spa"], checkIn: "14:00", checkOut: "12:00" },
+      // ===== TP HỒ CHÍ MINH =====
+      { id: "hcm1", name: "Park Hyatt Sài Gòn", location: "Hồ Chí Minh", price: 6000000, rating: 4.9, image: "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=800", description: "Khách sạn 5 sao đẳng cấp tại trung tâm Quận 1", category: "luxury", tags: ["luxury", "iconic", "central"], amenities: ["WiFi", "Pool", "Spa", "Restaurant", "Bar", "Gym"], checkIn: "15:00", checkOut: "12:00" },
+      { id: "hcm2", name: "Caravelle Sài Gòn", location: "Hồ Chí Minh", price: 3500000, rating: 4.6, image: "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800", description: "Khách sạn lịch sử biểu tượng tại trung tâm Sài Gòn", category: "heritage", tags: ["heritage", "central", "rooftop"], amenities: ["WiFi", "Pool", "Rooftop Bar", "Restaurant", "Spa"], checkIn: "14:00", checkOut: "12:00" },
+      { id: "hcm3", name: "Liberty Central Saigon Riverside", location: "Hồ Chí Minh", price: 1500000, rating: 4.2, image: "https://images.unsplash.com/photo-1445019980597-93fa8acb246c?w=800", description: "Khách sạn 4 sao view sông Sài Gòn, vị trí trung tâm", category: "city", tags: ["river view", "central"], amenities: ["WiFi", "Pool", "Restaurant", "Rooftop"], checkIn: "14:00", checkOut: "12:00" },
+      // ===== NHA TRANG =====
+      { id: "nt1", name: "Vinpearl Resort Nha Trang", location: "Nha Trang", price: 3000000, rating: 4.8, image: "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=800", description: "Resort đảo sang trọng với công viên giải trí", category: "resort", tags: ["island", "resort", "theme park"], amenities: ["WiFi", "Pool", "Beach", "Theme Park", "Restaurant"], checkIn: "14:00", checkOut: "12:00" },
+      { id: "nt2", name: "Sheraton Nha Trang", location: "Nha Trang", price: 2500000, rating: 4.5, image: "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800", description: "Khách sạn 5 sao view biển Nha Trang tuyệt vời", category: "beach", tags: ["beach", "luxury", "sea view"], amenities: ["WiFi", "Pool", "Spa", "Restaurant", "Bar"], checkIn: "14:00", checkOut: "12:00" },
+      { id: "nt3", name: "Sunrise Nha Trang Beach Hotel", location: "Nha Trang", price: 1500000, rating: 4.3, image: "https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=800", description: "Khách sạn 4 sao bãi biển, nhạc live hàng đêm", category: "beach", tags: ["beach", "entertainment"], amenities: ["WiFi", "Pool", "Beach Bar", "Restaurant"], checkIn: "14:00", checkOut: "12:00" },
+      // ===== ĐÀ LẠT =====
+      { id: "dl1", name: "Dalat Palace Heritage Hotel", location: "Đà Lạt", price: 3500000, rating: 4.8, image: "https://images.unsplash.com/photo-1571896349842-33c89424de2d?w=800", description: "Khách sạn di sản Pháp cổ kính, nhìn ra hồ Xuân Hương", category: "heritage", tags: ["heritage", "lake view", "colonial"], amenities: ["WiFi", "Restaurant", "Bar", "Garden"], checkIn: "14:00", checkOut: "12:00" },
+      { id: "dl2", name: "Terracotta Hotel Đà Lạt", location: "Đà Lạt", price: 1200000, rating: 4.4, image: "https://images.unsplash.com/photo-1499856871958-5b9357452202?w=800", description: "Boutique hotel phong cách gốm độc đáo giữa rừng thông", category: "boutique", tags: ["boutique", "unique", "forest"], amenities: ["WiFi", "Restaurant", "Garden", "Fireplace"], checkIn: "14:00", checkOut: "12:00" },
+      // ===== HỘI AN =====
+      { id: "ha1", name: "Anantara Hội An Resort", location: "Hội An", price: 3800000, rating: 4.8, image: "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=800", description: "Resort 5 sao sang trọng ven sông Thu Bồn", category: "resort", tags: ["river view", "luxury", "resort"], amenities: ["WiFi", "Pool", "Spa", "Restaurant", "Boat tours"], checkIn: "14:00", checkOut: "12:00" },
+      { id: "ha2", name: "Hội An Historic Hotel", location: "Hội An", price: 1500000, rating: 4.3, image: "https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=800", description: "Khách sạn 4 sao gần phố cổ UNESCO", category: "heritage", tags: ["heritage", "old town"], amenities: ["WiFi", "Pool", "Restaurant", "Bicycle"], checkIn: "14:00", checkOut: "12:00" },
+      // ===== HẠ LONG =====
+      { id: "hl1", name: "Paradise Elegance Cruise", location: "Hạ Long", price: 4500000, rating: 4.9, image: "https://images.unsplash.com/photo-1519046904884-53103b34b206?w=800", description: "Du thuyền 5 sao hạng sang ngắm Vịnh Hạ Long", category: "cruise", tags: ["cruise", "luxury", "bay views"], amenities: ["WiFi", "Spa", "Restaurant", "Kayaking", "Cooking class"], checkIn: "12:00", checkOut: "10:00" },
+      { id: "hl2", name: "Vinpearl Resort Hạ Long", location: "Hạ Long", price: 2800000, rating: 4.6, image: "https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?w=800", description: "Resort cao cấp view Vịnh Hạ Long hùng vĩ", category: "resort", tags: ["resort", "bay view", "luxury"], amenities: ["WiFi", "Pool", "Spa", "Restaurant", "Cable Car"], checkIn: "14:00", checkOut: "12:00" },
+      // ===== PHÚ QUỐC =====
+      { id: "pq1", name: "JW Marriott Phú Quốc", location: "Phú Quốc", price: 6500000, rating: 4.9, image: "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=800", description: "Resort siêu sang trọng phong cách đại học cổ trên đảo", category: "luxury", tags: ["luxury", "beach", "iconic"], amenities: ["WiFi", "Pool", "Beach", "Spa", "Multiple Restaurants", "Gym"], checkIn: "15:00", checkOut: "12:00" },
+      { id: "pq2", name: "Premier Village Phú Quốc", location: "Phú Quốc", price: 4000000, rating: 4.7, image: "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800", description: "Resort biệt thự pool villa nhìn ra biển xanh", category: "resort", tags: ["villa", "beach", "pool"], amenities: ["WiFi", "Private Pool", "Beach", "Spa", "Restaurant"], checkIn: "14:00", checkOut: "12:00" },
+      { id: "pq3", name: "La Veranda Phú Quốc", location: "Phú Quốc", price: 2500000, rating: 4.5, image: "https://images.unsplash.com/photo-1445019980597-93fa8acb246c?w=800", description: "Resort bungalow phong cách Pháp thuộc trên bãi biển", category: "boutique", tags: ["boutique", "colonial", "beach"], amenities: ["WiFi", "Pool", "Beach", "Restaurant", "Bar"], checkIn: "14:00", checkOut: "12:00" },
     ];
 
     // Normalize city name for flexible matching
     const normalizeCity = (city: string): string => {
       const cityLower = city.toLowerCase();
-      // Map common variations to standard city names
-      if (cityLower.includes('đà nẵng') || cityLower.includes('da nang') || cityLower.includes('danang') || cityLower.includes('dad')) {
-        return 'đà nẵng';
-      }
-      if (cityLower.includes('phú quốc') || cityLower.includes('phu quoc') || cityLower.includes('pqc')) {
-        return 'phú quốc';
-      }
-      if (cityLower.includes('hạ long') || cityLower.includes('ha long') || cityLower.includes('halong') || cityLower.includes('vdo')) {
-        return 'hạ long';
-      }
-      if (cityLower.includes('hội an') || cityLower.includes('hoi an') || cityLower.includes('hoian')) {
-        return 'hội an';
-      }
-      if (cityLower.includes('nha trang') || cityLower.includes('nhatrang') || cityLower.includes('cxr')) {
-        return 'nha trang';
-      }
-      if (cityLower.includes('sapa') || cityLower.includes('sa pa')) {
-        return 'sapa';
-      }
+      if (cityLower.includes('đà nẵng') || cityLower.includes('da nang') || cityLower.includes('danang') || cityLower.includes('dad')) return 'đà nẵng';
+      if (cityLower.includes('phú quốc') || cityLower.includes('phu quoc') || cityLower.includes('pqc')) return 'phú quốc';
+      if (cityLower.includes('hạ long') || cityLower.includes('ha long') || cityLower.includes('halong') || cityLower.includes('vdo')) return 'hạ long';
+      if (cityLower.includes('hội an') || cityLower.includes('hoi an') || cityLower.includes('hoian')) return 'hội an';
+      if (cityLower.includes('nha trang') || cityLower.includes('nhatrang') || cityLower.includes('cxr')) return 'nha trang';
+      if (cityLower.includes('sapa') || cityLower.includes('sa pa')) return 'sapa';
+      if (cityLower.includes('vũng tàu') || cityLower.includes('vung tau')) return 'vũng tàu';
+      if (cityLower.includes('huế') || cityLower.includes('hue')) return 'huế';
+      if (cityLower.includes('hà nội') || cityLower.includes('hanoi') || cityLower.includes('han')) return 'hà nội';
+      if (cityLower.includes('hồ chí minh') || cityLower.includes('ho chi minh') || cityLower.includes('sài gòn') || cityLower.includes('saigon') || cityLower.includes('sgn')) return 'hồ chí minh';
+      if (cityLower.includes('đà lạt') || cityLower.includes('da lat') || cityLower.includes('dalat') || cityLower.includes('dli')) return 'đà lạt';
+      if (cityLower.includes('quy nhơn') || cityLower.includes('quy nhon')) return 'quy nhơn';
+      if (cityLower.includes('phan thiết') || cityLower.includes('phan thiet')) return 'phan thiết';
+      if (cityLower.includes('cần thơ') || cityLower.includes('can tho') || cityLower.includes('vca')) return 'cần thơ';
       return cityLower;
     };
 
@@ -3528,6 +3534,74 @@ export const unifiedSearch = action({
         for (const p of attractionPlaces.slice(0, limit)) allResults.push(await mapPlace(p, "attraction"));
         for (const p of restaurantPlaces.slice(0, limit)) allResults.push(await mapPlace(p, "restaurant"));
         
+        // --- FALLBACK MOCK DATA FOR ATTRACTIONS & RESTAURANTS ---
+        // If SerpAPI failed (quota exceeded) and returned 0 attractions/restaurants, generate generic ones
+        const cityCap = searchQuery.replace(/(^\w|\s\w)/g, m => m.toUpperCase()); // capitalize
+        
+        if (attractionPlaces.length === 0) {
+          console.log(`[unifiedSearch] ⚠️ SerpAPI returned 0 attractions, using mock attractions for ${cityCap}`);
+          allResults.push({
+            id: `mock_attr_1_${searchQuery}`,
+            name: `Trung tâm Văn hóa & Lịch sử ${cityCap}`,
+            type: "attraction",
+            location: `Trung tâm ${cityCap}`,
+            price: 50000,
+            currency: "VND",
+            rating: 4.5,
+            image: "https://images.unsplash.com/photo-1599839619722-39751411ea63?w=800",
+            description: `Điểm tham quan nổi tiếng bậc nhất tại ${cityCap} với nhiều di tích lịch sử và văn hóa độc đáo.`,
+            category: "attraction",
+            tags: ["culture", "history"],
+            metadata: { fallback: true },
+          });
+          allResults.push({
+            id: `mock_attr_2_${searchQuery}`,
+            name: `Khu du lịch sinh thái ${cityCap}`,
+            type: "attraction",
+            location: `Ngoại ô ${cityCap}`,
+            price: 150000,
+            currency: "VND",
+            rating: 4.7,
+            image: "https://images.unsplash.com/photo-1518548419970-58e3b4079ab2?w=800",
+            description: `Nơi lý tưởng để hòa mình vào thiên nhiên, ngắm cảnh đẹp đặc trưng của ${cityCap}.`,
+            category: "attraction",
+            tags: ["nature", "eco"],
+            metadata: { fallback: true },
+          });
+        }
+        
+        if (restaurantPlaces.length === 0) {
+          console.log(`[unifiedSearch] ⚠️ SerpAPI returned 0 restaurants, using mock restaurants for ${cityCap}`);
+          allResults.push({
+            id: `mock_rest_1_${searchQuery}`,
+            name: `Đặc sản địa phương ${cityCap} Quán`,
+            type: "restaurant",
+            location: `Khu ẩm thực ${cityCap}`,
+            price: 200000,
+            currency: "VND",
+            rating: 4.6,
+            image: "https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=800",
+            description: `Nhà hàng chuyên phục vụ các món ăn truyền thống và đặc sản nổi tiếng nhất của ${cityCap}.`,
+            category: "restaurant",
+            tags: ["local food", "traditional"],
+            metadata: { fallback: true },
+          });
+          allResults.push({
+            id: `mock_rest_2_${searchQuery}`,
+            name: `Nhà hàng hải sản/đồ nướng ${cityCap}`,
+            type: "restaurant",
+            location: `Trung tâm ${cityCap}`,
+            price: 450000,
+            currency: "VND",
+            rating: 4.4,
+            image: "https://images.unsplash.com/photo-1555939594-58d7cb561ad1?w=800",
+            description: `Không gian sang trọng, phục vụ các món tươi sống và đồ nướng hảo hạng tại ${cityCap}.`,
+            category: "restaurant",
+            tags: ["seafood", "bbq", "dinner"],
+            metadata: { fallback: true },
+          });
+        }
+        
         console.log(`[unifiedSearch] ✅ SerpAPI results: hotels=${hotelPlaces.length}, attractions=${attractionPlaces.length}, restaurants=${restaurantPlaces.length}`);
       } else if (isFlightOnlySearch) {
         console.log("[unifiedSearch] ✈️ Skipping attractions/restaurants search (flight-only mode)");
@@ -3547,14 +3621,51 @@ export const unifiedSearch = action({
       const origin = getCityCode(originRaw) || originRaw;
       const destinationCode = getCityCode(destinationRaw) || destinationRaw;
 
-      console.log(`[unifiedSearch] ✈️ Flight search params: origin="${origin}", destination="${destinationCode}", departureDate="${departureDate}", adults=${adults}`);
+      // Cities without commercial airports - route via nearest hub
+      const noAirportCities: Record<string, { hub: string; hubName: string; transport: string }> = {
+        "vũng tàu": { hub: "SGN", hubName: "TP Hồ Chí Minh", transport: "tàu cao tốc (1h30) hoặc xe khách (2h)" },
+        "hội an": { hub: "DAD", hubName: "Đà Nẵng", transport: "taxi/xe khách (30 phút)" },
+        "sapa": { hub: "HAN", hubName: "Hà Nội", transport: "xe khách/tàu hỏa (5-6h)" },
+        "ninh bình": { hub: "HAN", hubName: "Hà Nội", transport: "xe khách (2h)" },
+        "mũi né": { hub: "SGN", hubName: "TP Hồ Chí Minh", transport: "xe khách (4-5h)" },
+        "phan thiết": { hub: "SGN", hubName: "TP Hồ Chí Minh", transport: "xe khách (3-4h)" },
+        "hà giang": { hub: "HAN", hubName: "Hà Nội", transport: "xe khách (7-8h)" },
+      };
 
-      if (origin && destinationCode && departureDate && origin.length === 3 && destinationCode.length === 3) {
+      const destNormalized = destinationRaw.toLowerCase().trim();
+      const gatewayInfo = noAirportCities[destNormalized];
+      
+      // If destination has no airport, reroute via hub and add transport card
+      let effectiveDestCode = destinationCode;
+      let groundTransportCard: any = null;
+      if (gatewayInfo && destinationCode.length !== 3) {
+        effectiveDestCode = gatewayInfo.hub;
+        console.log(`[unifiedSearch] ✈️ ${destinationRaw} has no airport, routing via ${gatewayInfo.hubName} (${gatewayInfo.hub})`);
+        const flightImage = "https://images.unsplash.com/photo-1436491865332-7a61a109cc05?w=1920&q=95&auto=format&fit=crop";
+        groundTransportCard = {
+          id: `transport_${gatewayInfo.hub}_${destNormalized.replace(/\s/g, '_')}`,
+          name: `${gatewayInfo.hubName} → ${destinationRaw}`,
+          type: "transport",
+          location: `${gatewayInfo.hubName} → ${destinationRaw}`,
+          price: 150000,
+          currency: "VND",
+          rating: 4.3,
+          image: flightImage,
+          description: `Di chuyển bằng ${gatewayInfo.transport} từ ${gatewayInfo.hubName} đến ${destinationRaw}.`,
+          category: "transport",
+          tags: ["transport", "ground"],
+          metadata: { gateway: true },
+        };
+      }
+
+      console.log(`[unifiedSearch] ✈️ Flight search params: origin="${origin}", destination="${effectiveDestCode}", departureDate="${departureDate}", adults=${adults}`);
+
+      if (origin && effectiveDestCode && departureDate && origin.length === 3 && effectiveDestCode.length === 3) {
         try {
           console.log(`[unifiedSearch] ✈️ Calling Amadeus searchFlights...`);
           const flightData: any = await ctx.runAction(api.api.searchFlights, {
             origin: origin,
-            destination: destinationCode,
+            destination: effectiveDestCode,
             departureDate,
             returnDate: args.returnDate,
             adults,
@@ -3571,7 +3682,9 @@ export const unifiedSearch = action({
           if (offers.length === 0) {
             console.log(`[unifiedSearch] ⚠️ No flights from API, creating estimated flights`);
             // Create at least one estimated flight
-            const routeKey = `${origin}-${destinationCode}`.toLowerCase();
+            const routeKey = `${origin}-${effectiveDestCode}`.toLowerCase();
+            // Use gateway hub display name if routing via hub
+            const displayDest = gatewayInfo ? gatewayInfo.hubName : destinationRaw;
             const routeEstimates: Record<string, number> = {
               'han-sgn': 150, // Hanoi to Ho Chi Minh
               'han-dad': 80,   // Hanoi to Da Nang
@@ -3595,10 +3708,10 @@ export const unifiedSearch = action({
             const itemPrice = isRoundTripFallback ? Math.round(priceInVND / 2) : priceInVND;
             
             allResults.unshift({
-              id: `flight_estimated_${origin}_${destinationCode}_outbound`,
-              name: `${isRoundTripFallback ? '[Chiều đi] ' : ''}Vietnam Airlines • ${originRaw} → ${destinationRaw}`,
+              id: `flight_estimated_${origin}_${effectiveDestCode}_outbound`,
+              name: `${isRoundTripFallback ? '[Chiều đi] ' : ''}Vietnam Airlines • ${originRaw} → ${displayDest}`,
               type: "flight",
-              location: `${originRaw} → ${destinationRaw}`,
+              location: `${originRaw} → ${displayDest}`,
               price: itemPrice,
               currency: "VND",
               rating: 4.5,
@@ -3611,10 +3724,10 @@ export const unifiedSearch = action({
             
             if (isRoundTripFallback) {
               allResults.unshift({
-                id: `flight_estimated_${destinationCode}_${origin}_return`,
-                name: `[Chiều về] Vietnam Airlines • ${destinationRaw} → ${originRaw}`,
+                id: `flight_estimated_${effectiveDestCode}_${origin}_return`,
+                name: `[Chiều về] Vietnam Airlines • ${displayDest} → ${originRaw}`,
                 type: "flight",
-                location: `${destinationRaw} → ${originRaw}`,
+                location: `${displayDest} → ${originRaw}`,
                 price: itemPrice,
                 currency: "VND",
                 rating: 4.5,
@@ -3624,6 +3737,11 @@ export const unifiedSearch = action({
                 tags: [],
                 metadata: { estimated: true },
               });
+            }
+            
+            // Add ground transport card if routing via gateway
+            if (groundTransportCard) {
+              allResults.unshift(groundTransportCard);
             }
           }
 
@@ -3753,6 +3871,14 @@ export const unifiedSearch = action({
           // Even on error, create estimated flight if flight info was provided
           if (allResults.filter((r: any) => r.type === 'flight').length === 0) {
             console.log("[unifiedSearch] ✈️ Creating fallback estimated flight due to API error");
+            let estimatedPrice = 100;
+            const routeKey = `${origin}-${effectiveDestCode}`.toLowerCase();
+            const displayDest = gatewayInfo ? gatewayInfo.hubName : destinationRaw;
+            const routeEstimates: Record<string, number> = {
+              'han-sgn': 150, 'han-dad': 80, 'sgn-dad': 100,
+              'han-cxr': 120, 'sgn-cxr': 50, 'han-pqc': 200, 'sgn-pqc': 80,
+            };
+            
             for (const [route, price] of Object.entries(routeEstimates)) {
               if (routeKey.includes(route.split('-')[0]) && routeKey.includes(route.split('-')[1])) {
                 estimatedPrice = price;
@@ -3766,10 +3892,10 @@ export const unifiedSearch = action({
             const itemPrice = isRoundTripError ? Math.round(priceInVND / 2) : priceInVND;
 
             allResults.unshift({
-              id: `flight_fallback_${origin}_${destinationCode}_outbound`,
-              name: `${isRoundTripError ? '[Chiều đi] ' : ''}Vietnam Airlines • ${originRaw} → ${destinationRaw}`,
+              id: `flight_fallback_${origin}_${effectiveDestCode}_outbound`,
+              name: `${isRoundTripError ? '[Chiều đi] ' : ''}Vietnam Airlines • ${originRaw} → ${displayDest}`,
               type: "flight",
-              location: `${originRaw} → ${destinationRaw}`,
+              location: `${originRaw} → ${displayDest}`,
               price: itemPrice,
               currency: "VND",
               rating: 4.5,
@@ -3782,10 +3908,10 @@ export const unifiedSearch = action({
             
             if (isRoundTripError) {
               allResults.unshift({
-                id: `flight_fallback_${destinationCode}_${origin}_return`,
-                name: `[Chiều về] Vietnam Airlines • ${destinationRaw} → ${originRaw}`,
+                id: `flight_fallback_${effectiveDestCode}_${origin}_return`,
+                name: `[Chiều về] Vietnam Airlines • ${displayDest} → ${originRaw}`,
                 type: "flight",
-                location: `${destinationRaw} → ${originRaw}`,
+                location: `${displayDest} → ${originRaw}`,
                 price: itemPrice,
                 currency: "VND",
                 rating: 4.5,
@@ -3796,10 +3922,20 @@ export const unifiedSearch = action({
                 metadata: { estimated: true, fallback: true },
               });
             }
+            
+            // Add ground transport card if routing via gateway
+            if (groundTransportCard) {
+              allResults.unshift(groundTransportCard);
+            }
           }
         }
       } else {
-        console.log(`[unifiedSearch] ⚠️ Flight search skipped: missing required params (origin="${origin}", destination="${destinationCode}", departureDate="${departureDate}")`);
+        console.log(`[unifiedSearch] ⚠️ Flight search skipped: missing required params (origin="${origin}", destination="${effectiveDestCode}", departureDate="${departureDate}")`);
+        // Still add ground transport card if available
+        if (groundTransportCard) {
+          allResults.unshift(groundTransportCard);
+          console.log(`[unifiedSearch] 🚌 Added ground transport card: ${groundTransportCard.name}`);
+        }
       }
 
         // Step 2.5: Filter results based on interests/category
