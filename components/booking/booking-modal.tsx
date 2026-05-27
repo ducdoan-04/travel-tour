@@ -266,10 +266,12 @@ export default function BookingModal({ visible, tripId: initialTripId, onClose, 
     <Modal
       visible={visible}
       animationType="slide"
-      presentationStyle="pageSheet"
+      presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : undefined}
+      transparent={Platform.OS === 'web'}
       onRequestClose={handleClose}
     >
-      <View style={styles.container}>
+      <View style={styles.modalOverlay}>
+        <View style={styles.container}>
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity onPress={handleClose} disabled={isSubmitting}>
@@ -777,15 +779,47 @@ export default function BookingModal({ visible, tripId: initialTripId, onClose, 
             )}
           </TouchableOpacity>
         </View>
+        </View>
       </View>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  modalOverlay: {
+    ...Platform.select({
+      web: {
+        flex: 1,
+        backgroundColor: 'rgba(0, 0, 0, 0.5)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+      },
+      default: {
+        flex: 1,
+      }
+    }),
+  },
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
+    ...Platform.select({
+      web: {
+        flex: 'none',
+        height: '90%',
+        width: '33.33%',
+        minWidth: 500,
+        borderRadius: 16,
+        boxShadow: '0 8px 32px rgba(0, 0, 0, 0.2)',
+        overflow: 'hidden',
+        display: 'flex',
+        flexDirection: 'column',
+      },
+    }),
   },
   header: {
     flexDirection: 'row',
