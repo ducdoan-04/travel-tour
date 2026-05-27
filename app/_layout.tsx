@@ -394,7 +394,7 @@ export default function RootLayout() {
         <Stack.Screen name="item-details" options={{ headerShown: false }} />
         <Stack.Screen name="payment-success" options={{ headerShown: false }} />
         <Stack.Screen name="payment-callback" options={{ headerShown: false }} />
-        <Stack.Screen name="trip/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="trip" options={{ headerShown: false }} />
         <Stack.Screen name="blog/[slug]" options={{ headerShown: false }} />
         <Stack.Screen name="my-trips" options={{ headerShown: false }} />
         <Stack.Screen name="my-bookings" options={{ headerShown: false }} />

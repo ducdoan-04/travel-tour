@@ -101,15 +101,10 @@ export const getPostById = query({
     const post = await ctx.db.get(args.postId);
     if (!post) return null;
 
-    // Increment views
-    await ctx.db.patch(args.postId, {
-      views: post.views + 1,
-    });
-
     const user = await ctx.db.get(post.userId);
     return {
       ...post,
-      views: post.views + 1,
+      views: post.views,
       author: {
         name: user?.name || "Anonymous",
         avatar: user?.avatar,
@@ -124,12 +119,11 @@ export const getPostBySlug = query({
     slug: v.string(),
   },
   handler: async (ctx, args) => {
-    // PRIORITY 1: Try to find by ID first (if slug looks like a Convex ID - typically 32 characters)
     if (args.slug.length > 20 && args.slug.length < 40) {
       try {
-        const postById = await ctx.db.get(args.slug as Id<"blogPosts">);
+        const postById = await ctx.db.get(args.slug as any) as any;
         if (postById) {
-          const user = await ctx.db.get(postById.userId);
+          const user = await ctx.db.get(postById.userId) as any;
           return {
             ...postById,
             author: {
@@ -159,7 +153,7 @@ export const getPostBySlug = query({
       return null;
     }
 
-    const user = await ctx.db.get(post.userId);
+    const user = await ctx.db.get((post as any).userId) as any;
     return {
       ...post,
       author: {
@@ -279,7 +273,8 @@ export const updatePost = mutation({
     isPublished: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const { postId, ...updates } = args;
+    const { postId, ...rest } = args;
+    const updates: Record<string, any> = { ...rest };
     const post = await ctx.db.get(postId);
     if (!post) {
       throw new Error("Post not found");

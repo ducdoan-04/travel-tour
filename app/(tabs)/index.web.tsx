@@ -857,75 +857,16 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
               </View>
               <TouchableOpacity 
                 style={styles.searchButton}
-                onPress={async () => {
-                  // Search ngay trên trang chủ
-                  const searchLocation = toLocation || fromLocation || searchQuery;
+                onPress={() => {
+                  const params = new URLSearchParams();
+                  if (toLocation) params.set('destination', toLocation);
+                  if (fromLocation) params.set('from', fromLocation);
+                  if (departureDate) params.set('departureDate', departureDate);
+                  if (returnDate) params.set('returnDate', returnDate);
+                  params.set('guests', guests.toString());
+                  params.set('rooms', rooms.toString());
                   
-                  if (!searchLocation.trim()) {
-                    // Nếu không có gì để search, navigate đến explore
-                    const params = new URLSearchParams();
-                    if (toLocation) params.set('destination', toLocation);
-                    if (fromLocation) params.set('from', fromLocation);
-                    if (departureDate) params.set('departureDate', departureDate);
-                    if (returnDate) params.set('returnDate', returnDate);
-                    params.set('guests', guests.toString());
-                    params.set('rooms', rooms.toString());
-                    router.push(`/(tabs)/explore?${params.toString()}`);
-                    return;
-                  }
-                  
-                  // Perform search
-                  setIsSearching(true);
-                  try {
-                    const searchQueryText = searchLocation.trim();
-                    
-                      const searchResult = await unifiedSearchAction({
-                        query: searchQueryText,
-                        filters: {
-                          budget: undefined,
-                          duration: undefined,
-                          destination: searchQueryText,
-                        },
-                        // Include flights if user provided from/to/date
-                        origin: fromLocation && toLocation ? fromLocation : undefined,
-                        destination: fromLocation && toLocation ? toLocation : undefined,
-                        departureDate: fromLocation && toLocation && departureDate ? departureDate : undefined,
-                        returnDate: fromLocation && toLocation && returnDate ? returnDate : undefined,
-                        adults: guests,
-                        page: 1,
-                        limit: itemsPerPage,
-                      });
-
-                      const results = searchResult.results || [];
-                      const total = searchResult.total || results.length || 0;
-                      const hasMore = searchResult.hasMore || false;
-                      
-                      console.log('[Filter Search] Results:', {
-                        count: results.length,
-                        total: total,
-                        hasMore: hasMore,
-                        page: searchResult.page || 1,
-                        limit: searchResult.limit || itemsPerPage,
-                        firstItemImage: results[0]?.image,
-                      });
-                      
-                      setSearchResults(results);
-                      setTotalResults(total);
-                      setHasMore(hasMore);
-                      setCurrentPage(1);
-                      // Scroll to results
-                    setTimeout(() => {
-                      const resultsElement = document.getElementById('search-results');
-                      if (resultsElement) {
-                        resultsElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }
-                    }, 100);
-                  } catch (error) {
-                    console.error('Error searching:', error);
-                    setSearchResults([]);
-                  } finally {
-                    setIsSearching(false);
-                  }
+                  router.push(`/(tabs)/explore?${params.toString()}`);
                 }}
                 disabled={isSearching}
               >

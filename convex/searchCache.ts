@@ -53,6 +53,25 @@ export const getCachedSearch = query({
   },
 });
 
+// Get recent cache entries for AI context
+export const getRecentCaches = query({
+  args: {
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const limit = args.limit || 5;
+    const now = Date.now();
+    
+    const cacheEntries = await ctx.db
+      .query("searchCache")
+      .order("desc")
+      .take(limit);
+      
+    // Filter out expired caches
+    return cacheEntries.filter(entry => entry.expiresAt > now);
+  },
+});
+
 // Save search results to cache
 export const saveSearchCache = mutation({
   args: {

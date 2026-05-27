@@ -110,8 +110,8 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
     
     setIsSearching(true);
     try {
-      // Determine search query: ưu tiên user input, nếu không có thì dùng default
-      const searchQueryText = searchQuery.trim() || (hasFilters ? "Việt Nam" : "");
+      // Determine search query: ưu tiên user input, nếu không có thì dùng destination của flight, nếu có filter thì dùng Việt Nam
+      const searchQueryText = searchQuery.trim() || toLocation.trim() || (hasFilters ? "Việt Nam" : "");
       
       console.log('Searching with:', {
         query: searchQueryText,
@@ -119,7 +119,33 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
         hasQuery,
         hasFilters
       });
+      const shouldSearchFlights = searchType === 'flight' || (fromLocation.trim() && toLocation.trim() && departureDate.trim());
+      const defaultDate = new Date();
+      defaultDate.setDate(defaultDate.getDate() + 7);
+      const dateString = defaultDate.toISOString().split('T')[0];
       
+      // Map Vietnamese names to IATA codes for Amadeus API
+      const getIataCode = (locationName: string) => {
+        if (!locationName) return undefined;
+        const locMap: Record<string, string> = {
+          'Hà Nội': 'HAN', 'Hồ Chí Minh': 'SGN', 'Đà Nẵng': 'DAD',
+          'Phú Quốc': 'PQC', 'Nha Trang': 'CXR', 'Hải Phòng': 'HPH',
+          'Đà Lạt': 'DLI', 'Huế': 'HUI', 'Cần Thơ': 'VCA',
+          'Vinh': 'VII', 'Buôn Ma Thuột': 'BMV', 'Quy Nhơn': 'UIH'
+        };
+        if (locationName.trim().length === 3) return locationName.trim().toUpperCase();
+        for (const [key, value] of Object.entries(locMap)) {
+          if (locationName.toLowerCase().includes(key.toLowerCase()) || key.toLowerCase().includes(locationName.toLowerCase())) {
+            return value;
+          }
+        }
+        return locationName.trim().toUpperCase();
+      };
+      
+      const flightOrigin = shouldSearchFlights ? (getIataCode(fromLocation) || 'HAN') : undefined;
+      const flightDestination = shouldSearchFlights ? (getIataCode(toLocation) || 'DAD') : undefined;
+      const flightDate = shouldSearchFlights ? (departureDate.trim() || dateString) : undefined;
+
       const searchResult = await unifiedSearchAction({
         query: searchQueryText,
         filters: {
@@ -128,10 +154,9 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
           interests: selectedFilters.interests.length > 0 ? selectedFilters.interests : undefined,
           destination: searchQueryText,
         },
-        // Include flights if user provided from/to/date
-        origin: fromLocation && toLocation ? fromLocation : undefined,
-        destination: fromLocation && toLocation ? toLocation : undefined,
-        departureDate: fromLocation && toLocation && departureDate ? departureDate : undefined,
+        origin: flightOrigin,
+        destination: flightDestination,
+        departureDate: flightDate,
         returnDate: undefined,
         adults: adults,
       });
@@ -154,7 +179,7 @@ export default function ExploreMobile({ user, convexUser }: ExploreMobileProps) 
         mappedResults = mappedResults.filter((item: SearchResult) => {
           if (searchType === 'flight') return item.type === 'flight';
           if (searchType === 'hotel') return item.type === 'hotel';
-          if (searchType === 'attraction') return item.type === 'attraction';
+          if (searchType === 'attraction') return item.type === 'attraction' || item.type === 'restaurant';
           return true;
         });
       }

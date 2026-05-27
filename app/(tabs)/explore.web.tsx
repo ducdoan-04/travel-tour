@@ -6,7 +6,7 @@ import TripSelectorModal from '@/components/trip/trip-selector-modal';
 import { User, useUser } from '@clerk/clerk-expo';
 import { Ionicons } from '@expo/vector-icons';
 import { useAction, useMutation, useQuery } from 'convex/react';
-import { useRouter, useSegments } from 'expo-router';
+import { useRouter, useSegments, useLocalSearchParams } from 'expo-router';
 import React, { useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
@@ -108,25 +108,49 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
     syncUserToConvex();
   }, [finalUser, convexUser, createUser]);
   
-  const [searchQuery, setSearchQuery] = useState('');
+  const params = useLocalSearchParams();
+  const [searchQuery, setSearchQuery] = useState((params.destination as string) || '');
   const [selectedFilters, setSelectedFilters] = useState({
     budget: '',
     duration: '',
     interests: [] as string[],
   });
   // Search type selector: 'all' | 'flight' | 'hotel' | 'attraction'
-  const [searchType, setSearchType] = useState<'all' | 'flight' | 'hotel' | 'attraction'>('all');
+  const [searchType, setSearchType] = useState<'all' | 'flight' | 'hotel' | 'attraction'>((params.type as any) || 'all');
   // Flight search fields (optional)
-  const [fromLocation, setFromLocation] = useState('');
-  const [toLocation, setToLocation] = useState('');
-  const [departureDate, setDepartureDate] = useState('');
-  const [adults, setAdults] = useState(1);
+  const [fromLocation, setFromLocation] = useState((params.from as string) || '');
+  const [toLocation, setToLocation] = useState((params.destination as string) || '');
+  const [departureDate, setDepartureDate] = useState((params.departureDate as string) || '');
+  const [returnDate, setReturnDate] = useState((params.returnDate as string) || '');
+  const [adults, setAdults] = useState(params.guests ? parseInt(params.guests as string) : 1);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalResults, setTotalResults] = useState(0);
   const [hasMore, setHasMore] = useState(false);
-  const itemsPerPage = 6; // 6 items per page
+  const itemsPerPage = 15; // 15 items per page
+  const hasInitialSearchRef = useRef(false);
+
+  // Map Vietnamese names to IATA codes for Amadeus API
+  const getIataCode = (locationName: string) => {
+    if (!locationName) return undefined;
+    const locMap: Record<string, string> = {
+      'Hà Nội': 'HAN', 'Hồ Chí Minh': 'SGN', 'Đà Nẵng': 'DAD',
+      'Phú Quốc': 'PQC', 'Nha Trang': 'CXR', 'Hải Phòng': 'HPH',
+      'Đà Lạt': 'DLI', 'Huế': 'HUI', 'Cần Thơ': 'VCA',
+      'Vinh': 'VII', 'Buôn Ma Thuột': 'BMV', 'Quy Nhơn': 'UIH'
+    };
+    // If it's already a 3-letter code, return uppercase
+    if (locationName.trim().length === 3) return locationName.trim().toUpperCase();
+    
+    // Check map
+    for (const [key, value] of Object.entries(locMap)) {
+      if (locationName.toLowerCase().includes(key.toLowerCase()) || key.toLowerCase().includes(locationName.toLowerCase())) {
+        return value;
+      }
+    }
+    return locationName.trim().toUpperCase();
+  };
 
   // Get favorites list
   const favoritesList = useQuery(
@@ -174,14 +198,17 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
   // Convex actions - Use unified search
   const unifiedSearchAction = useAction(api.api.unifiedSearch);
 
-  const handleSearch = async () => {
+  const handleSearch = async (overrides?: { budget?: string; interests?: string[] }) => {
+    const currentBudget = overrides?.budget !== undefined ? overrides.budget : selectedFilters.budget;
+    const currentInterests = overrides?.interests !== undefined ? overrides.interests : selectedFilters.interests;
+    
     // Logic: 
     // 1. Nếu searchType là 'flight' và có đầy đủ thông tin flight → search flights
     // 2. Nếu có text query → search với text
     // 3. Nếu chỉ có filters (không có text) → search với filters (dùng default location)
     // 4. Nếu không có cả hai → không search
     const hasQuery = searchQuery.trim().length > 0;
-    const hasFilters = selectedFilters.interests.length > 0;
+    const hasFilters = currentInterests.length > 0;
     const hasFlightInfo = searchType === 'flight' && fromLocation.trim() && toLocation.trim() && departureDate.trim();
     
     // Allow search if: has query, has filters, OR has flight info
@@ -194,8 +221,8 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
     setIsSearching(true);
     setCurrentPage(1); // Reset to page 1 on new search
     try {
-      // Determine search query: ưu tiên user input, nếu không có thì dùng default
-      const searchQueryText = searchQuery.trim() || (hasFilters ? "Việt Nam" : "");
+      // Determine search query: ưu tiên user input, nếu không có thì dùng destination của flight, nếu có filter thì dùng Việt Nam
+      const searchQueryText = searchQuery.trim() || toLocation.trim() || (hasFilters ? "Việt Nam" : "");
       
       console.log('🔍 Search params:', {
         searchType,
@@ -205,15 +232,19 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
         fromLocation,
         toLocation,
         departureDate,
+        returnDate,
         adults,
       });
       
-      // When searchType is 'flight', always include flight params if available
-      // This ensures flight search is performed even if there's cached data for the query
-      const shouldSearchFlights = searchType === 'flight' && fromLocation.trim() && toLocation.trim() && departureDate.trim();
-      const flightOrigin = shouldSearchFlights ? fromLocation.trim().toUpperCase() : ((fromLocation && toLocation) ? fromLocation.trim().toUpperCase() : undefined);
-      const flightDestination = shouldSearchFlights ? toLocation.trim().toUpperCase() : ((fromLocation && toLocation) ? toLocation.trim().toUpperCase() : undefined);
-      const flightDate = shouldSearchFlights ? departureDate.trim() : ((fromLocation && toLocation && departureDate) ? departureDate.trim() : undefined);
+      const shouldSearchFlights = searchType === 'flight' || (fromLocation.trim() && toLocation.trim());
+      const defaultDate = new Date();
+      defaultDate.setDate(defaultDate.getDate() + 7);
+      const dateString = defaultDate.toISOString().split('T')[0];
+      
+      const flightOrigin = shouldSearchFlights ? (getIataCode(fromLocation) || 'HAN') : undefined;
+      const flightDestination = shouldSearchFlights ? (getIataCode(toLocation) || 'DAD') : undefined;
+      const flightDate = shouldSearchFlights ? (departureDate.trim() || dateString) : undefined;
+      const flightReturnDate = shouldSearchFlights ? returnDate.trim() || undefined : undefined;
       
       console.log('✈️ Flight search check:', {
         searchType,
@@ -221,22 +252,23 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
         flightOrigin,
         flightDestination,
         flightDate,
+        flightReturnDate,
         hasFlightParams: !!(flightOrigin && flightDestination && flightDate),
       });
       
       const searchResult = await unifiedSearchAction({
         query: searchQueryText,
         filters: {
-          budget: selectedFilters.budget ? parseFloat(selectedFilters.budget) : undefined,
+          budget: currentBudget ? parseFloat(currentBudget) : undefined,
           duration: selectedFilters.duration ? parseFloat(selectedFilters.duration) : undefined,
-          interests: selectedFilters.interests.length > 0 ? selectedFilters.interests : undefined,
+          interests: currentInterests.length > 0 ? currentInterests : undefined,
           destination: searchQueryText,
         },
         // Include flights if searchType is 'flight' and has flight info, OR if user provided from/to/date
         origin: flightOrigin,
         destination: flightDestination,
         departureDate: flightDate,
-        returnDate: undefined, // Optional for now
+        returnDate: flightReturnDate,
         adults: adults,
         page: currentPage,
         limit: itemsPerPage,
@@ -260,7 +292,7 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
         filteredResults = filteredResults.filter((item: SearchResult) => {
           if (searchType === 'flight') return item.type === 'flight';
           if (searchType === 'hotel') return item.type === 'hotel';
-          if (searchType === 'attraction') return item.type === 'attraction';
+          if (searchType === 'attraction') return item.type === 'attraction' || item.type === 'restaurant';
           return true;
         });
       }
@@ -283,6 +315,15 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
     }
   };
 
+  React.useEffect(() => {
+    if (!hasInitialSearchRef.current && (params.from || params.destination || params.departureDate)) {
+      hasInitialSearchRef.current = true;
+      setTimeout(() => {
+        handleSearch();
+      }, 500);
+    }
+  }, [params.from, params.destination, params.departureDate]);
+
   const toggleInterest = async (interestId: string) => {
     const newInterests = selectedFilters.interests.includes(interestId)
       ? selectedFilters.interests.filter(id => id !== interestId)
@@ -293,45 +334,7 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
       interests: newInterests
     }));
 
-    // Auto-search when filter changes
-    // Logic: Nếu có query text → search với text + filter mới
-    //        Nếu không có query text nhưng có filter → search với filter (dùng default location)
-    const hasQuery = searchQuery.trim().length > 0;
-    const hasFilters = newInterests.length > 0;
-    
-    if (!hasQuery && !hasFilters) {
-      // Nếu bỏ hết filters và không có query → clear results
-      setSearchResults([]);
-      return;
-    }
-    
-    setIsSearching(true);
-    setCurrentPage(1); // Reset to page 1 on filter change
-    try {
-      // Use search query if available, otherwise use default location for filter-only search
-      const queryText = searchQuery.trim() || (hasFilters ? "Việt Nam" : "");
-      
-      const searchResult = await unifiedSearchAction({
-        query: queryText,
-        filters: {
-          budget: selectedFilters.budget ? parseFloat(selectedFilters.budget) : undefined,
-          duration: selectedFilters.duration ? parseFloat(selectedFilters.duration) : undefined,
-          interests: newInterests.length > 0 ? newInterests : undefined,
-          destination: queryText || undefined,
-        },
-        page: currentPage,
-        limit: itemsPerPage,
-      });
-      
-      setSearchResults(searchResult.results || []);
-      setTotalResults(searchResult.total || searchResult.results?.length || 0);
-      setHasMore(searchResult.hasMore || false);
-    } catch (error) {
-      console.error('Error searching with filter:', error);
-      setSearchResults([]);
-    } finally {
-      setIsSearching(false);
-    }
+    handleSearch({ interests: newInterests });
   };
 
   const handleItemClick = (item: SearchResult) => {
@@ -577,6 +580,10 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
         },
         page: newPage,
         limit: itemsPerPage,
+        origin: fromLocation ? getIataCode(fromLocation) : undefined,
+        destination: toLocation ? getIataCode(toLocation) : undefined,
+        departureDate: departureDate || undefined,
+        returnDate: returnDate || undefined,
       });
       
       setSearchResults(searchResult.results || []);
@@ -904,28 +911,30 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
           </View>
           
           <View style={styles.searchContainer}>
-            <View style={styles.searchBar}>
-              <Ionicons name="search" size={24} color={COLORS.textSecondary} />
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Tìm kiếm điểm đến, khách sạn, nhà hàng..."
-                placeholderTextColor={COLORS.textSecondary}
-                value={searchQuery}
-                onChangeText={setSearchQuery}
-                onSubmitEditing={handleSearch}
-              />
-              <TouchableOpacity 
-                style={styles.searchButton} 
-                onPress={handleSearch}
-                disabled={isSearching}
-              >
-                {isSearching ? (
-                  <ActivityIndicator size="small" color={COLORS.white} />
-                ) : (
-                  <Ionicons name="arrow-forward" size={20} color={COLORS.white} />
-                )}
-              </TouchableOpacity>
-            </View>
+            {searchType !== 'flight' && (
+              <View style={styles.searchBar}>
+                <Ionicons name="search" size={24} color={COLORS.textSecondary} />
+                <TextInput
+                  style={styles.searchInput}
+                  placeholder="Tìm kiếm điểm đến, khách sạn, nhà hàng..."
+                  placeholderTextColor={COLORS.textSecondary}
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  onSubmitEditing={() => handleSearch()}
+                />
+                <TouchableOpacity 
+                  style={styles.searchButton} 
+                  onPress={() => handleSearch()}
+                  disabled={isSearching}
+                >
+                  {isSearching ? (
+                    <ActivityIndicator size="small" color={COLORS.white} />
+                  ) : (
+                    <Ionicons name="arrow-forward" size={20} color={COLORS.white} />
+                  )}
+                </TouchableOpacity>
+              </View>
+            )}
             
             {/* Optional Flight Search (only show when searchType is 'all' or 'flight') */}
             {(searchType === 'all' || searchType === 'flight') && (
@@ -934,21 +943,69 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
               <View style={styles.flightSearchRow}>
                 <View style={styles.flightSearchField}>
                   <Text style={styles.flightSearchFieldLabel}>Từ</Text>
-                  <TextInput
-                    style={styles.flightSearchInput}
-                    placeholder="HAN"
-                    value={fromLocation}
-                    onChangeText={setFromLocation}
-                  />
+                  {Platform.OS === 'web' ? (
+                    <select
+                      value={fromLocation}
+                      onChange={(e) => setFromLocation(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        border: `1px solid ${COLORS.surfaceLight}`,
+                        fontSize: 14,
+                        backgroundColor: COLORS.white,
+                      }}
+                    >
+                      <option value="">Chọn điểm đi</option>
+                      <option value="Hà Nội">Hà Nội (HAN)</option>
+                      <option value="Hồ Chí Minh">Hồ Chí Minh (SGN)</option>
+                      <option value="Đà Nẵng">Đà Nẵng (DAD)</option>
+                      <option value="Nha Trang">Nha Trang (CXR)</option>
+                      <option value="Phú Quốc">Phú Quốc (PQC)</option>
+                      <option value="Hải Phòng">Hải Phòng (HPH)</option>
+                      <option value="Đà Lạt">Đà Lạt (DLI)</option>
+                    </select>
+                  ) : (
+                    <TextInput
+                      style={styles.flightSearchInput}
+                      placeholder="Hà Nội"
+                      value={fromLocation}
+                      onChangeText={setFromLocation}
+                    />
+                  )}
                 </View>
                 <View style={styles.flightSearchField}>
                   <Text style={styles.flightSearchFieldLabel}>Đến</Text>
-                  <TextInput
-                    style={styles.flightSearchInput}
-                    placeholder="DAD"
-                    value={toLocation}
-                    onChangeText={setToLocation}
-                  />
+                  {Platform.OS === 'web' ? (
+                    <select
+                      value={toLocation}
+                      onChange={(e) => setToLocation(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        border: `1px solid ${COLORS.surfaceLight}`,
+                        fontSize: 14,
+                        backgroundColor: COLORS.white,
+                      }}
+                    >
+                      <option value="">Chọn điểm đến</option>
+                      <option value="Hà Nội">Hà Nội (HAN)</option>
+                      <option value="Hồ Chí Minh">Hồ Chí Minh (SGN)</option>
+                      <option value="Đà Nẵng">Đà Nẵng (DAD)</option>
+                      <option value="Nha Trang">Nha Trang (CXR)</option>
+                      <option value="Phú Quốc">Phú Quốc (PQC)</option>
+                      <option value="Hải Phòng">Hải Phòng (HPH)</option>
+                      <option value="Đà Lạt">Đà Lạt (DLI)</option>
+                    </select>
+                  ) : (
+                    <TextInput
+                      style={styles.flightSearchInput}
+                      placeholder="Đà Nẵng"
+                      value={toLocation}
+                      onChangeText={setToLocation}
+                    />
+                  )}
                 </View>
                 <View style={styles.flightSearchField}>
                   <Text style={styles.flightSearchFieldLabel}>Ngày đi</Text>
@@ -975,6 +1032,30 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
                   )}
                 </View>
                 <View style={styles.flightSearchField}>
+                  <Text style={styles.flightSearchFieldLabel}>Ngày về</Text>
+                  {Platform.OS === 'web' ? (
+                    <input
+                      type="date"
+                      value={returnDate}
+                      onChange={(e) => setReturnDate(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '8px 12px',
+                        borderRadius: 8,
+                        border: `1px solid ${COLORS.surfaceLight}`,
+                        fontSize: 14,
+                      }}
+                    />
+                  ) : (
+                    <TextInput
+                      style={styles.flightSearchInput}
+                      placeholder="YYYY-MM-DD"
+                      value={returnDate}
+                      onChangeText={setReturnDate}
+                    />
+                  )}
+                </View>
+                <View style={styles.flightSearchField}>
                   <Text style={styles.flightSearchFieldLabel}>Người lớn</Text>
                   <View style={styles.guestControl}>
                     <TouchableOpacity onPress={() => setAdults(Math.max(1, adults - 1))}>
@@ -986,13 +1067,38 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
                     </TouchableOpacity>
                   </View>
                 </View>
+                {searchType === 'flight' && (
+                  <View style={{ ...styles.flightSearchField, justifyContent: 'flex-end' }}>
+                    <TouchableOpacity 
+                      style={{
+                        backgroundColor: COLORS.primary,
+                        paddingVertical: 12,
+                        paddingHorizontal: 20,
+                        borderRadius: 8,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        height: 42,
+                        marginTop: 'auto'
+                      }}
+                      onPress={() => handleSearch()}
+                      disabled={isSearching}
+                    >
+                      {isSearching ? (
+                        <ActivityIndicator size="small" color={COLORS.white} />
+                      ) : (
+                        <Text style={{ color: COLORS.white, fontWeight: '600' }}>Tìm chuyến bay</Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                )}
               </View>
             </View>
             )}
           </View>
 
           {/* Filters */}
-          <View style={styles.filtersSection}>
+          {searchType !== 'flight' && (
+            <View style={styles.filtersSection}>
             <Text style={styles.filterTitle}>Sở thích</Text>
             <View style={styles.filterChips}>
               {interestOptions.map((interest) => (
@@ -1014,7 +1120,37 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
                 </TouchableOpacity>
               ))}
             </View>
+
+            <Text style={[styles.filterTitle, { marginTop: 16 }]}>Ngân sách (VND)</Text>
+            <View style={styles.filterChips}>
+              {[
+                { id: '', name: 'Tất cả' },
+                { id: '1000000', name: '< 1 triệu' },
+                { id: '2000000', name: '< 2 triệu' },
+                { id: '5000000', name: '< 5 triệu' },
+              ].map((budgetOption) => (
+                <TouchableOpacity
+                  key={budgetOption.id}
+                  style={[
+                    styles.filterChip,
+                    selectedFilters.budget === budgetOption.id && styles.filterChipActive
+                  ]}
+                  onPress={() => {
+                    setSelectedFilters(prev => ({ ...prev, budget: budgetOption.id }));
+                    handleSearch({ budget: budgetOption.id });
+                  }}
+                >
+                  <Text style={[
+                    styles.filterText,
+                    selectedFilters.budget === budgetOption.id && styles.filterTextActive
+                  ]}>
+                    {budgetOption.name}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           </View>
+          )}
         </View>
 
         {/* Popular Destinations */}
@@ -1071,7 +1207,7 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
         )}
 
         {/* Search Results */}
-        {(searchQuery.trim() || selectedFilters.interests.length > 0 || (searchType === 'flight' && fromLocation.trim() && toLocation.trim() && departureDate.trim())) && (
+        {(searchQuery.trim() || selectedFilters.interests.length > 0 || (fromLocation.trim() && toLocation.trim())) && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>
               {isSearching ? 'Đang tìm kiếm...' : 
@@ -1095,18 +1231,40 @@ export default function ExploreWeb({ user, convexUser: convexUserProp }: Explore
                   </Text>
                 )}
                 {searchResults.length > 0 ? (
-                  <FlatList
-                    data={searchResults}
-                    renderItem={renderSearchResult}
-                    keyExtractor={(item) => item.id}
-                    scrollEnabled={false}
-                    ListEmptyComponent={
-                      <View style={styles.emptyContainer}>
-                        <Ionicons name="search-outline" size={64} color={COLORS.textSecondary} />
-                        <Text style={styles.emptyText}>Không tìm thấy kết quả</Text>
+                  <>
+                    {searchType === 'all' && searchResults.some(r => r.type === 'flight') && (
+                      <View style={{ marginBottom: 32 }}>
+                        <Text style={{ fontSize: 20, fontWeight: '700', marginBottom: 16, color: COLORS.text }}>✈️ Chuyến bay</Text>
+                        <FlatList
+                          data={searchResults.filter(r => r.type === 'flight')}
+                          renderItem={renderSearchResult}
+                          keyExtractor={(item) => item.id}
+                          scrollEnabled={false}
+                        />
                       </View>
-                    }
-                  />
+                    )}
+                    
+                    {searchType === 'all' && searchResults.some(r => r.type !== 'flight') && (
+                      <View>
+                        <Text style={{ fontSize: 20, fontWeight: '700', marginBottom: 16, color: COLORS.text }}>🏨 Khách sạn & Điểm đến</Text>
+                        <FlatList
+                          data={searchResults.filter(r => r.type !== 'flight')}
+                          renderItem={renderSearchResult}
+                          keyExtractor={(item) => item.id}
+                          scrollEnabled={false}
+                        />
+                      </View>
+                    )}
+
+                    {searchType !== 'all' && (
+                      <FlatList
+                        data={searchResults}
+                        renderItem={renderSearchResult}
+                        keyExtractor={(item) => item.id}
+                        scrollEnabled={false}
+                      />
+                    )}
+                  </>
                 ) : (
                   <View style={styles.emptyContainer}>
                     <Ionicons name="airplane-outline" size={64} color={COLORS.textSecondary} />

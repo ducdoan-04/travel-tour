@@ -80,7 +80,28 @@ export const sendMessage = action({
         startDate: trip.startDate,
         endDate: trip.endDate,
       })) || [],
+      cachedData: "",
     };
+
+    // Fetch recent caches
+    try {
+      const recentCaches = await ctx.runQuery(api.searchCache.getRecentCaches, { limit: 3 });
+      let cacheText = "";
+      let itemCount = 0;
+      
+      for (const cache of recentCaches) {
+        if (cache.results && Array.isArray(cache.results)) {
+          for (const item of cache.results) {
+            if (itemCount >= 30) break;
+            cacheText += `- [${item.type.toUpperCase()}] ${item.name} (${item.location}). Giá: ${item.price} VND. Rating: ${item.rating} sao.\n`;
+            itemCount++;
+          }
+        }
+      }
+      userContext.cachedData = cacheText;
+    } catch (e) {
+      console.log("Error fetching caches for AI:", e);
+    }
 
     console.log('Calling AI service with', aiMessages.length, 'messages');
     
@@ -168,11 +189,30 @@ export const sendMessageWithoutAuth = action({
       role: "user" as const,
       content: args.message,
     });
+    
+    const userContext: any = { cachedData: "" };
+    try {
+      const recentCaches = await ctx.runQuery(api.searchCache.getRecentCaches, { limit: 3 });
+      let cacheText = "";
+      let itemCount = 0;
+      for (const cache of recentCaches) {
+        if (cache.results && Array.isArray(cache.results)) {
+          for (const item of cache.results) {
+            if (itemCount >= 30) break;
+            cacheText += `- [${item.type.toUpperCase()}] ${item.name} (${item.location}). Giá: ${item.price} VND. Rating: ${item.rating} sao.\n`;
+            itemCount++;
+          }
+        }
+      }
+      userContext.cachedData = cacheText;
+    } catch (e) {
+      console.log("Error fetching caches for AI:", e);
+    }
 
-    // Call AI service without user context
+    // Call AI service without user context but with cached data
     let aiResponse;
     try {
-      aiResponse = await sendMessageToAI(aiMessages, undefined);
+      aiResponse = await sendMessageToAI(aiMessages, userContext);
       console.log('AI response received, message length:', aiResponse.message.length);
     } catch (error: any) {
       console.error('Error calling AI service:', error);

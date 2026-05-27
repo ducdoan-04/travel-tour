@@ -29,7 +29,7 @@ interface AIResponse {
 
 // Initialize Gemini AI
 function getGeminiClient() {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY || process.env.GEMINI_API_KEY;
   if (!apiKey) {
     console.warn('GEMINI_API_KEY is not set in environment variables. Using fallback mode.');
     // Don't throw error, will use fallback recommendations
@@ -53,6 +53,7 @@ export async function sendMessageToAI(
       startDate: string;
       endDate: string;
     }>;
+    cachedData?: string;
   }
 ): Promise<AIResponse> {
   try {
@@ -64,7 +65,7 @@ export async function sendMessageToAI(
       return getFallbackResponse(lastMessageContent);
     }
     
-    const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
+
 
     // Build system prompt with user context
     let contextInfo = '';
@@ -81,13 +82,16 @@ export async function sendMessageToAI(
           contextInfo += `${index + 1}. ${trip.destination} (${trip.startDate} - ${trip.endDate}) - ${trip.status}\n`;
         });
       }
+      if (userContext.cachedData) {
+        contextInfo += `\n\nCƠ SỞ DỮ LIỆU ĐỊA PHƯƠNG (HÃY ƯU TIÊN SỬ DỤNG CÁC ĐỊA ĐIỂM NÀY KHI GỢI Ý DỰA TRÊN NGỮ CẢNH):\n${userContext.cachedData}\n`;
+      }
     }
 
     const systemPrompt = `Bạn là một trợ lý AI du lịch chuyên nghiệp, giúp người dùng lập kế hoạch chuyến đi và tìm kiếm các dịch vụ du lịch tại Việt Nam.
 
 Nhiệm vụ của bạn:
 1. Trả lời câu hỏi về du lịch một cách thân thiện và hữu ích
-2. Đề xuất khách sạn, điểm tham quan, nhà hàng phù hợp dựa trên yêu cầu của người dùng
+2. Đề xuất khách sạn, điểm tham quan, nhà hàng phù hợp dựa trên yêu cầu của người dùng, ĐẶC BIỆT LÀ CÁC DỮ LIỆU TỪ CƠ SỞ DỮ LIỆU ĐỊA PHƯƠNG NẾU CÓ.
 3. Giúp lập kế hoạch lịch trình chuyến đi CHI TIẾT theo từng ngày, bao gồm:
    - Thời gian cụ thể cho mỗi hoạt động
    - Địa điểm rõ ràng
@@ -109,6 +113,14 @@ QUAN TRỌNG:
 Khi đề xuất các địa điểm, khách sạn, nhà hàng, hãy format theo cách dễ hiểu và có thể extract được thông tin.
 Hãy trả lời bằng tiếng Việt, chi tiết và thực tế.`;
 
+    const model = genAI.getGenerativeModel({ 
+      model: 'gemini-1.5-flash',
+      systemInstruction: {
+        role: "system",
+        parts: [{ text: systemPrompt }]
+      }
+    });
+
     // Convert messages to Gemini format
     const chatHistory = messages.slice(0, -1).map(msg => ({
       role: msg.role === 'user' ? 'user' : 'model',
@@ -118,12 +130,8 @@ Hãy trả lời bằng tiếng Việt, chi tiết và thực tế.`;
     const currentMessage = messages[messages.length - 1]?.content || '';
 
     // Start chat with history
-    // systemInstruction needs to be in the correct format for Gemini API
     const chat = model.startChat({
       history: chatHistory,
-      systemInstruction: {
-        parts: [{ text: systemPrompt }],
-      },
     });
 
     // Send message
@@ -361,6 +369,7 @@ export async function generateItinerary(
 ): Promise<any> {
   try {
     const genAI = getGeminiClient();
+    if (!genAI) throw new Error("Gemini API not available");
     const model = genAI.getGenerativeModel({ model: 'gemini-1.5-flash' });
 
     const prompt = `Tạo một lịch trình du lịch chi tiết cho chuyến đi với thông tin sau:

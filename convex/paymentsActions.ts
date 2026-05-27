@@ -61,8 +61,9 @@ export const generateVNPayUrl = action({
     });
 
     // Sort parameters for hash generation
-    const sortedParams = Array.from(params.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
+    const entries = Array.from(params.entries()) as [string, string][];
+    const sortedParams = entries
+      .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([key, value]) => `${key}=${value}`)
       .join("&");
 

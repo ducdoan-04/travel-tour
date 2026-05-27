@@ -146,7 +146,7 @@ export const deleteTrip = mutation({
 
     // Xóa tất cả bookings liên quan đến trip này trước
     // Sử dụng index "by_trip" để tìm bookings hiệu quả hơn
-    let relatedBookings = [];
+    let relatedBookings: any[] = [];
     try {
       // Thử dùng index trước
       relatedBookings = await ctx.db
@@ -179,7 +179,7 @@ export const deleteTrip = mutation({
     for (const booking of relatedBookings) {
       try {
         // Xóa các payments liên quan đến booking này
-        let payments = [];
+        let payments: any[] = [];
         try {
           payments = await ctx.db
             .query("payments")
