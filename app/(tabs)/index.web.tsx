@@ -1542,6 +1542,33 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                                     });
                                     router.push(`/item-details?itemId=${encodeURIComponent(String(item.id))}&itemType=${encodeURIComponent(itemType)}${locationParam}`);
                                   }}
+                                  // @ts-ignore
+                                  onClick={(e: any) => {
+                                    e?.stopPropagation?.();
+                                    e?.preventDefault?.();
+                                    const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
+                                      'hotel': 'hotel',
+                                      'flight': 'flight',
+                                      'attraction': 'attraction',
+                                      'restaurant': 'restaurant',
+                                      'destination': 'attraction',
+                                    };
+                                    const itemType = itemTypeMap[item.type] || 'attraction';
+                                    const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
+                                    setSelectedItem({
+                                      id: String(item.id),
+                                      name: item.name,
+                                      type: itemType,
+                                      location: item.location,
+                                      price: item.price,
+                                      rating: item.rating,
+                                      reviews: (item as any).reviews,
+                                      image: item.image,
+                                      description: item.description || '',
+                                      metadata: (item as any).metadata,
+                                    });
+                                    router.push(`/item-details?itemId=${encodeURIComponent(String(item.id))}&itemType=${encodeURIComponent(itemType)}${locationParam}`);
+                                  }}
                                 >
                                   <Ionicons name="information-circle-outline" size={16} color={COLORS.primary} />
                                   <Text style={styles.detailButtonText}>Chi tiết</Text>
