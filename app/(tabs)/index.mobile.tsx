@@ -56,6 +56,9 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
     api.favorites.getUserFavorites,
     convexUser ? { userId: convexUser._id } : 'skip'
   );
+
+  // Get featured blog posts
+  const featuredBlogPosts = useQuery(api.blog.getPublishedPosts, { limit: 5 });
   const favoritesCount = favoritesList?.length || 0;
   
   // Create a Set of favorited itemIds for quick lookup
@@ -665,6 +668,105 @@ export default function HomeMobile({ user, convexUser, trips }: HomeMobileProps)
               )}
             </View>
           )}
+
+          {/* Featured Blog Posts */}
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Blog nổi bật</Text>
+              <TouchableOpacity onPress={() => router.push('/(tabs)/blog')}>
+                <Text style={styles.seeAllText}>Xem tất cả</Text>
+              </TouchableOpacity>
+            </View>
+            {featuredBlogPosts === undefined ? (
+              <View style={styles.loadingContainer}>
+                <ActivityIndicator size="small" color={COLORS.primary} />
+                <Text style={styles.loadingText}>Đang tải blog...</Text>
+              </View>
+            ) : featuredBlogPosts.length === 0 ? (
+              <TouchableOpacity
+                style={styles.blogEmptyState}
+                onPress={() => router.push('/(tabs)/blog')}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.blogEmptyEmoji}>✍️</Text>
+                <Text style={styles.blogEmptyText}>Chưa có bài blog nào</Text>
+                <Text style={styles.blogEmptySubtext}>Hãy là người đầu tiên chia sẻ trải nghiệm!</Text>
+              </TouchableOpacity>
+            ) : (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.blogListContent}
+              >
+                {featuredBlogPosts.map((post: any) => (
+                  <TouchableOpacity
+                    key={post._id}
+                    style={styles.blogCard}
+                    activeOpacity={0.85}
+                    onPress={() => router.push(`/blog/${post.slug || post._id}`)}
+                  >
+                    {post.images && post.images.length > 0 ? (
+                      <Image
+                        source={{ uri: post.images[0] }}
+                        style={styles.blogCardImage}
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <View style={[styles.blogCardImage, styles.blogCardImagePlaceholder]}>
+                        <Text style={styles.blogCardPlaceholderEmoji}>✍️</Text>
+                      </View>
+                    )}
+                    <View style={styles.blogCategoryBadge}>
+                      <Text style={styles.blogCategoryText}>
+                        {post.category === 'hotel' ? 'Khách sạn' :
+                         post.category === 'restaurant' ? 'Nhà hàng' :
+                         post.category === 'attraction' ? 'Tham quan' :
+                         post.category === 'destination' ? 'Điểm đến' : 'Chung'}
+                      </Text>
+                    </View>
+                    <View style={styles.blogCardBody}>
+                      <View style={styles.blogAuthorRow}>
+                        <Image
+                          source={{ uri: post.author?.avatar || 'https://i.pravatar.cc/150' }}
+                          style={styles.blogAuthorAvatar}
+                        />
+                        <Text style={styles.blogAuthorName} numberOfLines={1}>
+                          {post.author?.name || 'Ẩn danh'}
+                        </Text>
+                      </View>
+                      <Text style={styles.blogCardTitle} numberOfLines={2}>
+                        {post.title}
+                      </Text>
+                      {post.location && (
+                        <View style={styles.blogLocationRow}>
+                          <Ionicons name="location-outline" size={moderateScale(12)} color={COLORS.textSecondary} />
+                          <Text style={styles.blogLocationText} numberOfLines={1}>
+                            {post.location}
+                          </Text>
+                        </View>
+                      )}
+                      <View style={styles.blogCardFooter}>
+                        <View style={styles.blogStat}>
+                          <Ionicons name="heart-outline" size={moderateScale(13)} color={COLORS.textSecondary} />
+                          <Text style={styles.blogStatText}>{post.likes || 0}</Text>
+                        </View>
+                        <View style={styles.blogStat}>
+                          <Ionicons name="eye-outline" size={moderateScale(13)} color={COLORS.textSecondary} />
+                          <Text style={styles.blogStatText}>{post.views || 0}</Text>
+                        </View>
+                        {post.rating > 0 && (
+                          <View style={styles.blogStat}>
+                            <Ionicons name="star" size={moderateScale(13)} color="#FFB800" />
+                            <Text style={styles.blogStatText}>{post.rating}</Text>
+                          </View>
+                        )}
+                      </View>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+          </View>
 
           {/* Quick Actions */}
           <View style={styles.section}>
@@ -1326,6 +1428,125 @@ const styles = StyleSheet.create({
   },
   filterTextActive: {
     color: COLORS.white,
+  },
+  // Blog section styles
+  blogListContent: {
+    paddingRight: scale(20),
+    gap: scale(12),
+  },
+  blogCard: {
+    width: Math.min(scale(220), SCREEN_WIDTH * 0.6),
+    backgroundColor: COLORS.surface,
+    borderRadius: scale(16),
+    overflow: 'hidden',
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+  },
+  blogCardImage: {
+    width: '100%',
+    height: verticalScale(120),
+  },
+  blogCardImagePlaceholder: {
+    backgroundColor: `${COLORS.primary}15`,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  blogCardPlaceholderEmoji: {
+    fontSize: moderateScale(40),
+  },
+  blogCategoryBadge: {
+    position: 'absolute',
+    top: verticalScale(10),
+    left: scale(10),
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: scale(8),
+    paddingVertical: verticalScale(3),
+    borderRadius: scale(6),
+  },
+  blogCategoryText: {
+    fontSize: moderateScale(10),
+    fontWeight: '700',
+    color: COLORS.white,
+  },
+  blogCardBody: {
+    padding: scale(12),
+  },
+  blogAuthorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(6),
+    marginBottom: verticalScale(6),
+  },
+  blogAuthorAvatar: {
+    width: scale(22),
+    height: scale(22),
+    borderRadius: scale(11),
+    backgroundColor: COLORS.surfaceLight,
+  },
+  blogAuthorName: {
+    fontSize: moderateScale(11),
+    color: COLORS.textSecondary,
+    fontWeight: '500',
+    flex: 1,
+  },
+  blogCardTitle: {
+    fontSize: moderateScale(14),
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: verticalScale(4),
+    lineHeight: moderateScale(20),
+  },
+  blogLocationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(3),
+    marginBottom: verticalScale(8),
+  },
+  blogLocationText: {
+    fontSize: moderateScale(11),
+    color: COLORS.textSecondary,
+    flex: 1,
+  },
+  blogCardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(10),
+    marginTop: verticalScale(4),
+  },
+  blogStat: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: scale(3),
+  },
+  blogStatText: {
+    fontSize: moderateScale(11),
+    color: COLORS.textSecondary,
+    fontWeight: '500',
+  },
+  blogEmptyState: {
+    alignItems: 'center',
+    paddingVertical: verticalScale(24),
+    backgroundColor: COLORS.surface,
+    borderRadius: scale(16),
+    gap: verticalScale(6),
+    elevation: 1,
+  },
+  blogEmptyEmoji: {
+    fontSize: moderateScale(36),
+    marginBottom: verticalScale(4),
+  },
+  blogEmptyText: {
+    fontSize: moderateScale(15),
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  blogEmptySubtext: {
+    fontSize: moderateScale(13),
+    color: COLORS.textSecondary,
+    textAlign: 'center',
   },
 });
 

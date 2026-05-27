@@ -3,9 +3,9 @@
   "main": "expo-router/entry",
   "version": "1.0.0",
   "scripts": {
-    "dev": "expo start --tunnel",
-    "start": "expo start --tunnel",
-    "dev:fe": "expo start --tunnel",
+    "dev": "expo start -c",
+    "start": "expo start -c",
+    "dev:fe": "expo start -c",
     "dev:be": "node ./scripts/convex-dev-wrapper.js",
     "dev:all": "concurrently \"npm run dev:be\" \"npm run dev:fe\"",
     "setup": "node ./scripts/setup.js",
