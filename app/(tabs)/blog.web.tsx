@@ -1535,6 +1535,8 @@ const styles = StyleSheet.create({
     marginHorizontal: -SPACING.sm,
   },
   postCard: {
+    display: 'flex',
+    flexDirection: 'column',
     flexBasis: width > 1200 ? '31%' : width > 768 ? '47%' : '100%',
     flexGrow: 0,
     flexShrink: 1,
@@ -1751,6 +1753,7 @@ const styles = StyleSheet.create({
     padding: SPACING.xs / 2,
   },
   postFooter: {
+    marginTop: 'auto',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
