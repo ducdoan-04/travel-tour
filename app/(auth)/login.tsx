@@ -567,12 +567,9 @@ export default function Login() {
     }
   };
 
-  // Calculate image width on mount
+  // Remove old static imageWidth calculation
   useEffect(() => {
-    if (Platform.OS === 'web') {
-      const { width } = Dimensions.get('window');
-      setImageWidth(width * 0.5);
-    }
+    // Width is now handled by onLayout event of imageContainer
   }, []);
 
   // Auto-scroll carousel
@@ -580,11 +577,28 @@ export default function Login() {
     if (Platform.OS === 'web' && imageWidth > 0) {
       const interval = setInterval(() => {
         setCurrentImageIndex((prev) => {
-          const next = (prev + 1) % travelImages.length;
+          const next = prev + 1;
+          
+          // Animate to the next slide
           scrollViewRef.current?.scrollTo({
             x: next * imageWidth,
             animated: true,
           });
+
+          // If we reached the cloned first slide at the end
+          if (next === travelImages.length) {
+            // Wait for scroll animation to finish (approx 500ms), then silently snap to real first slide
+            setTimeout(() => {
+              if (scrollViewRef.current) {
+                scrollViewRef.current.scrollTo({
+                  x: 0,
+                  animated: false,
+                });
+              }
+            }, 600);
+            return 0; // State is updated to 0 so dots highlight correctly
+          }
+
           return next;
         });
       }, 4000); // Change image every 4 seconds
@@ -597,7 +611,17 @@ export default function Login() {
     if (imageWidth > 0) {
       const offsetX = event.nativeEvent.contentOffset.x;
       const index = Math.round(offsetX / imageWidth);
-      setCurrentImageIndex(index);
+      const normalizedIndex = index % travelImages.length;
+      if (normalizedIndex !== currentImageIndex) {
+        setCurrentImageIndex(normalizedIndex);
+      }
+    }
+  };
+
+  const handleImageLayout = (event: any) => {
+    const { width } = event.nativeEvent.layout;
+    if (width > 0 && width !== imageWidth) {
+      setImageWidth(width);
     }
   };
 
@@ -672,7 +696,7 @@ export default function Login() {
 
           {/* Heading */}
           <Text style={styles.heading}>Bắt đầu hành trình của bạn</Text>
-          <Text style={styles.subHeading}>Đăng {isSignUp ? 'ký' : 'nhập'} với tài khoản mở</Text>
+          <Text style={styles.subHeading}>Đăng {isSignUp ? 'ký' : 'nhập'} để tiếp tục</Text>
 
           {/* Google Login */}
           <TouchableOpacity 
@@ -840,7 +864,7 @@ export default function Login() {
 
         {/* RIGHT SIDE - IMAGE CAROUSEL */}
         {Platform.OS === 'web' && (
-          <View style={styles.imageContainer}>
+          <View style={styles.imageContainer} onLayout={handleImageLayout}>
             <ScrollView
               ref={scrollViewRef}
               horizontal
@@ -850,14 +874,12 @@ export default function Login() {
               scrollEventThrottle={16}
               style={styles.carouselContainer}
             >
-              {travelImages.map((image, index) => (
+              {[...travelImages, { ...travelImages[0], id: 'clone' }].map((image, index) => (
                 <View
-                  key={image.id}
+                  key={`${image.id}-${index}`}
                   style={[
                     styles.imageSlide,
-                    imageWidth > 0 && {
-                      width: imageWidth,
-                    },
+                    imageWidth > 0 ? { width: imageWidth } : {},
                   ]}
                 >
                   {/* Real Image */}
