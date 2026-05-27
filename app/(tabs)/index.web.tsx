@@ -10,19 +10,19 @@ import { useAction, useMutation, useQuery } from 'convex/react';
 import { useRouter, useSegments } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-    ActivityIndicator,
-    Alert,
-    Dimensions,
-    Image,
-    ImageBackground,
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Alert,
+  Dimensions,
+  Image,
+  ImageBackground,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 
 const { width } = Dimensions.get('window');
@@ -38,48 +38,51 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
   const segments = useSegments();
   const { trips: storeTrips } = useTripStore();
   const { setSelectedItem } = useItemStore();
-  
+
   const currentRoute = segments[segments.length - 1] || 'index';
   const isFavoritesPage = segments.includes('favorites');
-  
+
   // Get Clerk user if not provided
   const { user: clerkUser } = useUser();
   const finalUser = user || clerkUser;
-  
+
   // Fallback: Query convexUser if not provided from props
   // ALWAYS query convexUser from Convex to ensure we get the latest data (including avatar)
   const convexUserFromQuery = useQuery(
     api.users.getUser,
     finalUser?.id ? { clerkId: finalUser.id } : "skip"
   );
-  
+
   // Always prioritize query result over props to ensure real-time updates
   const convexUser = convexUserFromQuery || convexUserProp;
-  
+
   // Get favorites list and count
   const favoritesList = useQuery(
     api.favorites.getUserFavorites,
     convexUser ? { userId: convexUser._id } : 'skip'
   );
   const favoritesCount = favoritesList?.length || 0;
-  
+
+  // Get featured blog posts
+  const featuredBlogPosts = useQuery(api.blog.getPublishedPosts, { limit: 6 });
+
   // Create a Set of favorited itemIds for quick lookup - tự động cập nhật khi favoritesList thay đổi
   const favoritedItemIds = useMemo(() => {
     return new Set(favoritesList?.map((f: any) => f.itemId) || []);
   }, [favoritesList]);
-  
+
   // Mutations for favorites
   const addToFavorites = useMutation(api.favorites.addToFavorites);
   const removeFavoriteByItemId = useMutation(api.favorites.removeFavoriteByItemId);
   const createUser = useMutation(api.users.createUser);
-  
+
   // Mutations for bookings
   const createBooking = useMutation(api.bookings.createBooking);
-  
+
   // State for trip selector modal
   const [showTripSelector, setShowTripSelector] = useState(false);
   const [selectedItemForTrip, setSelectedItemForTrip] = useState<any>(null);
-  
+
   // Auto-create user in Convex if not exists
   useEffect(() => {
     const syncUserToConvex = async () => {
@@ -87,20 +90,20 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
         try {
           const clerkId = finalUser.id;
           const email = finalUser.emailAddresses?.[0]?.emailAddress || finalUser.primaryEmailAddress?.emailAddress || "";
-          
+
           // Xử lý name: ưu tiên fullName, nếu không có thì ghép firstName + lastName
           let name = finalUser.fullName || "";
           if (!name && (finalUser.firstName || finalUser.lastName)) {
             name = [finalUser.firstName, finalUser.lastName].filter(Boolean).join(" ").trim();
           }
-          
+
           // Lấy name từ unsafeMetadata nếu có
           if (!name && (finalUser as any).unsafeMetadata?.fullName) {
             name = String((finalUser as any).unsafeMetadata.fullName);
           }
-          
+
           const avatar = finalUser.imageUrl || "";
-          
+
           if (clerkId && email) {
             console.log('Auto-creating user in Convex:', { clerkId, email, name });
             await createUser({
@@ -117,29 +120,29 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
         }
       }
     };
-    
+
     syncUserToConvex();
   }, [finalUser, convexUser, createUser]);
-  
+
   // Track processing state to prevent multiple clicks
   const processingRef = useRef<Set<string>>(new Set());
-  
+
   // Handle add to itinerary
   const handleAddToItinerary = (item: any, e?: any) => {
     if (e) {
       e.stopPropagation?.();
       e.preventDefault?.();
     }
-    
+
     if (!convexUser) {
       Alert.alert('Lỗi', 'Vui lòng đăng nhập để thêm vào lịch trình');
       return;
     }
-    
+
     setSelectedItemForTrip(item);
     setShowTripSelector(true);
   };
-  
+
   // Handle trip selection from modal
   const handleSelectTrip = async (tripId: Id<'trips'>) => {
     if (!selectedItemForTrip || !convexUser) {
@@ -185,10 +188,10 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
       };
 
       await createBooking(bookingData);
-      
+
       setShowTripSelector(false);
       setSelectedItemForTrip(null);
-      
+
       Alert.alert(
         'Thành công',
         `Đã thêm "${selectedItemForTrip.name}" vào chuyến đi thành công!`
@@ -198,27 +201,27 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
       Alert.alert('Lỗi', error.message || 'Không thể thêm vào chuyến đi. Vui lòng thử lại.');
     }
   };
-  
+
   // Handle favorite toggle function - click vào nút heart để thêm/xóa khỏi yêu thích
   const handleToggleFavorite = async (destination: any) => {
     if (!convexUser) {
       Alert.alert('Lỗi', 'Vui lòng đăng nhập để thêm vào yêu thích');
       return;
     }
-    
+
     // Create unique itemId from destination name
     const itemId = `destination_${destination.name.toLowerCase().replace(/\s+/g, '_')}`;
-    
+
     // Prevent multiple simultaneous clicks on the same item
     if (processingRef.current.has(itemId)) {
       return;
     }
-    
+
     processingRef.current.add(itemId);
-    
+
     try {
       const isFavorited = favoritedItemIds.has(itemId);
-      
+
       if (isFavorited) {
         // Remove from favorites
         await removeFavoriteByItemId({
@@ -231,12 +234,12 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
         // Parse price (e.g., "2.5M" -> 2500000)
         const priceStr = destination.price?.replace(/[^\d.]/g, '') || '0';
         const priceValue = parseFloat(priceStr) * (destination.price?.includes('M') ? 1000000 : 1);
-        
+
         // Ensure image is a valid URL (not emoji)
-        const imageUrl = destination.image && typeof destination.image === 'string' && destination.image.startsWith('http') 
-          ? destination.image 
+        const imageUrl = destination.image && typeof destination.image === 'string' && destination.image.startsWith('http')
+          ? destination.image
           : undefined;
-        
+
         const favoriteData = {
           userId: convexUser._id,
           itemId: itemId,
@@ -248,7 +251,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
           image: imageUrl,
           description: `Điểm đến tuyệt vời tại ${destination.name}`,
         };
-        
+
         await addToFavorites(favoriteData);
         Alert.alert('Thành công', 'Đã thêm vào yêu thích');
       }
@@ -262,7 +265,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
       }, 500);
     }
   };
-  
+
   const [guests, setGuests] = useState(2);
   const [rooms, setRooms] = useState(1);
   const [activeFilter, setActiveFilter] = useState(0);
@@ -335,28 +338,28 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
     { name: 'London', country: 'Anh', code: 'LHR', type: 'international' },
   ];
 
-  const displayName = convexUser?.name || 
-    user?.fullName || 
-    (user?.firstName && user?.lastName 
+  const displayName = convexUser?.name ||
+    user?.fullName ||
+    (user?.firstName && user?.lastName
       ? `${user.firstName} ${user.lastName}`.trim()
       : user?.firstName || user?.lastName || 'Traveler');
 
-  const upcomingTrips = (trips || []).filter(trip => 
+  const upcomingTrips = (trips || []).filter(trip =>
     trip.status === 'confirmed' || trip.status === 'planning'
   );
 
   // Convex actions - Use unifiedSearch for all searches (Goong API for attractions)
   const getDestinationImageAction = useAction(api.api.getDestinationImage);
   const unifiedSearchAction = useAction(api.api.unifiedSearch);
-  
+
   // Search state
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [totalResults, setTotalResults] = useState(0);
   const [hasMore, setHasMore] = useState(false);
-  const itemsPerPage = 6; // 6 items per page
-  
+  const itemsPerPage = 8; // 8 items per page (2 rows of 4 on web)
+
   // Popular destinations - will be loaded from API
   const [popularDestinations, setPopularDestinations] = useState([
     { name: "Đà Nẵng", image: "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=1920&q=95&auto=format&fit=crop", price: "2.5M", days: "3 ngày", oldPrice: "3.5M", discount: 30 },
@@ -365,6 +368,8 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
     { name: "Hội An", image: "https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=1920&q=95&auto=format&fit=crop", price: "2M", days: "3 ngày", oldPrice: "2.8M", discount: 28 },
     { name: "Sapa", image: "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1920&q=95&auto=format&fit=crop", price: "2.2M", days: "3 ngày", oldPrice: "3M", discount: 27 },
     { name: "Nha Trang", image: "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=1920&q=95&auto=format&fit=crop", price: "2.8M", days: "4 ngày", oldPrice: "3.8M", discount: 26 },
+    { name: "Đà Lạt", image: "https://images.unsplash.com/photo-1596706935745-0d29193150db?w=1920&q=95&auto=format&fit=crop", price: "2.4M", days: "3 ngày", oldPrice: "3.2M", discount: 25 },
+    { name: "Quy Nhơn", image: "https://images.unsplash.com/photo-1588667614002-c8402ee3cb73?w=1920&q=95&auto=format&fit=crop", price: "2.6M", days: "3 ngày", oldPrice: "3.4M", discount: 24 },
   ]);
   const [isLoadingDestinations, setIsLoadingDestinations] = useState(false);
 
@@ -372,10 +377,10 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
   useEffect(() => {
     const loadPopularDestinations = async () => {
       setIsLoadingDestinations(true);
-      const vietnamCities = ["Đà Nẵng", "Phú Quốc", "Hạ Long", "Hội An", "Sapa", "Nha Trang"];
-      const defaultPrices = ["2.5M", "3M", "1.8M", "2M", "2.2M", "2.8M"];
-      const defaultOldPrices = ["3.5M", "4.2M", "2.5M", "2.8M", "3M", "3.8M"];
-      const defaultDiscounts = [30, 28, 28, 28, 27, 26];
+      const vietnamCities = ["Đà Nẵng", "Phú Quốc", "Hạ Long", "Hội An", "Sapa", "Nha Trang", "Đà Lạt", "Quy Nhơn"];
+      const defaultPrices = ["2.5M", "3M", "1.8M", "2M", "2.2M", "2.8M", "2.4M", "2.6M"];
+      const defaultOldPrices = ["3.5M", "4.2M", "2.5M", "2.8M", "3M", "3.8M", "3.2M", "3.4M"];
+      const defaultDiscounts = [30, 28, 28, 28, 27, 26, 25, 24];
       const defaultImages = [
         "https://images.unsplash.com/photo-1559827260-dc66d52bef19?w=1920&q=95&auto=format&fit=crop", // Đà Nẵng
         "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1920&q=95&auto=format&fit=crop", // Phú Quốc
@@ -383,6 +388,8 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
         "https://images.unsplash.com/photo-1573843981267-be1999ff37cd?w=1920&q=95&auto=format&fit=crop", // Hội An
         "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1920&q=95&auto=format&fit=crop", // Sapa
         "https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=1920&q=95&auto=format&fit=crop", // Nha Trang
+        "https://images.unsplash.com/photo-1596706935745-0d29193150db?w=1920&q=95&auto=format&fit=crop", // Đà Lạt
+        "https://images.unsplash.com/photo-1588667614002-c8402ee3cb73?w=1920&q=95&auto=format&fit=crop", // Quy Nhơn
       ];
       const destinations: any[] = [];
 
@@ -391,7 +398,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
         for (let i = 0; i < vietnamCities.length; i++) {
           const city = vietnamCities[i];
           let destinationImage = defaultImages[i];
-          
+
           try {
             // First, try to get destination image (guaranteed to have an image)
             try {
@@ -406,11 +413,11 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
             } catch (imageError) {
               console.log(`[Frontend] ❌ Could not get destination image for ${city}, using default:`, imageError);
             }
-            
+
             // Don't override Wikipedia images with Unsplash from attractions
             // Only check attractions if we don't have a Wikipedia image yet
             const hasWikipediaImage = destinationImage.includes('wikimedia.org');
-            
+
             if (!hasWikipediaImage) {
               // Only try attractions if we don't have Wikipedia image
               try {
@@ -419,11 +426,11 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                 if (attractions.length > 0) {
                   const attraction = attractions[0];
                   // Only use attraction image if it's Wikipedia/Geoapify (not Unsplash)
-                  if (attraction.image && 
-                      attraction.image.startsWith('http') && 
-                      attraction.image.length > 20 &&
-                      !attraction.image.includes('upload.wikimedia.org/wikipedia/en/8/8e') && // Skip broken Wikipedia URLs
-                      (attraction.image.includes('wikimedia.org') || attraction.image.includes('geoapify'))) {
+                  if (attraction.image &&
+                    attraction.image.startsWith('http') &&
+                    attraction.image.length > 20 &&
+                    !attraction.image.includes('upload.wikimedia.org/wikipedia/en/8/8e') && // Skip broken Wikipedia URLs
+                    (attraction.image.includes('wikimedia.org') || attraction.image.includes('geoapify'))) {
                     console.log(`[Frontend] ✅ Using attraction image (Wikipedia/Geoapify) for ${city}: ${attraction.image.substring(0, 80)}...`);
                     destinationImage = attraction.image;
                   } else {
@@ -436,7 +443,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
             } else {
               console.log(`[Frontend] ✅ Keeping Wikipedia image for ${city}, skipping attraction check`);
             }
-            
+
             console.log(`[Frontend] Final image for ${city}: ${destinationImage.substring(0, 80)}...`);
             destinations.push({
               name: city,
@@ -496,7 +503,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
             <Text style={styles.logoText}>TravelTour</Text>
           </TouchableOpacity>
           <View style={styles.navLinks}>
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.navLink}
               onPress={() => {
                 if (currentRoute !== 'index') {
@@ -509,7 +516,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                 currentRoute === 'index' && styles.navLinkTextActive
               ]}>Trang chủ</Text>
             </TouchableOpacity>
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.navLink}
               onPress={() => router.push('/(tabs)/explore')}
             >
@@ -518,7 +525,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                 currentRoute === 'explore' && styles.navLinkTextActive
               ]}>Khám phá</Text>
             </TouchableOpacity>
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.navLink}
               onPress={() => router.push('/(tabs)/planning')}
             >
@@ -527,7 +534,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                 currentRoute === 'planning' && styles.navLinkTextActive
               ]}>Lịch trình</Text>
             </TouchableOpacity>
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.navLink}
               onPress={() => router.push('/(tabs)/ai-chat')}
             >
@@ -536,7 +543,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                 currentRoute === 'ai-chat' && styles.navLinkTextActive
               ]}>Travel Assistant</Text>
             </TouchableOpacity>
-            <TouchableOpacity 
+            <TouchableOpacity
               style={styles.navLink}
               onPress={() => router.push('/(tabs)/blog')}
             >
@@ -548,14 +555,14 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
           </View>
         </View>
         <View style={styles.navRight}>
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.favoritesButton}
             onPress={() => router.push('/favorites')}
           >
-            <Ionicons 
-              name={isFavoritesPage ? "heart" : "heart-outline"} 
-              size={24} 
-              color={isFavoritesPage ? '#FF6B6B' : COLORS.text} 
+            <Ionicons
+              name={isFavoritesPage ? "heart" : "heart-outline"}
+              size={24}
+              color={isFavoritesPage ? '#FF6B6B' : COLORS.text}
             />
             {favoritesCount > 0 && (
               <View style={styles.favoritesBadge}>
@@ -565,7 +572,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
               </View>
             )}
           </TouchableOpacity>
-          <TouchableOpacity 
+          <TouchableOpacity
             style={styles.profileIconButton}
             onPress={() => router.push('/(tabs)/profile')}
           >
@@ -573,8 +580,8 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
               const avatarUrl = convexUser?.avatar || user?.imageUrl;
               return avatarUrl ? (
                 <View style={styles.avatarContainer}>
-                  <Image 
-                    source={{ uri: avatarUrl }} 
+                  <Image
+                    source={{ uri: avatarUrl }}
                     style={styles.profileAvatar}
                     onError={(e) => {
                       console.error('❌ Error loading nav avatar:', e.nativeEvent.error);
@@ -587,10 +594,10 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                   styles.profileAvatarPlaceholder,
                   currentRoute === 'profile' && styles.profileAvatarActive
                 ]}>
-                  <Ionicons 
-                    name="person" 
-                    size={22} 
-                    color={currentRoute === 'profile' ? COLORS.white : COLORS.text} 
+                  <Ionicons
+                    name="person"
+                    size={22}
+                    color={currentRoute === 'profile' ? COLORS.white : COLORS.text}
                   />
                 </View>
               );
@@ -601,8 +608,9 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
 
       <ScrollView style={styles.scrollView} showsVerticalScrollIndicator={false}>
         {/* Hero Section with Search */}
-        <ImageBackground 
-          source={{ uri: heroBackgroundImage }}
+        <ImageBackground
+          // source={{ uri: heroBackgroundImage }}
+          source={require("@/assets/images/background/background_search3.png")}
           style={styles.heroSection}
           resizeMode="cover"
         >
@@ -610,9 +618,12 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
           <View style={styles.heroContent}>
             <Text style={styles.heroTitle}>Điểm đến của bạn là gì?</Text>
             <View style={styles.searchCard}>
-              <View style={styles.searchRow}>
+              <View style={[
+                styles.searchRow,
+                (showFromSuggestions || showToSuggestions) && Platform.OS === 'web' && { zIndex: 1000 }
+              ]}>
                 <View style={[
-                  styles.searchField, 
+                  styles.searchField,
                   showFromSuggestions && Platform.OS === 'web' && { zIndex: 1000 }
                 ]}>
                   <View style={styles.searchFieldHeader}>
@@ -620,7 +631,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                     <Text style={styles.searchLabel}>TỪ</Text>
                   </View>
                   <View style={styles.inputContainer}>
-                    <TextInput 
+                    <TextInput
                       ref={fromInputRef}
                       style={styles.searchInput}
                       placeholder="Hà Nội"
@@ -636,10 +647,10 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                           const element = fromInputRef.current._nativeNode || fromInputRef.current;
                           if (element) {
                             const rect = element.getBoundingClientRect();
-                            setFromInputPosition({ 
-                              x: rect.left, 
-                              y: rect.top + rect.height + 4, 
-                              width: rect.width 
+                            setFromInputPosition({
+                              x: rect.left,
+                              y: rect.top + rect.height + 4,
+                              width: rect.width
                             });
                           }
                         }
@@ -652,6 +663,72 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                         }, 300);
                       }}
                     />
+                    {Platform.OS === 'web' && showFromSuggestions && (
+                      <View style={styles.suggestionsList}>
+                        <ScrollView
+                          nestedScrollEnabled
+                          showsVerticalScrollIndicator={false}
+                          style={{ maxHeight: 240 }}
+                        >
+                          {popularLocations
+                            .filter(loc =>
+                              loc.name.toLowerCase().includes(fromLocation.toLowerCase()) ||
+                              loc.country.toLowerCase().includes(fromLocation.toLowerCase()) ||
+                              loc.code.toLowerCase().includes(fromLocation.toLowerCase())
+                            )
+                            .slice(0, 5)
+                            .map((loc, index) => (
+                              <TouchableOpacity
+                                key={index}
+                                style={styles.suggestionItem}
+                                onPress={() => {
+                                  setFromLocation(loc.name);
+                                  setShowFromSuggestions(false);
+                                }}
+                              >
+                                <View style={styles.suggestionIcon}>
+                                  <Ionicons
+                                    name={loc.type === 'domestic' ? 'home' : 'airplane'}
+                                    size={18}
+                                    color={loc.type === 'domestic' ? COLORS.primary : '#10B981'}
+                                  />
+                                </View>
+                                <View style={styles.suggestionContent}>
+                                  <View style={styles.suggestionHeader}>
+                                    <Text style={styles.suggestionName}>{loc.name}</Text>
+                                    <Text style={styles.suggestionCode}>{loc.code}</Text>
+                                  </View>
+                                  <Text style={styles.suggestionCountry}>{loc.country}</Text>
+                                </View>
+                              </TouchableOpacity>
+                            ))}
+                          {fromLocation && popularLocations.filter(loc =>
+                            loc.name.toLowerCase().includes(fromLocation.toLowerCase()) ||
+                            loc.country.toLowerCase().includes(fromLocation.toLowerCase()) ||
+                            loc.code.toLowerCase().includes(fromLocation.toLowerCase())
+                          ).length === 0 && (
+                              <TouchableOpacity
+                                style={styles.suggestionItem}
+                                onPress={() => {
+                                  setShowFromSuggestions(false);
+                                }}
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                }}
+                              >
+                                <View style={styles.suggestionIcon}>
+                                  <Ionicons name="create-outline" size={18} color={COLORS.textSecondary} />
+                                </View>
+                                <View style={styles.suggestionContent}>
+                                  <Text style={styles.suggestionName}>Nhập tự do: {fromLocation}</Text>
+                                  <Text style={styles.suggestionCountry}>Sử dụng địa điểm bạn đã nhập</Text>
+                                </View>
+                              </TouchableOpacity>
+                            )}
+                        </ScrollView>
+                      </View>
+                    )}
                   </View>
                 </View>
                 <View style={[
@@ -663,7 +740,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                     <Text style={styles.searchLabel}>ĐẾN</Text>
                   </View>
                   <View style={styles.inputContainer}>
-                    <TextInput 
+                    <TextInput
                       ref={toInputRef}
                       style={styles.searchInput}
                       placeholder="Đà Nẵng"
@@ -679,10 +756,10 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                           const element = toInputRef.current?._nativeNode || toInputRef.current;
                           if (element) {
                             const rect = element.getBoundingClientRect();
-                            setToInputPosition({ 
-                              x: rect.left, 
-                              y: rect.top + rect.height + 4, 
-                              width: rect.width 
+                            setToInputPosition({
+                              x: rect.left,
+                              y: rect.top + rect.height + 4,
+                              width: rect.width
                             });
                           }
                         }
@@ -694,10 +771,10 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                             const element = toInputRef.current?._nativeNode || toInputRef.current;
                             if (element) {
                               const rect = element.getBoundingClientRect();
-                              setToInputPosition({ 
-                                x: rect.left, 
-                                y: rect.top + rect.height + 4, 
-                                width: rect.width 
+                              setToInputPosition({
+                                x: rect.left,
+                                y: rect.top + rect.height + 4,
+                                width: rect.width
                               });
                             }
                           }, 10);
@@ -711,6 +788,72 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                         }, 300);
                       }}
                     />
+                    {Platform.OS === 'web' && showToSuggestions && (
+                      <View style={styles.suggestionsList}>
+                        <ScrollView
+                          nestedScrollEnabled
+                          showsVerticalScrollIndicator={false}
+                          style={{ maxHeight: 240 }}
+                        >
+                          {popularLocations
+                            .filter(loc =>
+                              loc.name.toLowerCase().includes(toLocation.toLowerCase()) ||
+                              loc.country.toLowerCase().includes(toLocation.toLowerCase()) ||
+                              loc.code.toLowerCase().includes(toLocation.toLowerCase())
+                            )
+                            .slice(0, 5)
+                            .map((loc, index) => (
+                              <TouchableOpacity
+                                key={index}
+                                style={styles.suggestionItem}
+                                onPress={() => {
+                                  setToLocation(loc.name);
+                                  setShowToSuggestions(false);
+                                }}
+                              >
+                                <View style={styles.suggestionIcon}>
+                                  <Ionicons
+                                    name={loc.type === 'domestic' ? 'home' : 'airplane'}
+                                    size={18}
+                                    color={loc.type === 'domestic' ? COLORS.primary : '#10B981'}
+                                  />
+                                </View>
+                                <View style={styles.suggestionContent}>
+                                  <View style={styles.suggestionHeader}>
+                                    <Text style={styles.suggestionName}>{loc.name}</Text>
+                                    <Text style={styles.suggestionCode}>{loc.code}</Text>
+                                  </View>
+                                  <Text style={styles.suggestionCountry}>{loc.country}</Text>
+                                </View>
+                              </TouchableOpacity>
+                            ))}
+                          {toLocation && popularLocations.filter(loc =>
+                            loc.name.toLowerCase().includes(toLocation.toLowerCase()) ||
+                            loc.country.toLowerCase().includes(toLocation.toLowerCase()) ||
+                            loc.code.toLowerCase().includes(toLocation.toLowerCase())
+                          ).length === 0 && (
+                              <TouchableOpacity
+                                style={styles.suggestionItem}
+                                onPress={() => {
+                                  setShowToSuggestions(false);
+                                }}
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                }}
+                              >
+                                <View style={styles.suggestionIcon}>
+                                  <Ionicons name="create-outline" size={18} color={COLORS.textSecondary} />
+                                </View>
+                                <View style={styles.suggestionContent}>
+                                  <Text style={styles.suggestionName}>Nhập tự do: {toLocation}</Text>
+                                  <Text style={styles.suggestionCountry}>Sử dụng địa điểm bạn đã nhập</Text>
+                                </View>
+                              </TouchableOpacity>
+                            )}
+                        </ScrollView>
+                      </View>
+                    )}
                   </View>
                 </View>
               </View>
@@ -753,7 +896,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                       }}
                     />
                   ) : (
-                    <TextInput 
+                    <TextInput
                       style={styles.searchInput}
                       placeholder="Chọn ngày"
                       placeholderTextColor={COLORS.textSecondary}
@@ -801,7 +944,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                       }}
                     />
                   ) : (
-                    <TextInput 
+                    <TextInput
                       style={styles.searchInput}
                       placeholder="Chọn ngày"
                       placeholderTextColor={COLORS.textSecondary}
@@ -818,14 +961,14 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                     <Text style={styles.searchLabel}>SỐ KHÁCH</Text>
                   </View>
                   <View style={styles.guestControl}>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       style={styles.guestButton}
                       onPress={() => setGuests(Math.max(1, guests - 1))}
                     >
                       <Text style={styles.guestButtonText}>-</Text>
                     </TouchableOpacity>
                     <Text style={styles.guestValue}>{guests}</Text>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       style={styles.guestButton}
                       onPress={() => setGuests(guests + 1)}
                     >
@@ -839,14 +982,14 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                     <Text style={styles.searchLabel}>SỐ PHÒNG</Text>
                   </View>
                   <View style={styles.guestControl}>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       style={styles.guestButton}
                       onPress={() => setRooms(Math.max(1, rooms - 1))}
                     >
                       <Text style={styles.guestButtonText}>-</Text>
                     </TouchableOpacity>
                     <Text style={styles.guestValue}>{rooms}</Text>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       style={styles.guestButton}
                       onPress={() => setRooms(rooms + 1)}
                     >
@@ -855,7 +998,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                   </View>
                 </View>
               </View>
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={styles.searchButton}
                 onPress={() => {
                   const params = new URLSearchParams();
@@ -865,7 +1008,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                   if (returnDate) params.set('returnDate', returnDate);
                   params.set('guests', guests.toString());
                   params.set('rooms', rooms.toString());
-                  
+
                   router.push(`/(tabs)/explore?${params.toString()}`);
                 }}
                 disabled={isSearching}
@@ -881,157 +1024,6 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
               </TouchableOpacity>
             </View>
           </View>
-          {/* Render dropdowns outside searchCard to avoid clipping */}
-          {Platform.OS === 'web' && showFromSuggestions && fromInputPosition.width > 0 && (
-            <View 
-              style={[
-                styles.suggestionsListFixed,
-                {
-                  left: fromInputPosition.x,
-                  top: fromInputPosition.y,
-                  width: fromInputPosition.width,
-                }
-              ]}
-            >
-              <ScrollView 
-                nestedScrollEnabled
-                showsVerticalScrollIndicator={false}
-                style={{ maxHeight: 240 }}
-              >
-                {popularLocations
-                  .filter(loc => 
-                    loc.name.toLowerCase().includes(fromLocation.toLowerCase()) ||
-                    loc.country.toLowerCase().includes(fromLocation.toLowerCase()) ||
-                    loc.code.toLowerCase().includes(fromLocation.toLowerCase())
-                  )
-                  .slice(0, 5)
-                  .map((loc, index) => (
-                    <TouchableOpacity
-                      key={index}
-                      style={styles.suggestionItem}
-                      onPress={() => {
-                        setFromLocation(loc.name);
-                        setShowFromSuggestions(false);
-                      }}
-                    >
-                      <View style={styles.suggestionIcon}>
-                        <Ionicons 
-                          name={loc.type === 'domestic' ? 'home' : 'airplane'} 
-                          size={18} 
-                          color={loc.type === 'domestic' ? COLORS.primary : '#10B981'} 
-                        />
-                      </View>
-                      <View style={styles.suggestionContent}>
-                        <View style={styles.suggestionHeader}>
-                          <Text style={styles.suggestionName}>{loc.name}</Text>
-                          <Text style={styles.suggestionCode}>{loc.code}</Text>
-                        </View>
-                        <Text style={styles.suggestionCountry}>{loc.country}</Text>
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                {fromLocation && popularLocations.filter(loc => 
-                  loc.name.toLowerCase().includes(fromLocation.toLowerCase()) ||
-                  loc.country.toLowerCase().includes(fromLocation.toLowerCase()) ||
-                  loc.code.toLowerCase().includes(fromLocation.toLowerCase())
-                ).length === 0 && (
-                  <TouchableOpacity
-                    style={styles.suggestionItem}
-                    onPress={() => {
-                      setShowFromSuggestions(false);
-                    }}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                    }}
-                  >
-                    <View style={styles.suggestionIcon}>
-                      <Ionicons name="create-outline" size={18} color={COLORS.textSecondary} />
-                    </View>
-                    <View style={styles.suggestionContent}>
-                      <Text style={styles.suggestionName}>Nhập tự do: {fromLocation}</Text>
-                      <Text style={styles.suggestionCountry}>Sử dụng địa điểm bạn đã nhập</Text>
-                    </View>
-                  </TouchableOpacity>
-                )}
-              </ScrollView>
-            </View>
-          )}
-          {Platform.OS === 'web' && showToSuggestions && toInputPosition.width > 0 && (
-            <View 
-              style={[
-                styles.suggestionsListFixed,
-                {
-                  left: toInputPosition.x,
-                  top: toInputPosition.y,
-                  width: toInputPosition.width,
-                }
-              ]}
-            >
-              <ScrollView 
-                nestedScrollEnabled
-                showsVerticalScrollIndicator={false}
-                style={{ maxHeight: 240 }}
-              >
-                {popularLocations
-                  .filter(loc => 
-                    loc.name.toLowerCase().includes(toLocation.toLowerCase()) ||
-                    loc.country.toLowerCase().includes(toLocation.toLowerCase()) ||
-                    loc.code.toLowerCase().includes(toLocation.toLowerCase())
-                  )
-                  .slice(0, 5)
-                  .map((loc, index) => (
-                    <TouchableOpacity
-                      key={index}
-                      style={styles.suggestionItem}
-                      onPress={() => {
-                        setToLocation(loc.name);
-                        setShowToSuggestions(false);
-                      }}
-                    >
-                      <View style={styles.suggestionIcon}>
-                        <Ionicons 
-                          name={loc.type === 'domestic' ? 'home' : 'airplane'} 
-                          size={18} 
-                          color={loc.type === 'domestic' ? COLORS.primary : '#10B981'} 
-                        />
-                      </View>
-                      <View style={styles.suggestionContent}>
-                        <View style={styles.suggestionHeader}>
-                          <Text style={styles.suggestionName}>{loc.name}</Text>
-                          <Text style={styles.suggestionCode}>{loc.code}</Text>
-                        </View>
-                        <Text style={styles.suggestionCountry}>{loc.country}</Text>
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                {toLocation && popularLocations.filter(loc => 
-                  loc.name.toLowerCase().includes(toLocation.toLowerCase()) ||
-                  loc.country.toLowerCase().includes(toLocation.toLowerCase()) ||
-                  loc.code.toLowerCase().includes(toLocation.toLowerCase())
-                ).length === 0 && (
-                  <TouchableOpacity
-                    style={styles.suggestionItem}
-                    onPress={() => {
-                      setShowToSuggestions(false);
-                    }}
-                    onMouseDown={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                    }}
-                  >
-                    <View style={styles.suggestionIcon}>
-                      <Ionicons name="create-outline" size={18} color={COLORS.textSecondary} />
-                    </View>
-                    <View style={styles.suggestionContent}>
-                      <Text style={styles.suggestionName}>Nhập tự do: {toLocation}</Text>
-                      <Text style={styles.suggestionCountry}>Sử dụng địa điểm bạn đã nhập</Text>
-                    </View>
-                  </TouchableOpacity>
-                )}
-              </ScrollView>
-            </View>
-          )}
         </ImageBackground>
 
         {/* Best Deals Section */}
@@ -1040,7 +1032,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
             <Text style={styles.dealsTitle}>Địa điểm nổi bật</Text>
             <View style={styles.dealsSearch}>
               <Ionicons name="search" size={20} color={COLORS.textSecondary} />
-              <TextInput 
+              <TextInput
                 style={styles.dealsSearchInput}
                 placeholder="Tìm kiếm điểm đến..."
                 placeholderTextColor={COLORS.textSecondary}
@@ -1051,7 +1043,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                     setIsSearching(true);
                     try {
                       const searchQueryText = searchQuery.trim();
-                      
+
                       const searchResult = await unifiedSearchAction({
                         query: searchQueryText,
                         filters: {
@@ -1066,7 +1058,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                       const results = searchResult.results || [];
                       const total = searchResult.total || results.length || 0;
                       const hasMore = searchResult.hasMore || false;
-                      
+
                       console.log('[Filter Search] Results:', {
                         count: results.length,
                         total: total,
@@ -1075,7 +1067,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                         limit: searchResult.limit || itemsPerPage,
                         firstItemImage: results[0]?.image,
                       });
-                      
+
                       setSearchResults(results);
                       setTotalResults(total);
                       setHasMore(hasMore);
@@ -1096,14 +1088,14 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                   }
                 }}
               />
-              <TouchableOpacity 
+              <TouchableOpacity
                 style={styles.dealsSearchButton}
                 onPress={async () => {
                   if (searchQuery.trim()) {
                     setIsSearching(true);
                     try {
                       const searchQueryText = searchQuery.trim();
-                      
+
                       const searchResult = await unifiedSearchAction({
                         query: searchQueryText,
                         filters: {
@@ -1118,7 +1110,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                       const results = searchResult.results || [];
                       const total = searchResult.total || results.length || 0;
                       const hasMore = searchResult.hasMore || false;
-                      
+
                       console.log('[Filter Search] Results:', {
                         count: results.length,
                         total: total,
@@ -1127,7 +1119,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                         limit: searchResult.limit || itemsPerPage,
                         firstItemImage: results[0]?.image,
                       });
-                      
+
                       setSearchResults(results);
                       setTotalResults(total);
                       setHasMore(hasMore);
@@ -1159,14 +1151,14 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
           </View>
 
           {/* Filter Buttons - Location Filters */}
-          <ScrollView 
-            horizontal 
+          <ScrollView
+            horizontal
             showsHorizontalScrollIndicator={false}
             style={styles.filtersContainer}
             contentContainerStyle={styles.filtersContent}
           >
             {['Tất cả', 'Đà Nẵng', 'Phú Quốc', 'Hạ Long', 'Hội An', 'Sapa', 'Nha Trang'].map((filter, index) => (
-              <TouchableOpacity 
+              <TouchableOpacity
                 key={index}
                 style={[styles.filterButton, activeFilter === index && styles.filterButtonActive]}
                 onPress={async () => {
@@ -1193,7 +1185,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                       const results = searchResult.results || [];
                       const total = searchResult.total || results.length || 0;
                       const hasMore = searchResult.hasMore || false;
-                      
+
                       console.log('[Filter Search] Results:', {
                         count: results.length,
                         total: total,
@@ -1202,7 +1194,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                         limit: searchResult.limit || itemsPerPage,
                         firstItemImage: results[0]?.image,
                       });
-                      
+
                       setSearchResults(results);
                       setTotalResults(total);
                       setHasMore(hasMore);
@@ -1234,123 +1226,123 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                 </View>
               ) : (
                 popularDestinations
-                  .filter(dest => 
-                    !searchQuery || 
+                  .filter(dest =>
+                    !searchQuery ||
                     dest.name.toLowerCase().includes(searchQuery.toLowerCase())
                   )
                   .map((destination, index) => (
-              <TouchableOpacity 
-                key={index}
-                style={styles.dealCard}
-                onPress={() => router.push('/(tabs)/explore')}
-                activeOpacity={0.9}
-              >
-                <View style={styles.dealBadge}>
-                  <Text style={styles.dealBadgeText}>{destination.discount}% OFF</Text>
-                </View>
-                <Pressable
-                  style={styles.dealFavorite}
-                  onPress={(e?: any) => {
-                    // Stop event propagation to prevent card click
-                    if (e) {
-                      if (e.stopPropagation) e.stopPropagation();
-                      if (e.preventDefault) e.preventDefault();
-                      if (Platform.OS === 'web' && e.nativeEvent) {
-                        e.nativeEvent.stopImmediatePropagation?.();
-                      }
-                    }
-                    // Call the handler function
-                    handleToggleFavorite(destination);
-                  }}
-                  onPressIn={(e?: any) => {
-                    // Also stop propagation on press in
-                    if (e && e.stopPropagation) e.stopPropagation();
-                  }}
-                >
-                  <Ionicons 
-                    name={favoritedItemIds.has(`destination_${destination.name.toLowerCase().replace(/\s+/g, '_')}`) ? "heart" : "heart-outline"} 
-                    size={20} 
-                    color={favoritedItemIds.has(`destination_${destination.name.toLowerCase().replace(/\s+/g, '_')}`) ? "#FF6B6B" : COLORS.text} 
-                  />
-                </Pressable>
-                <ImageBackground 
-                  source={{ uri: destination.image }}
-                  style={styles.dealImage}
-                  resizeMode="cover"
-                  key={`img-${destination.name}-${destination.image?.substring(0, 50)}`}
-                >
-                  <View style={styles.dealImageOverlay} />
-                </ImageBackground>
-                <View style={styles.dealContent}>
-                  <View style={styles.dealHeader}>
-                    <Text style={styles.dealName}>Tốt nhất tại {destination.name}</Text>
-                    <View style={styles.dealRating}>
-                      <Ionicons name="star" size={16} color="#FFD700" />
-                      <Text style={styles.dealRatingText}>4.5</Text>
-                    </View>
-                  </View>
-                  <View style={styles.dealDetails}>
-                    <View style={styles.dealDetailRow}>
-                      <Ionicons name="time-outline" size={14} color={COLORS.textSecondary} />
-                      <Text style={styles.dealInfo}>{destination.days} 2 đêm</Text>
-                    </View>
-                    <View style={styles.dealDetailRow}>
-                      <Ionicons name="airplane-outline" size={14} color={COLORS.textSecondary} />
-                      <Text style={styles.dealInfo}>Bao gồm vé máy bay khứ hồi*</Text>
-                    </View>
-                    <View style={styles.dealDetailRow}>
-                      <Ionicons name="calendar-outline" size={14} color={COLORS.textSecondary} />
-                      <Text style={styles.dealDate}>6 Th3 - Th11 2024</Text>
-                    </View>
-                    <View style={styles.dealDetailRow}>
-                      <Ionicons name="alarm-outline" size={14} color={COLORS.textSecondary} />
-                      <Text style={styles.dealBookBy}>Đặt trước 30 Th10 2024</Text>
-                    </View>
-                  </View>
-                  <View style={styles.dealPriceContainer}>
-                    <View style={styles.dealPrice}>
-                      <Text style={styles.dealPriceOld}>{destination.oldPrice} VND</Text>
-                      <View style={styles.dealPriceMain}>
-                        <Text style={styles.dealPriceNew}>{destination.price} VND</Text>
-                        <Text style={styles.dealPricePer}>/ người</Text>
+                    <TouchableOpacity
+                      key={index}
+                      style={styles.dealCard}
+                      onPress={() => router.push('/(tabs)/explore')}
+                      activeOpacity={0.9}
+                    >
+                      <View style={styles.dealBadge}>
+                        <Text style={styles.dealBadgeText}>{destination.discount}% OFF</Text>
                       </View>
-                    </View>
-                  </View>
-                  <TouchableOpacity 
-                    style={styles.dealButton}
-                    onPress={(e) => {
-                      e.stopPropagation();
-                      // Navigate to booking with destination data
-                      router.push({
-                        pathname: '/booking',
-                        params: {
-                          destination: destination.name,
-                          price: destination.price,
-                          days: destination.days,
-                          image: destination.image,
-                          oldPrice: destination.oldPrice,
-                          discount: destination.discount.toString(),
-                        },
-                      });
-                    }}
-                  >
-                    <Text style={styles.dealButtonText}>Đặt ngay</Text>
-                    <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
-                  </TouchableOpacity>
-                </View>
-              </TouchableOpacity>
+                      <Pressable
+                        style={styles.dealFavorite}
+                        onPress={(e?: any) => {
+                          // Stop event propagation to prevent card click
+                          if (e) {
+                            if (e.stopPropagation) e.stopPropagation();
+                            if (e.preventDefault) e.preventDefault();
+                            if (Platform.OS === 'web' && e.nativeEvent) {
+                              e.nativeEvent.stopImmediatePropagation?.();
+                            }
+                          }
+                          // Call the handler function
+                          handleToggleFavorite(destination);
+                        }}
+                        onPressIn={(e?: any) => {
+                          // Also stop propagation on press in
+                          if (e && e.stopPropagation) e.stopPropagation();
+                        }}
+                      >
+                        <Ionicons
+                          name={favoritedItemIds.has(`destination_${destination.name.toLowerCase().replace(/\s+/g, '_')}`) ? "heart" : "heart-outline"}
+                          size={20}
+                          color={favoritedItemIds.has(`destination_${destination.name.toLowerCase().replace(/\s+/g, '_')}`) ? "#FF6B6B" : COLORS.text}
+                        />
+                      </Pressable>
+                      <ImageBackground
+                        source={{ uri: destination.image }}
+                        style={styles.dealImage}
+                        resizeMode="cover"
+                        key={`img-${destination.name}-${destination.image?.substring(0, 50)}`}
+                      >
+                        <View style={styles.dealImageOverlay} />
+                      </ImageBackground>
+                      <View style={styles.dealContent}>
+                        <View style={styles.dealHeader}>
+                          <Text style={styles.dealName}>Tốt nhất tại {destination.name}</Text>
+                          <View style={styles.dealRating}>
+                            <Ionicons name="star" size={16} color="#FFD700" />
+                            <Text style={styles.dealRatingText}>4.5</Text>
+                          </View>
+                        </View>
+                        <View style={styles.dealDetails}>
+                          <View style={styles.dealDetailRow}>
+                            <Ionicons name="time-outline" size={14} color={COLORS.textSecondary} />
+                            <Text style={styles.dealInfo}>{destination.days} 2 đêm</Text>
+                          </View>
+                          <View style={styles.dealDetailRow}>
+                            <Ionicons name="airplane-outline" size={14} color={COLORS.textSecondary} />
+                            <Text style={styles.dealInfo}>Bao gồm vé máy bay khứ hồi*</Text>
+                          </View>
+                          <View style={styles.dealDetailRow}>
+                            <Ionicons name="calendar-outline" size={14} color={COLORS.textSecondary} />
+                            <Text style={styles.dealDate}>6 Th3 - Th11 2024</Text>
+                          </View>
+                          <View style={styles.dealDetailRow}>
+                            <Ionicons name="alarm-outline" size={14} color={COLORS.textSecondary} />
+                            <Text style={styles.dealBookBy}>Đặt trước 30 Th10 2024</Text>
+                          </View>
+                        </View>
+                        <View style={styles.dealPriceContainer}>
+                          <View style={styles.dealPrice}>
+                            <Text style={styles.dealPriceOld}>{destination.oldPrice} VND</Text>
+                            <View style={styles.dealPriceMain}>
+                              <Text style={styles.dealPriceNew}>{destination.price} VND</Text>
+                              <Text style={styles.dealPricePer}>/ người</Text>
+                            </View>
+                          </View>
+                        </View>
+                        <TouchableOpacity
+                          style={styles.dealButton}
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            // Navigate to booking with destination data
+                            router.push({
+                              pathname: '/booking',
+                              params: {
+                                destination: destination.name,
+                                price: destination.price,
+                                days: destination.days,
+                                image: destination.image,
+                                oldPrice: destination.oldPrice,
+                                discount: destination.discount.toString(),
+                              },
+                            });
+                          }}
+                        >
+                          <Text style={styles.dealButtonText}>Đặt ngay</Text>
+                          <Ionicons name="arrow-forward" size={16} color={COLORS.white} />
+                        </TouchableOpacity>
+                      </View>
+                    </TouchableOpacity>
                   ))
               )}
             </View>
           )}
-          
+
           {/* Search Results Section */}
           {(searchQuery.trim() || searchResults.length > 0) && (
             <View id="search-results" style={styles.searchResultsSection}>
               <View style={styles.searchResultsHeader}>
                 <Text style={styles.searchResultsTitle}>
-                  {isSearching ? 'Đang tìm kiếm...' : 
-                    searchQuery.trim() 
+                  {isSearching ? 'Đang tìm kiếm...' :
+                    searchQuery.trim()
                       ? `Kết quả cho "${searchQuery}"`
                       : 'Kết quả tìm kiếm'}
                 </Text>
@@ -1360,7 +1352,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                   </Text>
                 )}
               </View>
-              
+
               {isSearching ? (
                 <View style={styles.loadingContainer}>
                   <ActivityIndicator size="large" color={COLORS.primary} />
@@ -1374,20 +1366,20 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                       const SearchResultItem = () => {
                         const [imageError, setImageError] = useState(false);
                         const isFavorited = favoritedItemIds.has(item.id);
-                        
+
                         const handleToggleFavorite = async (e: any) => {
                           e.stopPropagation();
                           e.preventDefault?.();
-                          
+
                           if (!convexUser) {
                             Alert.alert('Lỗi', 'Vui lòng đăng nhập để thêm vào yêu thích');
                             return;
                           }
-                          
+
                           const itemId = item.id;
                           if (processingRef.current.has(itemId)) return;
                           processingRef.current.add(itemId);
-                          
+
                           try {
                             if (isFavorited) {
                               await removeFavoriteByItemId({
@@ -1404,10 +1396,10 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                                 'destination': 'attraction',
                               };
                               const itemType = itemTypeMap[item.type] || 'attraction';
-                              const imageUrl = item.image && typeof item.image === 'string' && item.image.startsWith('http') 
-                                ? item.image 
+                              const imageUrl = item.image && typeof item.image === 'string' && item.image.startsWith('http')
+                                ? item.image
                                 : undefined;
-                              
+
                               await addToFavorites({
                                 userId: convexUser._id,
                                 itemId: itemId,
@@ -1428,7 +1420,7 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                             processingRef.current.delete(itemId);
                           }
                         };
-                        
+
                         return (
                           <View style={styles.searchResultCard}>
                             <TouchableOpacity
@@ -1461,9 +1453,9 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                             >
                               <View style={styles.searchResultImageContainer}>
                               {!imageError && item.image && typeof item.image === 'string' && item.image.startsWith('http') ? (
-                                <Image 
-                                  source={{ uri: item.image }} 
-                                  style={styles.searchResultImage} 
+                                <Image
+                                  source={{ uri: item.image }}
+                                  style={styles.searchResultImage}
                                   resizeMode="cover"
                                   onError={() => {
                                     console.log(`[SearchResult] Image failed to load: ${item.image?.substring(0, 100)}`);
@@ -1550,33 +1542,6 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                                     });
                                     router.push(`/item-details?itemId=${encodeURIComponent(String(item.id))}&itemType=${encodeURIComponent(itemType)}${locationParam}`);
                                   }}
-                                  // @ts-ignore
-                                  onClick={(e: any) => {
-                                    e?.stopPropagation?.();
-                                    e?.preventDefault?.();
-                                    const itemTypeMap: Record<string, 'hotel' | 'flight' | 'attraction' | 'restaurant' | 'transport'> = {
-                                      'hotel': 'hotel',
-                                      'flight': 'flight',
-                                      'attraction': 'attraction',
-                                      'restaurant': 'restaurant',
-                                      'destination': 'attraction',
-                                    };
-                                    const itemType = itemTypeMap[item.type] || 'attraction';
-                                    const locationParam = item.location ? `&location=${encodeURIComponent(item.location)}` : '';
-                                    setSelectedItem({
-                                      id: String(item.id),
-                                      name: item.name,
-                                      type: itemType,
-                                      location: item.location,
-                                      price: item.price,
-                                      rating: item.rating,
-                                      reviews: (item as any).reviews,
-                                      image: item.image,
-                                      description: item.description || '',
-                                      metadata: (item as any).metadata,
-                                    });
-                                    router.push(`/item-details?itemId=${encodeURIComponent(String(item.id))}&itemType=${encodeURIComponent(itemType)}${locationParam}`);
-                                  }}
                                 >
                                   <Ionicons name="information-circle-outline" size={16} color={COLORS.primary} />
                                   <Text style={styles.detailButtonText}>Chi tiết</Text>
@@ -1603,97 +1568,97 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
                           </View>
                         );
                       };
-                      
+
                       return <SearchResultItem key={item.id || index} />;
                     })}
                   </View>
                   {/* Pagination Controls */}
                   {totalResults > itemsPerPage && (
                     <View style={styles.paginationContainer}>
-                    <TouchableOpacity
-                      style={[
-                        styles.paginationButton,
-                        currentPage === 1 && styles.paginationButtonDisabled
-                      ]}
-                      onPress={async () => {
-                        if (currentPage === 1 || isSearching) return;
-                        const newPage = currentPage - 1;
-                        setCurrentPage(newPage);
-                        setIsSearching(true);
-                        try {
-                          const searchResult = await unifiedSearchAction({
-                            query: searchQuery.trim() || "Việt Nam",
-                            filters: {
-                              destination: searchQuery.trim() || undefined,
-                            },
-                            page: newPage,
-                            limit: itemsPerPage,
-                          });
-                          setSearchResults(searchResult.results || []);
-                          setTotalResults(searchResult.total || searchResult.results?.length || 0);
-                          setHasMore(searchResult.hasMore || false);
-                        } catch (error) {
-                          console.error('Error loading page:', error);
-                        } finally {
-                          setIsSearching(false);
-                        }
-                      }}
-                      disabled={currentPage === 1 || isSearching}
-                    >
-                      <Ionicons name="chevron-back" size={20} color={currentPage === 1 ? COLORS.textSecondary : COLORS.text} />
-                      <Text style={[
-                        styles.paginationButtonText,
-                        currentPage === 1 && styles.paginationButtonTextDisabled
-                      ]}>Trước</Text>
-                    </TouchableOpacity>
-                    
-                    <View style={styles.paginationInfo}>
-                      <Text style={styles.paginationText}>
-                        Trang {currentPage} / {Math.ceil(totalResults / itemsPerPage)}
-                      </Text>
+                      <TouchableOpacity
+                        style={[
+                          styles.paginationButton,
+                          currentPage === 1 && styles.paginationButtonDisabled
+                        ]}
+                        onPress={async () => {
+                          if (currentPage === 1 || isSearching) return;
+                          const newPage = currentPage - 1;
+                          setCurrentPage(newPage);
+                          setIsSearching(true);
+                          try {
+                            const searchResult = await unifiedSearchAction({
+                              query: searchQuery.trim() || "Việt Nam",
+                              filters: {
+                                destination: searchQuery.trim() || undefined,
+                              },
+                              page: newPage,
+                              limit: itemsPerPage,
+                            });
+                            setSearchResults(searchResult.results || []);
+                            setTotalResults(searchResult.total || searchResult.results?.length || 0);
+                            setHasMore(searchResult.hasMore || false);
+                          } catch (error) {
+                            console.error('Error loading page:', error);
+                          } finally {
+                            setIsSearching(false);
+                          }
+                        }}
+                        disabled={currentPage === 1 || isSearching}
+                      >
+                        <Ionicons name="chevron-back" size={20} color={currentPage === 1 ? COLORS.textSecondary : COLORS.text} />
+                        <Text style={[
+                          styles.paginationButtonText,
+                          currentPage === 1 && styles.paginationButtonTextDisabled
+                        ]}>Trước</Text>
+                      </TouchableOpacity>
+
+                      <View style={styles.paginationInfo}>
+                        <Text style={styles.paginationText}>
+                          Trang {currentPage} / {Math.ceil(totalResults / itemsPerPage)}
+                        </Text>
+                      </View>
+
+                      <TouchableOpacity
+                        style={[
+                          styles.paginationButton,
+                          (!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage)) && styles.paginationButtonDisabled
+                        ]}
+                        onPress={async () => {
+                          if (!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage) || isSearching) return;
+                          const newPage = currentPage + 1;
+                          setCurrentPage(newPage);
+                          setIsSearching(true);
+                          try {
+                            const searchResult = await unifiedSearchAction({
+                              query: searchQuery.trim() || "Việt Nam",
+                              filters: {
+                                destination: searchQuery.trim() || undefined,
+                              },
+                              page: newPage,
+                              limit: itemsPerPage,
+                            });
+                            setSearchResults(searchResult.results || []);
+                            setTotalResults(searchResult.total || searchResult.results?.length || 0);
+                            setHasMore(searchResult.hasMore || false);
+                          } catch (error) {
+                            console.error('Error loading page:', error);
+                          } finally {
+                            setIsSearching(false);
+                          }
+                        }}
+                        disabled={!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage) || isSearching}
+                      >
+                        <Text style={[
+                          styles.paginationButtonText,
+                          (!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage)) && styles.paginationButtonTextDisabled
+                        ]}>Sau</Text>
+                        <Ionicons
+                          name="chevron-forward"
+                          size={20}
+                          color={(!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage)) ? COLORS.textSecondary : COLORS.text}
+                        />
+                      </TouchableOpacity>
                     </View>
-                    
-                    <TouchableOpacity
-                      style={[
-                        styles.paginationButton,
-                        (!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage)) && styles.paginationButtonDisabled
-                      ]}
-                      onPress={async () => {
-                        if (!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage) || isSearching) return;
-                        const newPage = currentPage + 1;
-                        setCurrentPage(newPage);
-                        setIsSearching(true);
-                        try {
-                          const searchResult = await unifiedSearchAction({
-                            query: searchQuery.trim() || "Việt Nam",
-                            filters: {
-                              destination: searchQuery.trim() || undefined,
-                            },
-                            page: newPage,
-                            limit: itemsPerPage,
-                          });
-                          setSearchResults(searchResult.results || []);
-                          setTotalResults(searchResult.total || searchResult.results?.length || 0);
-                          setHasMore(searchResult.hasMore || false);
-                        } catch (error) {
-                          console.error('Error loading page:', error);
-                        } finally {
-                          setIsSearching(false);
-                        }
-                      }}
-                      disabled={!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage) || isSearching}
-                    >
-                      <Text style={[
-                        styles.paginationButtonText,
-                        (!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage)) && styles.paginationButtonTextDisabled
-                      ]}>Sau</Text>
-                      <Ionicons 
-                        name="chevron-forward" 
-                        size={20} 
-                        color={(!hasMore || currentPage >= Math.ceil(totalResults / itemsPerPage)) ? COLORS.textSecondary : COLORS.text} 
-                      />
-                    </TouchableOpacity>
-                  </View>
                   )}
                 </>
               ) : (
@@ -1707,9 +1672,360 @@ export default function HomeWeb({ user, convexUser: convexUserProp, trips }: Hom
               )}
             </View>
           )}
+          {/* Featured Blog Posts Section */}
+          <View style={webBlogStyles.section}>
+            <View style={webBlogStyles.sectionHeader}>
+              <Text style={webBlogStyles.sectionTitle}>Các bài viết mới nhất</Text>
+              <TouchableOpacity
+                style={webBlogStyles.seeAllBtn}
+                onPress={() => router.push('/(tabs)/blog')}
+              >
+                <Text style={webBlogStyles.seeAllText}>Xem tất cả</Text>
+                <Ionicons name="arrow-forward" size={16} color={COLORS.primary} />
+              </TouchableOpacity>
+            </View>
+            {featuredBlogPosts === undefined ? (
+              <View style={webBlogStyles.loadingRow}>
+                <ActivityIndicator size="small" color={COLORS.primary} />
+                <Text style={webBlogStyles.loadingText}>Đang tải blog...</Text>
+              </View>
+            ) : featuredBlogPosts.length === 0 ? (
+              <TouchableOpacity
+                style={webBlogStyles.emptyState}
+                onPress={() => router.push('/(tabs)/blog')}
+              >
+                <Text style={webBlogStyles.emptyEmoji}>✍️</Text>
+                <Text style={webBlogStyles.emptyTitle}>Chưa có bài blog nào</Text>
+                <Text style={webBlogStyles.emptySubtitle}>Hãy là người đầu tiên chia sẻ trải nghiệm!</Text>
+              </TouchableOpacity>
+            ) : (
+              <View style={webBlogStyles.grid}>
+                {featuredBlogPosts.map((post: any) => (
+                  <TouchableOpacity
+                    key={post._id}
+                    style={webBlogStyles.card}
+                    activeOpacity={0.85}
+                    onPress={() => router.push(`/blog/${post.slug || post._id}`)}
+                  >
+                    {post.images && post.images.length > 0 ? (
+                      <Image
+                        source={{ uri: post.images[0] }}
+                        style={webBlogStyles.cardImage}
+                        resizeMode="cover"
+                      />
+                    ) : (
+                      <View style={[webBlogStyles.cardImage, webBlogStyles.cardImagePlaceholder]}>
+                        <Text style={webBlogStyles.cardPlaceholderEmoji}>✍️</Text>
+                      </View>
+                    )}
+                    <View style={webBlogStyles.categoryBadge}>
+                      <Text style={webBlogStyles.categoryBadgeText}>
+                        {post.category === 'hotel' ? 'Khách sạn' :
+                          post.category === 'restaurant' ? 'Nhà hàng' :
+                            post.category === 'attraction' ? 'Tham quan' :
+                              post.category === 'destination' ? 'Điểm đến' : 'Chung'}
+                      </Text>
+                    </View>
+                    <View style={webBlogStyles.cardBody}>
+                      <View style={webBlogStyles.authorRow}>
+                        <Image
+                          source={{ uri: post.author?.avatar || 'https://i.pravatar.cc/150' }}
+                          style={webBlogStyles.authorAvatar}
+                        />
+                        <Text style={webBlogStyles.authorName} numberOfLines={1}>
+                          {post.author?.name || 'Ẩn danh'}
+                        </Text>
+                      </View>
+                      <Text style={webBlogStyles.cardTitle} numberOfLines={2}>
+                        {post.title}
+                      </Text>
+                      {post.location && (
+                        <View style={webBlogStyles.locationRow}>
+                          <Ionicons name="location-outline" size={13} color={COLORS.textSecondary} />
+                          <Text style={webBlogStyles.locationText} numberOfLines={1}>
+                            {post.location}
+                          </Text>
+                        </View>
+                      )}
+                      <Text style={webBlogStyles.cardPreview} numberOfLines={2}>
+                        {post.content}
+                      </Text>
+                      <View style={webBlogStyles.cardFooter}>
+                        <View style={webBlogStyles.stat}>
+                          <Ionicons name="heart-outline" size={14} color={COLORS.textSecondary} />
+                          <Text style={webBlogStyles.statText}>{post.likes || 0}</Text>
+                        </View>
+                        <View style={webBlogStyles.stat}>
+                          <Ionicons name="eye-outline" size={14} color={COLORS.textSecondary} />
+                          <Text style={webBlogStyles.statText}>{post.views || 0}</Text>
+                        </View>
+                        {post.rating > 0 && (
+                          <View style={webBlogStyles.stat}>
+                            <Ionicons name="star" size={14} color="#FFB800" />
+                            <Text style={webBlogStyles.statText}>{post.rating}</Text>
+                          </View>
+                        )}
+                        <View style={{ flex: 1 }} />
+                        <Text style={webBlogStyles.readMore}>Xem thêm →</Text>
+                      </View>
+                    </View>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
+          </View>
+
+        </View>
+
+        {/* Testimonials Section */}
+        <ImageBackground
+          source={require('@/assets/images/background/background-cus-review.webp')}
+          style={testimonialStyles.container}
+          resizeMode="cover"
+        >
+          <Text style={testimonialStyles.title}>Khách hàng nói gì về chúng tôi</Text>
+          <Text style={testimonialStyles.subtitle}>Chúng tôi vinh hạnh vì đã có cơ hội đồng hành với hơn 10.000 khách hàng trên khắp thế giới</Text>
+
+          <View style={testimonialStyles.cardsContainer}>
+            {/* Left Card (Salim) */}
+            <View style={[testimonialStyles.card, testimonialStyles.sideCard]}>
+              <Text style={testimonialStyles.quoteText}>
+                "Dịch vụ rất tuyệt vời. Mình đã có một chuyến đi cực kì đáng nhớ. ND Travel đã hỗ trợ rất nhanh khi gặp vấn đề và mình rất đánh giá cao chăm sóc khách hàng. Rất may mắn khi lựa chọn ND Travel cho chuyến đi lần này."
+              </Text>
+              <View style={testimonialStyles.starsContainer}>
+                {[1, 2, 3, 4, 5].map(i => <Ionicons key={i} name="star" size={20} color="#FFD700" />)}
+              </View>
+              <Image source={{ uri: 'https://i.pravatar.cc/150?u=salim' }} style={testimonialStyles.avatar} />
+              <Text style={testimonialStyles.authorName}>Salim</Text>
+            </View>
+
+            {/* Center Card (Moon) */}
+            <View style={[testimonialStyles.card, testimonialStyles.centerCard]}>
+              <View style={testimonialStyles.navButtonLeft}>
+                <Ionicons name="chevron-back" size={24} color="#00A3FF" />
+              </View>
+              <Text style={testimonialStyles.quoteTextCenter}>
+                "Dịch vụ rất tuyệt vời. Mình đã có một chuyến đi cực kì đáng nhớ. ND Travel đã hỗ trợ rất nhanh khi gặp vấn đề và mình rất đánh giá cao chăm sóc khách hàng. Rất may mắn khi lựa chọn ND Travel cho chuyến đi lần này."
+              </Text>
+              <View style={testimonialStyles.starsContainer}>
+                {[1, 2, 3, 4, 5].map(i => <Ionicons key={i} name="star" size={24} color="#FFD700" />)}
+              </View>
+              <Image source={{ uri: 'https://i.pravatar.cc/150?u=moon' }} style={testimonialStyles.avatarCenter} />
+              <Text style={testimonialStyles.authorNameCenter}>Moon</Text>
+              <View style={testimonialStyles.navButtonRight}>
+                <Ionicons name="chevron-forward" size={24} color="#00A3FF" />
+              </View>
+            </View>
+
+            {/* Right Card (Pam) */}
+            <View style={[testimonialStyles.card, testimonialStyles.sideCard]}>
+              <Text style={testimonialStyles.quoteText}>
+                "Dịch vụ rất tuyệt vời. Mình đã có một chuyến đi cực kì đáng nhớ. ND Travel đã hỗ trợ rất nhanh khi gặp vấn đề và mình rất đánh giá cao chăm sóc khách hàng. Rất may mắn khi lựa chọn ND Travel cho chuyến đi lần này."
+              </Text>
+              <View style={testimonialStyles.starsContainer}>
+                {[1, 2, 3, 4, 5].map(i => <Ionicons key={i} name="star" size={20} color="#FFD700" />)}
+              </View>
+              <Image source={{ uri: 'https://i.pravatar.cc/150?u=pam' }} style={testimonialStyles.avatar} />
+              <Text style={testimonialStyles.authorName}>Pam</Text>
+            </View>
+          </View>
+        </ImageBackground>
+
+        {/* About Us Section */}
+        <View style={aboutStyles.container}>
+          <View style={aboutStyles.content}>
+            <View style={aboutStyles.leftColumn}>
+              <Text style={aboutStyles.title}>VỀ CHÚNG TÔI</Text>
+              <Text style={aboutStyles.subtitle}>Nâng tầm giá trị cuộc sống</Text>
+              <Text style={aboutStyles.description}>
+                TravelTour là một trong những công ty du lịch hàng đầu Việt Nam, tiên phong kiến tạo những
+                hành trình trọn vẹn, an toàn và giàu trải nghiệm. Với phương châm "Nâng tầm giá trị cuộc
+                sống", chúng tôi không chỉ mang đến các chuyến đi, mà còn đem lại cơ hội khám phá, kết nối
+                và lan tỏa những giá trị tốt đẹp cho khách hàng, cộng đồng và xã hội.
+              </Text>
+              <View style={aboutStyles.statsRow}>
+                <View style={aboutStyles.statBox}>
+                  <Text style={aboutStyles.statNumber}>30+</Text>
+                  <Text style={aboutStyles.statLabel}>Năm kinh nghiệm</Text>
+                </View>
+                <View style={aboutStyles.statBox}>
+                  <Text style={aboutStyles.statNumber}>10M+</Text>
+                  <Text style={aboutStyles.statLabel}>Lượt khách hàng</Text>
+                </View>
+                <View style={aboutStyles.statBox}>
+                  <Text style={aboutStyles.statNumber}>40+</Text>
+                  <Text style={aboutStyles.statLabel}>Chi nhánh & VP</Text>
+                </View>
+              </View>
+            </View>
+            <View style={aboutStyles.rightColumn}>
+              <View style={aboutStyles.logoCard}>
+                <View style={aboutStyles.logoCircle}>
+                  <Text style={aboutStyles.logoLetter}>T</Text>
+                </View>
+                <Text style={aboutStyles.logoText}>TravelTour<Text style={{ color: '#ed1c24' }}>.</Text></Text>
+                <Text style={aboutStyles.logoSubtext}>YOUR JOURNEY - YOUR VALUE</Text>
+              </View>
+            </View>
+          </View>
+        </View>
+
+        {/* App Banner Section */}
+        <View style={appBannerStyles.container}>
+          <ImageBackground
+            source={require('@/assets/images/background/banner-app.png')}
+            style={appBannerStyles.background}
+            resizeMode="cover"
+          >
+            <View style={appBannerStyles.content}>
+              <Text style={appBannerStyles.title}>Ứng dụng du lịch đa năng</Text>
+
+              <View style={appBannerStyles.featuresBox}>
+                <Ionicons name="checkmark-outline" size={16} color="#000" />
+                <Text style={appBannerStyles.featureText}>Ưu đãi chỉ có trong Ứng Dụng</Text>
+                <View style={appBannerStyles.featureDivider} />
+                <Ionicons name="checkmark-outline" size={16} color="#000" />
+                <Text style={appBannerStyles.featureText}>Lập kế hoạch chuyến đi dễ dàng</Text>
+              </View>
+
+              <View style={appBannerStyles.qrSection}>
+                <View style={appBannerStyles.qrCodeWrapper}>
+                  <Ionicons name="qr-code-outline" size={100} color="#000" />
+                </View>
+
+                <View style={appBannerStyles.statsContainer}>
+                  <View style={appBannerStyles.statsRow}>
+                    <View style={appBannerStyles.statItem}>
+                      <Text style={appBannerStyles.statValue}>1.8M+</Text>
+                      <Text style={appBannerStyles.statLabel}>Người dùng</Text>
+                    </View>
+                    <View style={appBannerStyles.statDivider} />
+                    <View style={appBannerStyles.statItem}>
+                      <Text style={appBannerStyles.statValue}>4.7+</Text>
+                      <Text style={appBannerStyles.statLabel}>Xếp hạng</Text>
+                    </View>
+                  </View>
+
+                  <View style={appBannerStyles.storeButtons}>
+                    <TouchableOpacity style={appBannerStyles.storeBtn}>
+                      <Ionicons name="logo-apple" size={24} color="#fff" />
+                      <View style={{ marginLeft: 8 }}>
+                        <Text style={appBannerStyles.storeSubText}>Download on the</Text>
+                        <Text style={appBannerStyles.storeText}>App Store</Text>
+                      </View>
+                    </TouchableOpacity>
+                    <TouchableOpacity style={appBannerStyles.storeBtn}>
+                      <Ionicons name="logo-google-playstore" size={24} color="#fff" />
+                      <View style={{ marginLeft: 8 }}>
+                        <Text style={appBannerStyles.storeSubText}>GET IT ON</Text>
+                        <Text style={appBannerStyles.storeText}>Google Play</Text>
+                      </View>
+                    </TouchableOpacity>
+                  </View>
+                  <Text style={appBannerStyles.downloadText}>Nhấn vào đây để tải ứng dụng</Text>
+                </View>
+              </View>
+            </View>
+          </ImageBackground>
+        </View>
+
+        {/* Footer Section */}
+        <View style={footerStyles.container}>
+          <View style={footerStyles.content}>
+            {/* Column 1: Info */}
+            <View style={footerStyles.column}>
+              <Text style={footerStyles.logoText}>TravelTour<Text style={footerStyles.logoDot}>.</Text></Text>
+              <Text style={footerStyles.companyName}>Công ty Cổ phần Du Lịch TravelTour</Text>
+
+              <View style={footerStyles.contactRow}>
+                <Ionicons name="location-outline" size={16} color={COLORS.textSecondary} />
+                <Text style={footerStyles.contactText}>190 Pasteur, Phường Xuân Hòa, TP.HCM</Text>
+              </View>
+              <View style={footerStyles.contactRow}>
+                <Ionicons name="mail-outline" size={16} color={COLORS.textSecondary} />
+                <Text style={footerStyles.contactText}>info@traveltour.com</Text>
+              </View>
+
+              <View style={footerStyles.socialSection}>
+                <Text style={footerStyles.socialText}>Theo dõi chúng tôi trên:</Text>
+                <View style={footerStyles.socialIcons}>
+                  <Ionicons name="logo-instagram" size={20} color={COLORS.textSecondary} style={footerStyles.socialIcon} />
+                  <Ionicons name="logo-facebook" size={20} color={COLORS.textSecondary} style={footerStyles.socialIcon} />
+                  <Ionicons name="logo-whatsapp" size={20} color={COLORS.textSecondary} style={footerStyles.socialIcon} />
+                  <Ionicons name="logo-tiktok" size={20} color={COLORS.textSecondary} style={footerStyles.socialIcon} />
+                </View>
+              </View>
+
+              <TouchableOpacity style={footerStyles.hotlineButton}>
+                <View style={footerStyles.hotlineIconWrapper}>
+                  <Ionicons name="call" size={20} color={COLORS.white} />
+                </View>
+                <Text style={footerStyles.hotlineText}>1800 646 888</Text>
+              </TouchableOpacity>
+              <Text style={footerStyles.hotlineSub}>Tổng đài miễn phí 24/7</Text>
+            </View>
+
+            {/* Column 2: THÔNG TIN */}
+            <View style={footerStyles.column}>
+              <Text style={footerStyles.columnTitle}>THÔNG TIN</Text>
+              <Text style={footerStyles.linkText}>Về chúng tôi</Text>
+              <Text style={footerStyles.linkText}>Khảo sát tỷ lệ đạt visa</Text>
+              <Text style={footerStyles.linkText}>Tạp chí du lịch</Text>
+              <Text style={footerStyles.linkText}>Tin tức</Text>
+              <Text style={footerStyles.linkText}>Sitemap</Text>
+              <Text style={footerStyles.linkText}>Trợ giúp</Text>
+            </View>
+
+            {/* Column 3: ĐIỀU KIỆN - ĐIỀU KHOẢN */}
+            <View style={footerStyles.column}>
+              <Text style={footerStyles.columnTitle}>ĐIỀU KIỆN - ĐIỀU KHOẢN</Text>
+              <Text style={footerStyles.linkText}>Chính sách riêng tư</Text>
+              <Text style={footerStyles.linkText}>Thỏa thuận sử dụng</Text>
+              <Text style={footerStyles.linkText}>Chính sách bảo vệ dữ liệu cá nhân</Text>
+            </View>
+
+            {/* Column 4: CHỨNG NHẬN & THANH TOÁN */}
+            <View style={footerStyles.column}>
+              <Text style={footerStyles.columnTitle}>CHỨNG NHẬN</Text>
+              <View style={footerStyles.certRow}>
+                <View style={footerStyles.certPlaceholder}><Text style={footerStyles.certText}>BỘ CÔNG THƯƠNG</Text></View>
+                <View style={footerStyles.certPlaceholder}><Text style={footerStyles.certText}>DMCA PROTECTED</Text></View>
+              </View>
+
+              <Text style={[footerStyles.columnTitle, { marginTop: 24 }]}>CHẤP NHẬN THANH TOÁN</Text>
+              <View style={footerStyles.paymentGrid}>
+                {['VISA', 'MasterCard', 'JCB', 'VNPay', 'Momo', 'ZaloPay'].map((method) => (
+                  <View key={method} style={footerStyles.paymentBox}>
+                    <Text style={footerStyles.paymentText}>{method}</Text>
+                  </View>
+                ))}
+              </View>
+            </View>
+          </View>
+
+          <View style={footerStyles.bottomBar}>
+            <Text style={footerStyles.copyrightText}>Bản quyền của TravelTour © 2025. Bảo lưu mọi quyền.</Text>
+            <Text style={footerStyles.copyrightSub}>Ghi rõ nguồn "www.traveltour.com" khi sử dụng lại thông tin từ website này.</Text>
+            <Text style={footerStyles.copyrightSub}>Số giấy phép kinh doanh lữ hành Quốc tế: 79-234/2022/TCDL-GP LHQT.</Text>
+          </View>
         </View>
       </ScrollView>
-      
+
+      {/* Floating Buttons */}
+      {Platform.OS === 'web' && (
+        <View style={footerStyles.floatingButtons}>
+          <TouchableOpacity
+            style={footerStyles.floatBtn}
+            onPress={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          >
+            <Ionicons name="arrow-up" size={24} color={COLORS.white} />
+          </TouchableOpacity>
+          <TouchableOpacity style={footerStyles.floatBtn}>
+            <Ionicons name="call" size={24} color={COLORS.white} />
+          </TouchableOpacity>
+        </View>
+      )}
+
       {/* Trip Selector Modal */}
       <TripSelectorModal
         visible={showTripSelector}
@@ -1731,6 +2047,7 @@ const styles = StyleSheet.create({
   },
   navBar: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingHorizontal: SPACING.xl,
@@ -1742,6 +2059,7 @@ const styles = StyleSheet.create({
     top: 0,
     zIndex: 100,
     ...SHADOWS.sm,
+    gap: 16,
   },
   navLeft: {
     flexDirection: 'row',
@@ -1762,6 +2080,8 @@ const styles = StyleSheet.create({
   },
   navLinks: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
     gap: 32,
   },
   navLink: {
@@ -1945,16 +2265,14 @@ const styles = StyleSheet.create({
     }),
   },
   heroSection: {
-    paddingVertical: 100,
+    width: '100%',
+    paddingTop: 10,
+    paddingBottom: 20,
     paddingHorizontal: 40,
-    minHeight: 700,
-    justifyContent: 'center',
+    minHeight: 600,
+    justifyContent: 'flex-start',
     position: 'relative',
-    ...Platform.select({
-      web: {
-        overflow: 'visible',
-      },
-    }),
+    overflow: 'hidden',
   },
   heroOverlay: {
     position: 'absolute',
@@ -1980,7 +2298,7 @@ const styles = StyleSheet.create({
     fontSize: 48,
     fontWeight: '800',
     color: COLORS.white,
-    marginBottom: 40,
+    marginBottom: 20,
     textAlign: 'center',
     textShadow: '0 2px 8px rgba(0, 0, 0, 0.2)',
     letterSpacing: -1,
@@ -1999,6 +2317,7 @@ const styles = StyleSheet.create({
   },
   searchRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 20,
     marginBottom: 20,
     ...Platform.select({
@@ -2246,9 +2565,11 @@ const styles = StyleSheet.create({
   },
   dealsHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 24,
+    gap: 16,
   },
   dealsTitle: {
     fontSize: 32,
@@ -2342,9 +2663,16 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-start',
   },
   dealCard: {
-    width: (width - 80 - 48) / 3,
-    minWidth: 360,
-    maxWidth: 420,
+    ...Platform.select({
+      web: {
+        width: 'calc(25% - 18px)',
+      },
+      default: {
+        width: (width - 80 - 72) / 4,
+      }
+    }),
+    minWidth: 260,
+    maxWidth: 340,
     backgroundColor: COLORS.surface,
     borderRadius: RADIUS.xl,
     overflow: 'hidden',
@@ -2412,7 +2740,7 @@ const styles = StyleSheet.create({
   },
   dealImage: {
     width: '100%',
-    height: 220,
+    height: 160,
     overflow: 'hidden',
   },
   dealImageOverlay: {
@@ -2546,9 +2874,9 @@ const styles = StyleSheet.create({
   },
   // Search Results Section
   searchResultsSection: {
-    paddingHorizontal: SPACING.xl,
-    paddingVertical: SPACING.xl * 2,
-    backgroundColor: COLORS.background,
+    paddingTop: 0,
+    paddingBottom: SPACING.xl,
+    backgroundColor: 'transparent',
   },
   searchResultsHeader: {
     flexDirection: 'row',
@@ -2576,11 +2904,14 @@ const styles = StyleSheet.create({
     ...Platform.select({
       web: {
         display: 'grid',
-        gridTemplateColumns: 'repeat(3, 1fr)',
+        gridTemplateColumns: 'repeat(4, 1fr)',
         '@media (max-width: 1200px)': {
+          gridTemplateColumns: 'repeat(3, 1fr)',
+        },
+        '@media (max-width: 900px)': {
           gridTemplateColumns: 'repeat(2, 1fr)',
         },
-        '@media (max-width: 768px)': {
+        '@media (max-width: 600px)': {
           gridTemplateColumns: '1fr',
         },
       },
@@ -2614,12 +2945,12 @@ const styles = StyleSheet.create({
   searchResultImageContainer: {
     position: 'relative',
     width: '100%',
-    height: 240,
+    height: 160,
     backgroundColor: COLORS.surfaceLight,
   },
   searchResultImage: {
     width: '100%',
-    height: 240,
+    height: 160,
     backgroundColor: COLORS.surfaceLight,
   },
   imagePlaceholder: {
@@ -2627,7 +2958,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     width: '100%',
-    height: 240,
+    height: 160,
   },
   favoriteButton: {
     position: 'absolute',
@@ -2652,8 +2983,8 @@ const styles = StyleSheet.create({
     }),
   },
   searchResultContent: {
-    padding: SPACING.lg,
-    minHeight: 220,
+    padding: SPACING.md,
+    minHeight: 180,
     ...Platform.select({
       web: {
         display: 'flex',
@@ -2839,4 +3170,744 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
 });
+
+// Blog section styles for web
+const webBlogStyles = StyleSheet.create({
+  section: {
+    paddingHorizontal: 40,
+    paddingVertical: 48,
+    backgroundColor: COLORS.background,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 28,
+  },
+  sectionTitle: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  seeAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  seeAllText: {
+    fontSize: 15,
+    color: COLORS.primary,
+    fontWeight: '600',
+  },
+  loadingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 24,
+  },
+  loadingText: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+  },
+  emptyState: {
+    alignItems: 'center',
+    paddingVertical: 48,
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    gap: 8,
+  },
+  emptyEmoji: {
+    fontSize: 48,
+    marginBottom: 8,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  emptySubtitle: {
+    fontSize: 14,
+    color: COLORS.textSecondary,
+  },
+  grid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 20,
+  },
+  card: {
+    width: '31%',
+    minWidth: 260,
+    backgroundColor: COLORS.surface,
+    borderRadius: 16,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.08,
+    shadowRadius: 12,
+    elevation: 4,
+  },
+  cardImage: {
+    width: '100%',
+    height: 180,
+  },
+  cardImagePlaceholder: {
+    backgroundColor: `${COLORS.primary}12`,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  cardPlaceholderEmoji: {
+    fontSize: 48,
+  },
+  categoryBadge: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  categoryBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#fff',
+  },
+  cardBody: {
+    padding: 16,
+  },
+  authorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 8,
+  },
+  authorAvatar: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: COLORS.surfaceLight,
+  },
+  authorName: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    fontWeight: '500',
+    flex: 1,
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 6,
+    lineHeight: 22,
+  },
+  locationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 8,
+  },
+  locationText: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    flex: 1,
+  },
+  cardPreview: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    lineHeight: 18,
+    marginBottom: 12,
+  },
+  cardFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  stat: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  statText: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    fontWeight: '500',
+  },
+  readMore: {
+    fontSize: 13,
+    color: COLORS.primary,
+    fontWeight: '600',
+  },
+});
+
+const testimonialStyles = StyleSheet.create({
+  container: {
+    paddingVertical: 80,
+    paddingHorizontal: 20,
+    backgroundColor: '#FAFCFF',
+    alignItems: 'center',
+    width: '100%',
+    marginTop: 10,
+  },
+  title: {
+    fontSize: 32,
+    fontWeight: '700',
+    color: '#1E293B',
+    marginBottom: 12,
+  },
+  subtitle: {
+    fontSize: 16,
+    color: '#64748B',
+    marginBottom: 60,
+    textAlign: 'center',
+  },
+  cardsContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 0,
+    maxWidth: 1200,
+    width: '100%',
+  },
+  card: {
+    backgroundColor: '#FFF',
+    borderRadius: 16,
+    padding: 30,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 12,
+    elevation: 2,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+  },
+  sideCard: {
+    width: 320,
+    opacity: 0.8,
+    transform: [{ scale: 0.9 }],
+    zIndex: 1,
+  },
+  centerCard: {
+    width: 440,
+    borderColor: '#00A3FF',
+    borderWidth: 2,
+    padding: 40,
+    zIndex: 10,
+    position: 'relative',
+    shadowOpacity: 0.1,
+    shadowRadius: 20,
+  },
+  quoteText: {
+    fontSize: 13,
+    color: '#64748B',
+    textAlign: 'center',
+    lineHeight: 22,
+    marginBottom: 24,
+  },
+  quoteTextCenter: {
+    fontSize: 15,
+    color: '#1E293B',
+    textAlign: 'center',
+    lineHeight: 26,
+    marginBottom: 24,
+    fontWeight: '500',
+  },
+  starsContainer: {
+    flexDirection: 'row',
+    gap: 4,
+    marginBottom: 24,
+  },
+  avatar: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    marginBottom: 16,
+  },
+  avatarCenter: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    marginBottom: 16,
+  },
+  authorName: {
+    fontSize: 16,
+    color: '#1E293B',
+    fontWeight: '600',
+  },
+  authorNameCenter: {
+    fontSize: 18,
+    color: '#1E293B',
+    fontWeight: '700',
+  },
+  navButtonLeft: {
+    position: 'absolute',
+    left: -20,
+    top: '50%',
+    marginTop: -20,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
+  navButtonRight: {
+    position: 'absolute',
+    right: -20,
+    top: '50%',
+    marginTop: -20,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FFF',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#000',
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
+});
+
+const appBannerStyles = StyleSheet.create({
+  container: {
+    width: '100%',
+    aspectRatio: 1920 / 480, // responsive height based on width
+    minHeight: 400,
+    marginTop: -90
+    // backgroundColor: '#004fc5',
+  },
+  background: {
+    width: '100%',
+    height: '130%',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingTop: 20
+  },
+  content: {
+    width: '100%',
+    maxWidth: 1200,
+    paddingHorizontal: 40,
+    paddingLeft: '0%', // Adjust to push content to the right place over the image
+  },
+  title: {
+    fontSize: 32,
+    fontWeight: '800',
+    color: '#FFB800', // yellow text
+    marginBottom: 20,
+  },
+  featuresBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 24,
+    alignSelf: 'flex-start',
+    marginBottom: 24,
+  },
+  featureText: {
+    fontSize: 14,
+    color: '#000',
+    fontWeight: '500',
+    marginLeft: 6,
+    marginRight: 16,
+  },
+  featureDivider: {
+    width: 1,
+    height: 16,
+    backgroundColor: '#ccc',
+    marginRight: 16,
+  },
+  qrSection: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  qrCodeWrapper: {
+    backgroundColor: '#fff',
+    padding: 10,
+    borderRadius: 8,
+    marginRight: 30,
+  },
+  statsContainer: {
+    justifyContent: 'center',
+  },
+  statsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  statItem: {
+    marginRight: 20,
+  },
+  statValue: {
+    fontSize: 24,
+    fontWeight: '800',
+    color: '#fff',
+  },
+  statLabel: {
+    fontSize: 14,
+    color: '#fff',
+  },
+  statDivider: {
+    width: 1,
+    height: 30,
+    backgroundColor: 'rgba(255,255,255,0.3)',
+    marginRight: 20,
+  },
+  storeButtons: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 12,
+  },
+  storeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#000',
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+  },
+  storeSubText: {
+    color: '#fff',
+    fontSize: 8,
+  },
+  storeText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  downloadText: {
+    color: '#FFB800',
+    fontSize: 14,
+    fontWeight: '700',
+  }
+});
+
+const aboutStyles = StyleSheet.create({
+  container: {
+    width: '100%',
+    backgroundColor: '#f8fafc',
+    paddingVertical: 80,
+    marginTop: 10,
+  },
+  content: {
+    maxWidth: 1200,
+    width: '100%',
+    alignSelf: 'center',
+    paddingHorizontal: 40,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 60,
+    flexWrap: 'wrap',
+  },
+  leftColumn: {
+    flex: 1,
+    minWidth: 300,
+    alignItems: 'center',
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: '700',
+    color: '#004fc5',
+    marginBottom: 8,
+    textTransform: 'uppercase',
+  },
+  subtitle: {
+    fontSize: 16,
+    color: '#64748b',
+    marginBottom: 24,
+  },
+  description: {
+    fontSize: 14,
+    color: '#334155',
+    textAlign: 'center',
+    lineHeight: 24,
+    marginBottom: 40,
+  },
+  statsRow: {
+    flexDirection: 'row',
+    gap: 16,
+    justifyContent: 'center',
+    flexWrap: 'wrap',
+  },
+  statBox: {
+    backgroundColor: '#ffffff',
+    paddingVertical: 20,
+    paddingHorizontal: 30,
+    borderRadius: 16,
+    alignItems: 'center',
+    minWidth: 160,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 12,
+    elevation: 2,
+  },
+  statNumber: {
+    fontSize: 36,
+    fontWeight: '900',
+    color: '#0f172a',
+    marginBottom: 4,
+  },
+  statLabel: {
+    fontSize: 13,
+    color: '#64748b',
+    fontWeight: '500',
+  },
+  rightColumn: {
+    flex: 0.8,
+    minWidth: 300,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  logoCard: {
+    backgroundColor: '#ffffff',
+    padding: 40,
+    borderRadius: 32,
+    alignItems: 'center',
+    width: '100%',
+    maxWidth: 360,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.05,
+    shadowRadius: 24,
+    elevation: 4,
+  },
+  logoCircle: {
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: '#004fc5',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 24,
+  },
+  logoLetter: {
+    fontSize: 80,
+    fontWeight: '900',
+    color: '#ffffff',
+    fontStyle: 'italic',
+  },
+  logoText: {
+    fontSize: 32,
+    fontWeight: '800',
+    color: '#004fc5',
+    marginBottom: 4,
+  },
+  logoSubtext: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#64748b',
+    letterSpacing: 1.5,
+  }
+});
+
+// Footer styles for web
+const footerStyles = StyleSheet.create({
+  container: {
+    backgroundColor: '#ffffff',
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingTop: 60,
+    width: '100%',
+    marginTop: 40,
+  },
+  content: {
+    flexDirection: 'row',
+    maxWidth: 1200,
+    width: '100%',
+    alignSelf: 'center',
+    paddingHorizontal: 40,
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 40,
+  },
+  column: {
+    flex: 1,
+    minWidth: 200,
+  },
+  logoText: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#004fc5',
+    marginBottom: 16,
+  },
+  logoDot: {
+    color: '#ed1c24',
+  },
+  companyName: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 16,
+  },
+  contactRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    marginBottom: 12,
+  },
+  contactText: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    flex: 1,
+    lineHeight: 20,
+  },
+  socialSection: {
+    marginTop: 16,
+    marginBottom: 20,
+  },
+  socialText: {
+    fontSize: 13,
+    color: COLORS.text,
+    marginBottom: 8,
+    fontWeight: '600',
+  },
+  socialIcons: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  socialIcon: {
+    ...Platform.select({ web: { cursor: 'pointer' } })
+  },
+  hotlineButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#ed1c24',
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+    alignSelf: 'flex-start',
+    marginBottom: 8,
+    ...Platform.select({ web: { cursor: 'pointer' } })
+  },
+  hotlineIconWrapper: {
+    marginRight: 8,
+  },
+  hotlineText: {
+    color: COLORS.white,
+    fontWeight: '700',
+    fontSize: 18,
+  },
+  hotlineSub: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginBottom: 24,
+  },
+  columnTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 20,
+    textTransform: 'uppercase',
+  },
+  linkText: {
+    fontSize: 13,
+    color: COLORS.textSecondary,
+    marginBottom: 16,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'color 0.2s',
+        ':hover': { color: '#004fc5' }
+      }
+    })
+  },
+  certRow: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 24,
+    flexWrap: 'wrap',
+  },
+  certPlaceholder: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+    borderRadius: 6,
+    backgroundColor: '#f8fafc',
+  },
+  certText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#0f172a',
+    textAlign: 'center',
+  },
+  paymentGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  paymentBox: {
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: COLORS.surfaceLight,
+    borderRadius: 4,
+    backgroundColor: '#ffffff',
+  },
+  paymentText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#0f172a',
+  },
+  bottomBar: {
+    backgroundColor: '#f8fafc',
+    paddingVertical: 24,
+    paddingHorizontal: 40,
+    marginTop: 40,
+    alignItems: 'center',
+  },
+  copyrightText: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    fontWeight: '600',
+    marginBottom: 6,
+    textAlign: 'center',
+  },
+  copyrightSub: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  floatingButtons: {
+    position: 'fixed' as any,
+    right: 24,
+    bottom: 24,
+    gap: 12,
+    zIndex: 9999,
+  },
+  floatBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#004fc5',
+    justifyContent: 'center',
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 5,
+    ...Platform.select({
+      web: {
+        cursor: 'pointer',
+        transition: 'transform 0.2s',
+        ':hover': { transform: 'translateY(-2px)' }
+      }
+    })
+  }
+});
+
+
+
 
