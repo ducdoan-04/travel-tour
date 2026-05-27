@@ -32,6 +32,8 @@ export const styles = StyleSheet.create({
     flex: 1,
   },
   formContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
     padding: isWeb ? 32 : 24,
     paddingTop: isWeb ? 40 : 32,
     paddingBottom: isWeb ? 40 : 32,
